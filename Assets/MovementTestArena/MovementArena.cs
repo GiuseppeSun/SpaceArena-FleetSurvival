@@ -93,7 +93,7 @@ namespace FleetSurvival.MovementTestArena
             view?.Dispose();
         }
 
-        private static MovementCommand ReadCommand(Keyboard keyboard)
+        internal static MovementCommand ReadCommand(Keyboard keyboard)
         {
             if (keyboard == null)
                 return default;

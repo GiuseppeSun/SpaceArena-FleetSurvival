@@ -1,0 +1,246 @@
+using System;
+using System.Collections.Generic;
+using FleetSurvival.Core;
+using FleetSurvival.Movement;
+
+namespace FleetSurvival.Combat
+{
+    internal sealed class CombatRun : IDisposable
+    {
+        private sealed class Participant
+        {
+            public readonly ShipMotor Motor;
+            public bool Alive => Motor.Snapshot.Resources.LifeStatus == ShipLifeStatus.Alive;
+            public int? LastDamageStep;
+            public float ShieldAfterDamage;
+            public int LastSpendStep;
+            public float EnergyAfterSpend;
+
+            public Participant(ShipMotor motor)
+            {
+                Motor = motor;
+                EnergyAfterSpend = motor.Snapshot.Resources.WeaponEnergyJoules;
+            }
+        }
+
+        private readonly struct Hit
+        {
+            public readonly InstanceId Target;
+            public readonly InstanceId? Source;
+            public readonly DamageCause Cause;
+            public readonly float Shield;
+            public readonly float Hull;
+            public readonly RamMeasurement Ram;
+            public readonly int Sequence;
+
+            public Hit(InstanceId target, InstanceId? source, DamageCause cause, float shield, float hull,
+                int sequence, RamMeasurement ram = default)
+            {
+                Target = target;
+                Source = source;
+                Cause = cause;
+                Shield = shield;
+                Hull = hull;
+                Sequence = sequence;
+                Ram = ram;
+            }
+        }
+
+        private readonly SortedDictionary<long, Participant> ships = new();
+        private readonly List<Hit> hits = new();
+        private readonly List<CombatDamage> resolvedHits = new();
+        private readonly List<(InstanceId id, float cost)> spending = new();
+        private readonly List<(InstanceId id, float cost, bool accepted)> resolvedSpends = new();
+
+        public MovementSimulation Movement { get; } = new();
+        public event Action<CombatDamage> Damaged;
+        public event Action<CombatDamage> Destroyed;
+        public event Action<InstanceId, float, bool> EnergySpendResolved;
+
+        public CombatRun() => Movement.ShipContactStarted += QueueRam;
+
+        public ShipMotor AddShip(ShipConfiguration configuration, ShipKinematics initial, ShipSide side)
+        {
+            var motor = Movement.AddShip(configuration, initial, side);
+            ships.Add(motor.Snapshot.Id.Value, new Participant(motor));
+            return motor;
+        }
+
+        public bool QueueDiagnosticHit(InstanceId target, float ds, float dh, InstanceId? source = null)
+        {
+            if (!Nonnegative(ds) || !Nonnegative(dh) || !HasLivingTarget(target) ||
+                (source.HasValue && !ships.ContainsKey(source.Value.Value)))
+                return false;
+            hits.Add(new Hit(target, source, DamageCause.Diagnostic, ds, dh, hits.Count));
+            return true;
+        }
+
+        public bool QueueEnergySpend(InstanceId target, float cost)
+        {
+            if (!Nonnegative(cost) || !HasLivingTarget(target))
+                return false;
+            spending.Add((target, cost));
+            return true;
+        }
+
+        public double ShieldDelayRemaining(InstanceId id)
+        {
+            var ship = ships[id.Value];
+            return DelayRemaining(ship, Movement.StepNumber);
+        }
+
+        public void AdvanceFrame(double seconds) => Movement.AdvanceFrame(seconds, ResolveSpending, ResolveStep);
+
+        public void BeginNewRun()
+        {
+            Movement.BeginNewRun();
+            ships.Clear();
+            hits.Clear();
+            resolvedHits.Clear();
+            spending.Clear();
+            resolvedSpends.Clear();
+        }
+
+        public void Dispose()
+        {
+            Movement.ShipContactStarted -= QueueRam;
+            Movement.Dispose();
+        }
+
+        private static bool Nonnegative(float value) => float.IsFinite(value) && value >= 0f;
+
+        private bool HasLivingTarget(InstanceId id) => ships.TryGetValue(id.Value, out var ship) && ship.Alive;
+
+        private void QueueRam(ShipMotor first, ShipMotor second, float closing)
+        {
+            var a = first.Snapshot;
+            var b = second.Snapshot;
+            if (!HasLivingTarget(a.Id) || !HasLivingTarget(b.Id))
+                return;
+
+            var ram = a.Id.Value < b.Id.Value
+                ? new RamMeasurement(first.Body.mass, second.Body.mass, closing)
+                : new RamMeasurement(second.Body.mass, first.Body.mass, closing);
+            if (ram.Damage <= 0f)
+                return;
+            hits.Add(new Hit(a.Id, b.Id, DamageCause.Ram, ram.Damage, ram.Damage, hits.Count, ram));
+            hits.Add(new Hit(b.Id, a.Id, DamageCause.Ram, ram.Damage, ram.Damage, hits.Count, ram));
+        }
+
+        private void ResolveSpending(int previousStep)
+        {
+            foreach (var (id, cost) in spending)
+            {
+                var ship = ships[id.Value];
+                var resources = ship.Motor.Snapshot.Resources;
+                bool accepted = ship.Alive && resources.WeaponEnergyJoules >= cost;
+                if (accepted && cost > 0f)
+                {
+                    float energy = resources.WeaponEnergyJoules - cost;
+                    ship.Motor.State.SetResources(resources.Shield, resources.Hull, energy, resources.LifeStatus);
+                    ship.EnergyAfterSpend = energy;
+                    ship.LastSpendStep = previousStep;
+                }
+                resolvedSpends.Add((id, cost, accepted));
+            }
+            spending.Clear();
+        }
+
+        private void ResolveStep(int step)
+        {
+            hits.Sort(CompareHits);
+            foreach (var hit in hits)
+                ApplyHit(hit, step);
+            hits.Clear();
+
+            foreach (var fact in resolvedHits)
+                if (fact.Destroyed)
+                    Movement.RemoveDestroyedShip(ships[fact.After.Id.Value].Motor);
+
+            foreach (var ship in ships.Values)
+                Recover(ship, step);
+
+            foreach (var fact in resolvedHits)
+                Damaged?.Invoke(fact);
+            foreach (var fact in resolvedHits)
+                if (fact.Destroyed)
+                    Destroyed?.Invoke(fact);
+            resolvedHits.Clear();
+
+            foreach (var (id, cost, accepted) in resolvedSpends)
+                EnergySpendResolved?.Invoke(id, cost, accepted);
+            resolvedSpends.Clear();
+        }
+
+        private void ApplyHit(Hit hit, int step)
+        {
+            var ship = ships[hit.Target.Value];
+            if (!ship.Alive)
+                return;
+
+            var before = ship.Motor.Snapshot;
+            var res = before.Resources;
+            float shield = Math.Max(0f, res.Shield - hit.Shield);
+            float hullDamage = res.Shield <= 0f ? hit.Hull
+                : hit.Shield > 0f ? hit.Hull * Math.Max(0f, 1f - res.Shield / hit.Shield) : 0f;
+            float hull = Math.Max(0f, res.Hull - hullDamage);
+            if (res.Shield == shield && res.Hull == hull)
+                return;
+
+            var status = hull == 0f ? ShipLifeStatus.Destroyed : ShipLifeStatus.Alive;
+            ship.Motor.State.SetResources(shield, hull, res.WeaponEnergyJoules, status);
+            ship.LastDamageStep = step;
+            ship.ShieldAfterDamage = shield;
+            resolvedHits.Add(new CombatDamage(before, ship.Motor.Snapshot, hit.Source, hit.Cause, step,
+                hit.Shield, hit.Hull, DelayRemaining(ship, step), hit.Ram));
+        }
+
+        private static void Recover(Participant ship, int step)
+        {
+            if (!ship.Alive)
+                return;
+
+            var snapshot = ship.Motor.Snapshot;
+            var resources = snapshot.Resources;
+            var stats = snapshot.Stats;
+            float shield = resources.Shield;
+            if (ship.LastDamageStep is int damageStep && shield < stats.MaxShield)
+            {
+                double elapsed = (step - damageStep) * MovementSimulation.StepSeconds;
+                double recovery = Math.Max(0d, elapsed - stats.ShieldRecoveryDelaySeconds);
+                shield = (float)Math.Min(stats.MaxShield, ship.ShieldAfterDamage + recovery * stats.ShieldRecoveryPerSecond);
+            }
+
+            double energySeconds = (step - ship.LastSpendStep) * MovementSimulation.StepSeconds;
+            float energy = (float)Math.Min(stats.MaxWeaponEnergyJoules,
+                ship.EnergyAfterSpend + energySeconds * stats.WeaponEnergyRecoveryPerSecond);
+            if (shield != resources.Shield || energy != resources.WeaponEnergyJoules)
+                ship.Motor.State.SetResources(shield, resources.Hull, energy, resources.LifeStatus);
+        }
+
+        private static double DelayRemaining(Participant ship, int step)
+        {
+            if (!ship.Alive || ship.LastDamageStep is not int damageStep)
+                return 0d;
+            double elapsed = (step - damageStep) * MovementSimulation.StepSeconds;
+            return Math.Max(0d, ship.Motor.Snapshot.Stats.ShieldRecoveryDelaySeconds - elapsed);
+        }
+
+        private static int CompareHits(Hit a, Hit b)
+        {
+            int order = a.Target.Value.CompareTo(b.Target.Value);
+            if (order != 0)
+                return order;
+            order = a.Cause.CompareTo(b.Cause);
+            if (order != 0)
+                return order;
+            if (a.Cause == DamageCause.Ram)
+            {
+                order = a.Source.Value.Value.CompareTo(b.Source.Value.Value);
+                if (order != 0)
+                    return order;
+            }
+            return a.Sequence.CompareTo(b.Sequence);
+        }
+    }
+}

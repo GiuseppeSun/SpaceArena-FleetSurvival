@@ -36,9 +36,19 @@ namespace FleetSurvival.Core
         public string DisplayName { get; }
         public float ShieldCapacity { get; }
         public float WeaponEnergyCapacityJoules { get; }
+        public float ShieldRecoveryPerSecond { get; }
+        public float ShieldRecoveryDelaySeconds { get; }
+        public float WeaponEnergyRecoveryPerSecond { get; }
 
         public EquipmentDefinition(DefinitionId id, string displayName, float shieldCapacity,
             float weaponEnergyCapacityJoules)
+            : this(id, displayName, shieldCapacity, weaponEnergyCapacityJoules, 0f, 0f, 0f)
+        {
+        }
+
+        public EquipmentDefinition(DefinitionId id, string displayName, float shieldCapacity,
+            float weaponEnergyCapacityJoules, float shieldRecoveryPerSecond, float shieldRecoveryDelaySeconds,
+            float weaponEnergyRecoveryPerSecond)
         {
             id.RequireValid(nameof(id));
             if (string.IsNullOrWhiteSpace(displayName))
@@ -52,6 +62,17 @@ namespace FleetSurvival.Core
             DisplayName = displayName;
             ShieldCapacity = shieldCapacity;
             WeaponEnergyCapacityJoules = weaponEnergyCapacityJoules;
+            ShieldRecoveryPerSecond = Nonnegative(shieldRecoveryPerSecond, nameof(shieldRecoveryPerSecond));
+            ShieldRecoveryDelaySeconds = Nonnegative(shieldRecoveryDelaySeconds, nameof(shieldRecoveryDelaySeconds));
+            WeaponEnergyRecoveryPerSecond = Nonnegative(weaponEnergyRecoveryPerSecond,
+                nameof(weaponEnergyRecoveryPerSecond));
+        }
+
+        private static float Nonnegative(float value, string name)
+        {
+            if (!float.IsFinite(value) || value < 0f)
+                throw new ArgumentOutOfRangeException(name);
+            return value;
         }
     }
 

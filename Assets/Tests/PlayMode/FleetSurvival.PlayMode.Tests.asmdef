@@ -1,6 +1,6 @@
 {
   "name": "FleetSurvival.PlayMode.Tests",
-  "references": ["FleetSurvival.Core", "FleetSurvival.Movement", "FleetSurvival.MovementTestArena", "FleetSurvival.Presentation", "FleetSurvival.CameraTestArena", "Unity.InputSystem", "Unity.InputSystem.TestFramework"],
+  "references": ["FleetSurvival.Combat", "FleetSurvival.Core", "FleetSurvival.Movement", "FleetSurvival.MovementTestArena", "FleetSurvival.Presentation", "FleetSurvival.CameraTestArena", "Unity.InputSystem", "Unity.InputSystem.TestFramework"],
   "optionalUnityReferences": [
     "TestAssemblies"
   ],

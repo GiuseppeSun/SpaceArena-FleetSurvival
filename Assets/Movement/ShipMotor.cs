@@ -11,7 +11,19 @@ namespace FleetSurvival.Movement
         public Rigidbody Body { get; }
         public ShipSnapshot Snapshot => state.Read();
         public Vector3 Acceleration { get; private set; }
-        public MovementCommand Command { get; set; }
+        private MovementCommand command;
+        internal ShipState State => state;
+        public MovementCommand Command
+        {
+            get => IsAlive ? command : default;
+            set
+            {
+                if (IsAlive)
+                    command = value;
+            }
+        }
+
+        private bool IsAlive => Snapshot.Resources.LifeStatus == ShipLifeStatus.Alive;
 
         public ShipMotor(GameObject hull, RunInstanceIds ids, ShipConfiguration configuration, ShipSide side,
             ShipKinematics initial)

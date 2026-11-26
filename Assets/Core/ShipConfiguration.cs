@@ -24,12 +24,20 @@ namespace FleetSurvival.Core
         public float MaxWeaponEnergyJoules { get; }
         public HullMotion Motion { get; }
 
-        private ShipStats(float maxHull, float maxShield, float maxWeaponEnergyJoules, HullMotion motion)
+        public float ShieldRecoveryPerSecond { get; }
+        public float ShieldRecoveryDelaySeconds { get; }
+        public float WeaponEnergyRecoveryPerSecond { get; }
+
+        private ShipStats(ShipConfiguration configuration)
         {
-            MaxHull = maxHull;
-            MaxShield = maxShield;
-            MaxWeaponEnergyJoules = maxWeaponEnergyJoules;
-            Motion = motion;
+            var equipment = configuration.Equipment;
+            MaxHull = configuration.Hull.HullCapacity;
+            MaxShield = equipment?.ShieldCapacity ?? 0f;
+            MaxWeaponEnergyJoules = equipment?.WeaponEnergyCapacityJoules ?? 0f;
+            ShieldRecoveryPerSecond = MaxShield > 0f ? equipment.ShieldRecoveryPerSecond : 0f;
+            ShieldRecoveryDelaySeconds = MaxShield > 0f ? equipment.ShieldRecoveryDelaySeconds : 0f;
+            WeaponEnergyRecoveryPerSecond = MaxWeaponEnergyJoules > 0f ? equipment.WeaponEnergyRecoveryPerSecond : 0f;
+            Motion = configuration.Hull.Motion;
         }
 
         public static ShipStats Calculate(ShipConfiguration configuration)
@@ -37,17 +45,21 @@ namespace FleetSurvival.Core
             if (configuration == null)
                 throw new ArgumentNullException(nameof(configuration));
 
-            return new ShipStats(configuration.Hull.HullCapacity,
-                configuration.Equipment?.ShieldCapacity ?? 0f,
-                configuration.Equipment?.WeaponEnergyCapacityJoules ?? 0f, configuration.Hull.Motion);
+            return new ShipStats(configuration);
         }
     }
 
     public static class DiagnosticShipProfile
     {
-        public static ShipConfiguration Create() => Create(10000f);
+        private const float DiagnosticMass = 10000f;
 
-        public static ShipConfiguration Create(float massKilograms)
+        public static ShipConfiguration Create() => Create(DiagnosticMass);
+
+        public static ShipConfiguration Create(float massKilograms) => Create(massKilograms, hasShield: true);
+
+        public static ShipConfiguration CreateWithoutShield() => Create(DiagnosticMass, hasShield: false);
+
+        private static ShipConfiguration Create(float massKilograms, bool hasShield)
         {
             const float radiansPerDegree = MathF.PI / 180f;
             var motion = new HullMotion(massKilograms, lengthMetres: 15f, radiusMetres: 2.5f,
@@ -55,8 +67,10 @@ namespace FleetSurvival.Core
                 verticalThrust: 403200f, brakeFraction: 0.4f, dragRate: 0.288f,
                 maxAngularSpeed: 90f * radiansPerDegree, angularAcceleration: 120f * radiansPerDegree);
             var hull = new HullDefinition(new DefinitionId("hull.test.light"), "Diagnostic Light Hull", 100f, motion);
-            var equipment = new EquipmentDefinition(new DefinitionId("equipment.test.resources"),
-                "Diagnostic Resource Module", 25f, 50f);
+            var equipment = new EquipmentDefinition(
+                new DefinitionId(hasShield ? "equipment.test.resources" : "equipment.test.energy"),
+                hasShield ? "Diagnostic Resource Module" : "Diagnostic Energy Module",
+                hasShield ? 25f : 0f, 50f, hasShield ? 5f : 0f, hasShield ? 3f : 0f, 10f);
             var catalog = new DefinitionCatalog();
             catalog.Register(hull);
             catalog.Register(equipment);

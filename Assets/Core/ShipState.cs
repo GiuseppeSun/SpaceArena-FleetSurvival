@@ -134,11 +134,13 @@ namespace FleetSurvival.Core
         public void SetKinematics(ShipKinematics value)
         {
             value.RequireValid(nameof(value));
+            RequireAlive();
             kinematics = value;
         }
 
         public void SetResources(float shield, float hull, float weaponEnergyJoules, ShipLifeStatus lifeStatus)
         {
+            RequireAlive();
             CheckResource(shield, stats.MaxShield, nameof(shield));
             CheckResource(hull, stats.MaxHull, nameof(hull));
             CheckResource(weaponEnergyJoules, stats.MaxWeaponEnergyJoules, nameof(weaponEnergyJoules));
@@ -149,6 +151,12 @@ namespace FleetSurvival.Core
                     nameof(lifeStatus));
 
             resources = new ShipResources(shield, hull, weaponEnergyJoules, lifeStatus);
+        }
+
+        private void RequireAlive()
+        {
+            if (resources.LifeStatus == ShipLifeStatus.Destroyed)
+                throw new InvalidOperationException("The destroyed ship's final state is immutable.");
         }
 
         private static void CheckResource(float value, float max, string parameterName)

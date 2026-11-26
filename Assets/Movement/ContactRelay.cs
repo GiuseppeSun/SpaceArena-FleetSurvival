@@ -7,7 +7,7 @@ namespace FleetSurvival.Movement
         internal MovementSimulation Simulation { private get; set; }
 
         private void OnCollisionEnter(Collision collision) =>
-            Simulation.EnterContact(gameObject, OtherActor(collision));
+            Simulation.EnterContact(gameObject, OtherActor(collision), collision);
 
         private void OnCollisionExit(Collision collision) =>
             Simulation.ExitContact(gameObject, OtherActor(collision));

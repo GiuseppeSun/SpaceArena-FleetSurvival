@@ -188,7 +188,7 @@ namespace FleetSurvival.MovementTestArena
             head.SetPosition(2, end - direction * size - side * (size / 2f));
         }
 
-        private static Mesh CreateHull(HullMotion motion)
+        internal static Mesh CreateHull(HullMotion motion)
         {
             float length = motion.LengthMetres;
             float radius = motion.RadiusMetres;

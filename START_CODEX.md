@@ -45,3 +45,9 @@ FS-P0-01 принят владельцем 26 ноября 2026 года. Авт
 Для пакетной проверки используйте команды выше с каталогами `TestResults/FS-P0-02` и `Logs/FS-P0-02`. Для сборки стенда вызовите Unity с `-executeMethod FleetSurvival.Editor.MovementWindowsBuild.Build`. Результат — `Builds/FS-P0-02/Windows-x64/FleetSurvival.exe`.
 
 FS-P0-02 принят владельцем. Автоматизированные испытания 85/85 PASS, ручная приёмка 9/9 PASS. Реализация FS-P0-03 по карточке rev.1.0 разрешена.
+
+## Стенд боевых ресурсов FS-P0-03
+
+Откройте `Assets/Scenes/CombatResourceTestArena.unity` и запустите Play Mode. Выберите живой корабль ЛКМ или Tab. Панель позволяет применить слабый, сильный или смертельный удар, списать 30 Дж и запустить сценарии тарана и корабля без щита. Space ставит стенд на паузу, R начинает новый забег. [Измерения и ручная приёмка](REPORTS/FS-P0-03.md).
+
+Для пакетной проверки подставьте в команды выше каталоги `TestResults/FS-P0-03` и `Logs/FS-P0-03`. Для сборки вызовите `-executeMethod FleetSurvival.Editor.CombatWindowsBuild.Build`. Результат — `Builds/FS-P0-03/Windows-x64/FleetSurvival.exe`. FS-P0-03 ожидает ручной приёмки владельцем.
