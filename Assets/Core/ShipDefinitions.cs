@@ -8,8 +8,14 @@ namespace FleetSurvival.Core
         public DefinitionId Id { get; }
         public string DisplayName { get; }
         public float HullCapacity { get; }
+        public HullMotion Motion { get; }
 
         public HullDefinition(DefinitionId id, string displayName, float hullCapacity)
+            : this(id, displayName, hullCapacity, null)
+        {
+        }
+
+        public HullDefinition(DefinitionId id, string displayName, float hullCapacity, HullMotion motion)
         {
             id.RequireValid(nameof(id));
             if (string.IsNullOrWhiteSpace(displayName))
@@ -20,6 +26,7 @@ namespace FleetSurvival.Core
             Id = id;
             DisplayName = displayName;
             HullCapacity = hullCapacity;
+            Motion = motion;
         }
     }
 

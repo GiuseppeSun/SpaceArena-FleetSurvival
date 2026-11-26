@@ -37,3 +37,11 @@ if ($LASTEXITCODE -ne 0) { throw "Build failed. Exit code $LASTEXITCODE." }
 FS-DOCSYNC — ACCEPTED владельцем 26 ноября 2026 года. Владелец согласовал техническую карточку FS-P0-01 rev.1.0 и разрешил её реализацию. [Отчёт о синхронизации](REPORTS/FS-DOCSYNC.md). First Contact v0.1 завершён и заморожен.
 
 FS-P0-01 принят владельцем 26 ноября 2026 года. Автоматизированные испытания 64/64 PASS, ручная приёмка 5/5 PASS. Владелец утвердил карточку FS-P0-02 rev.1.0 и разрешил её реализацию. [Результаты, пути проверки и сборка FS-P0-01](REPORTS/FS-P0-01.md).
+
+## Стенд движения FS-P0-02
+
+Откройте `Assets/Scenes/MovementTestArena.unity` и запустите Play Mode. В Player сцена открывается по умолчанию. Для наблюдения выберите корпус через Tab и нажмите F. Удерживайте I для основной тяги, B для торможения, Space для паузы, R для нового забега. [Полное управление, критерии ручной приёмки и измерения](REPORTS/FS-P0-02.md).
+
+Для пакетной проверки используйте команды выше с каталогами `TestResults/FS-P0-02` и `Logs/FS-P0-02`. Для сборки стенда вызовите Unity с `-executeMethod FleetSurvival.Editor.MovementWindowsBuild.Build`. Результат — `Builds/FS-P0-02/Windows-x64/FleetSurvival.exe`.
+
+Статус FS-P0-02 — READY_FOR_REVIEW. Следующая карточка требует приёмки владельца.

@@ -1,0 +1,4 @@
+{
+  "name": "FleetSurvival.Movement",
+  "references": ["FleetSurvival.Core"]
+}

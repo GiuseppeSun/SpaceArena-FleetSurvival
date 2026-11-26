@@ -22,12 +22,14 @@ namespace FleetSurvival.Core
         public float MaxHull { get; }
         public float MaxShield { get; }
         public float MaxWeaponEnergyJoules { get; }
+        public HullMotion Motion { get; }
 
-        private ShipStats(float maxHull, float maxShield, float maxWeaponEnergyJoules)
+        private ShipStats(float maxHull, float maxShield, float maxWeaponEnergyJoules, HullMotion motion)
         {
             MaxHull = maxHull;
             MaxShield = maxShield;
             MaxWeaponEnergyJoules = maxWeaponEnergyJoules;
+            Motion = motion;
         }
 
         public static ShipStats Calculate(ShipConfiguration configuration)
@@ -37,15 +39,22 @@ namespace FleetSurvival.Core
 
             return new ShipStats(configuration.Hull.HullCapacity,
                 configuration.Equipment?.ShieldCapacity ?? 0f,
-                configuration.Equipment?.WeaponEnergyCapacityJoules ?? 0f);
+                configuration.Equipment?.WeaponEnergyCapacityJoules ?? 0f, configuration.Hull.Motion);
         }
     }
 
     public static class DiagnosticShipProfile
     {
-        public static ShipConfiguration Create()
+        public static ShipConfiguration Create() => Create(10000f);
+
+        public static ShipConfiguration Create(float massKilograms)
         {
-            var hull = new HullDefinition(new DefinitionId("hull.test.light"), "Diagnostic Light Hull", 100f);
+            const float radiansPerDegree = MathF.PI / 180f;
+            var motion = new HullMotion(massKilograms, lengthMetres: 15f, radiusMetres: 2.5f,
+                nominalSpeed: 350f, forwardThrust: 1008000f, reverseThrust: 403200f, lateralThrust: 403200f,
+                verticalThrust: 403200f, brakeFraction: 0.4f, dragRate: 0.288f,
+                maxAngularSpeed: 90f * radiansPerDegree, angularAcceleration: 120f * radiansPerDegree);
+            var hull = new HullDefinition(new DefinitionId("hull.test.light"), "Diagnostic Light Hull", 100f, motion);
             var equipment = new EquipmentDefinition(new DefinitionId("equipment.test.resources"),
                 "Diagnostic Resource Module", 25f, 50f);
             var catalog = new DefinitionCatalog();
