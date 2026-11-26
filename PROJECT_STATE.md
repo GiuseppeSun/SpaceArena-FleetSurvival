@@ -26,4 +26,4 @@ INT-00–07 и FS-PRE-00–05 — ACCEPTED владельцем. FS-CAM-001 — 
 
 FS-DOCSYNC — ACCEPTED владельцем 26 ноября 2026 года. Владелец согласовал техническую карточку FS-P0-01 rev.1.0 и разрешил её реализацию. [Отчёт о синхронизации](REPORTS/FS-DOCSYNC.md).
 
-FS-P0-01 — READY_FOR_REVIEW. Добавлены независимая сборка ядра данных, диагностический профиль и InterceptSolver из First Contact. Unity EditMode — 46/46, PlayMode — 18/18. Windows x64 Mono Player собран и запущен. [Отчёт и свидетельства](REPORTS/FS-P0-01.md). FS-P0-02 ожидает приёмки FS-P0-01 и согласования своей технической карточки.
+FS-P0-01 — ACCEPTED владельцем 26 ноября 2026 года. Ручная приёмка — 5/5 PASS. Добавлены независимая сборка ядра данных, диагностический профиль и InterceptSolver из First Contact. Unity EditMode — 46/46, PlayMode — 18/18. Windows x64 Mono Player собран и запущен. [Отчёт и свидетельства](REPORTS/FS-P0-01.md). Владелец утвердил карточку FS-P0-02 rev.1.0 и разрешил её реализацию.
