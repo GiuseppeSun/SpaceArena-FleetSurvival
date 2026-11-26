@@ -1,0 +1,6 @@
+{
+  "name": "FleetSurvival.Core",
+  "rootNamespace": "FleetSurvival.Core",
+  "references": [],
+  "autoReferenced": false
+}

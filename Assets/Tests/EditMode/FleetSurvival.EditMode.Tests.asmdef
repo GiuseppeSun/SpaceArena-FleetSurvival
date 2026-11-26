@@ -1,6 +1,7 @@
 {
   "name": "FleetSurvival.EditMode.Tests",
   "references": [
+    "FleetSurvival.Core",
     "Unity.RenderPipelines.Universal.Runtime"
   ],
   "includePlatforms": [
