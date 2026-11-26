@@ -11,10 +11,20 @@ namespace FleetSurvival.Editor
 {
     internal static class WindowsSmokeBuild
     {
-        private const string ScenePath = "Assets/Scenes/TechnicalSmoke.unity";
-        private const string OutputPath = "Builds/FS-PRE-05/Windows-x64/FleetSurvival.exe";
+        internal const string TechnicalScene = "Assets/Scenes/TechnicalSmoke.unity";
+        internal const string CameraScene = "Assets/Scenes/CameraTestArena.unity";
 
         public static void Build()
+        {
+            BuildPlayer("FS-PRE-05", TechnicalScene);
+        }
+
+        public static void BuildCameraTestArena()
+        {
+            BuildPlayer("FS-CAM-001", CameraScene, TechnicalScene);
+        }
+
+        private static void BuildPlayer(string stage, params string[] scenes)
         {
             if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.StandaloneWindows64 ||
                 PlayerSettings.GetScriptingBackend(NamedBuildTarget.Standalone) != ScriptingImplementation.Mono2x ||
@@ -23,11 +33,13 @@ namespace FleetSurvival.Editor
                 throw new BuildFailedException("The smoke build requires Windows x64, Mono and URP.");
             }
 
-            var scenes = EditorBuildSettings.scenes.Where(scene => scene.enabled).Select(scene => scene.path).ToArray();
-            if (scenes.Length != 1 || scenes[0] != ScenePath)
-                throw new BuildFailedException($"Enable only {ScenePath} for the smoke build.");
+            var enabled = EditorBuildSettings.scenes.Where(scene => scene.enabled).Select(scene => scene.path).ToArray();
+            if (!scenes.All(scene => enabled.Contains(scene)))
+                throw new BuildFailedException($"Enable the required scenes: {string.Join(", ", scenes)}.");
+            if (scenes[0] == CameraScene && !enabled.SequenceEqual(scenes))
+                throw new BuildFailedException("CameraTestArena must be first, followed by TechnicalSmoke.");
 
-            var fullPath = Path.GetFullPath(OutputPath);
+            var fullPath = Path.GetFullPath($"Builds/{stage}/Windows-x64/FleetSurvival.exe");
             Directory.CreateDirectory(Path.GetDirectoryName(fullPath));
             var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
             {
@@ -41,7 +53,7 @@ namespace FleetSurvival.Editor
             if (summary.result != BuildResult.Succeeded || summary.totalErrors != 0)
                 throw new BuildFailedException($"Build result: {summary.result}; errors: {summary.totalErrors}.");
 
-            Debug.Log($"FS-PRE-05 build: {summary.result}; {summary.platform}; Mono; {scenes[0]}; " +
+            Debug.Log($"{stage} build: {summary.result}; {summary.platform}; Mono; startup {scenes[0]}; " +
                 $"{summary.totalSize} bytes; warnings: {summary.totalWarnings}; {summary.outputPath}");
         }
     }

@@ -6,6 +6,9 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
+    path: Assets/Scenes/CameraTestArena.unity
+    guid: e6ca687fd9763614199db56d400744f8
+  - enabled: 1
     path: Assets/Scenes/TechnicalSmoke.unity
     guid: e253404e978f76c44a75a48ac95f0aa1
   m_configObjects: {}

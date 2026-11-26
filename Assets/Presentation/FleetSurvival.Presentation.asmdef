@@ -1,0 +1,4 @@
+{
+  "name": "FleetSurvival.Presentation",
+  "references": ["Unity.InputSystem"]
+}

@@ -24,16 +24,18 @@ namespace FleetSurvival.Tests
         }
 
         [Test]
-        public void UsesWindows64MonoWithOnlyTheTechnicalSceneEnabled()
+        public void UsesWindows64MonoWithTheCameraArenaFirstAndTechnicalSceneEnabled()
         {
             Assert.That(Application.unityVersion, Is.EqualTo("6000.3.28f1"));
             Assert.That(EditorUserBuildSettings.activeBuildTarget, Is.EqualTo(BuildTarget.StandaloneWindows64));
             Assert.That(PlayerSettings.GetScriptingBackend(NamedBuildTarget.Standalone), Is.EqualTo(ScriptingImplementation.Mono2x));
 
             var scenes = EditorBuildSettings.scenes;
-            Assert.That(scenes, Has.Length.EqualTo(1));
+            Assert.That(scenes, Has.Length.EqualTo(2));
             Assert.That(scenes[0].enabled, Is.True);
-            Assert.That(scenes[0].path, Is.EqualTo("Assets/Scenes/TechnicalSmoke.unity"));
+            Assert.That(scenes[0].path, Is.EqualTo("Assets/Scenes/CameraTestArena.unity"));
+            Assert.That(scenes[1].enabled, Is.True);
+            Assert.That(scenes[1].path, Is.EqualTo("Assets/Scenes/TechnicalSmoke.unity"));
         }
     }
 }

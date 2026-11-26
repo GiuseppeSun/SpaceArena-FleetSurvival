@@ -1,0 +1,4 @@
+{
+  "name": "FleetSurvival.CameraTestArena",
+  "references": ["FleetSurvival.Presentation", "Unity.InputSystem"]
+}

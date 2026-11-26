@@ -6,5 +6,6 @@
 *.asmdef text
 # Unity serializes empty YAML fields with trailing spaces.
 *.asset whitespace=-blank-at-eol
+*.mat whitespace=-blank-at-eol
 *.meta text whitespace=-blank-at-eol
 *.unity whitespace=-blank-at-eol

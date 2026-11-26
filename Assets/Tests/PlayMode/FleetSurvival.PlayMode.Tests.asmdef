@@ -1,5 +1,6 @@
 {
   "name": "FleetSurvival.PlayMode.Tests",
+  "references": ["FleetSurvival.Presentation", "FleetSurvival.CameraTestArena", "Unity.InputSystem", "Unity.InputSystem.TestFramework"],
   "optionalUnityReferences": [
     "TestAssemblies"
   ],
