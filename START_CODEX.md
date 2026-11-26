@@ -44,4 +44,4 @@ FS-P0-01 принят владельцем 26 ноября 2026 года. Авт
 
 Для пакетной проверки используйте команды выше с каталогами `TestResults/FS-P0-02` и `Logs/FS-P0-02`. Для сборки стенда вызовите Unity с `-executeMethod FleetSurvival.Editor.MovementWindowsBuild.Build`. Результат — `Builds/FS-P0-02/Windows-x64/FleetSurvival.exe`.
 
-Статус FS-P0-02 — READY_FOR_REVIEW. Следующая карточка требует приёмки владельца.
+FS-P0-02 принят владельцем. Автоматизированные испытания 85/85 PASS, ручная приёмка 9/9 PASS. Реализация FS-P0-03 по карточке rev.1.0 разрешена.
