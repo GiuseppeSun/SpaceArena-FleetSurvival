@@ -1,0 +1,10 @@
+* text=auto eol=lf
+*.cs text
+*.md text
+*.json text
+*.txt text
+*.asmdef text
+# Unity serializes empty YAML fields with trailing spaces.
+*.asset whitespace=-blank-at-eol
+*.meta text whitespace=-blank-at-eol
+*.unity whitespace=-blank-at-eol
