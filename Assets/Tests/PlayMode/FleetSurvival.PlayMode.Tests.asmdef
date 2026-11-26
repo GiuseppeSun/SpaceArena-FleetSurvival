@@ -1,0 +1,7 @@
+{
+  "name": "FleetSurvival.PlayMode.Tests",
+  "optionalUnityReferences": [
+    "TestAssemblies"
+  ],
+  "autoReferenced": false
+}
