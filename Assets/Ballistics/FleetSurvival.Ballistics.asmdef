@@ -1,0 +1,4 @@
+{
+  "name": "FleetSurvival.Ballistics",
+  "references": ["FleetSurvival.Core", "FleetSurvival.Presentation", "Unity.InputSystem", "Unity.Mathematics"]
+}

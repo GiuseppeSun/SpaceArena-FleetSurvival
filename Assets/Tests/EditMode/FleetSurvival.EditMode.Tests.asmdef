@@ -1,7 +1,7 @@
 {
   "name": "FleetSurvival.EditMode.Tests",
   "references": [
-    "FleetSurvival.Core",
+    "FleetSurvival.Core", "FleetSurvival.Ballistics", "Unity.Mathematics",
     "Unity.RenderPipelines.Universal.Runtime"
   ],
   "includePlatforms": [

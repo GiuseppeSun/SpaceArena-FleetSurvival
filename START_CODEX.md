@@ -51,3 +51,11 @@ FS-P0-02 принят владельцем. Автоматизированные
 Откройте `Assets/Scenes/CombatResourceTestArena.unity` и запустите Play Mode. Выберите живой корабль ЛКМ или Tab. Панель позволяет применить слабый, сильный или смертельный удар, списать 30 Дж и запустить сценарии тарана и корабля без щита. Space ставит стенд на паузу, R начинает новый забег. [Измерения и ручная приёмка](REPORTS/FS-P0-03.md).
 
 Для пакетной проверки подставьте в команды выше каталоги `TestResults/FS-P0-03` и `Logs/FS-P0-03`. Для сборки вызовите `-executeMethod FleetSurvival.Editor.CombatWindowsBuild.Build`. Результат — `Builds/FS-P0-03/Windows-x64/FleetSurvival.exe`. Владелец принял FS-P0-03. Автоматизированные испытания 114/114 PASS, ручная приёмка 12/12 PASS. Разрешена реализация FS-P0-04 по карточке rev.1.0.
+
+## Стенд FS-P0-04
+
+Сцена — `Assets/Scenes/ProjectileStressTestArena.unity`. Для Windows x64 Mono вызовите `FleetSurvival.Editor.ProjectileWindowsBuild.Build`. Из корня проекта запустите `./Builds/FS-P0-04/Windows-x64/FleetSurvival.exe -fs-cell 128` для воспроизведения выбранной ячейки. В интерактивном режиме без параметра размер равен 64 м. Кнопки алгоритма, нагрузки, плотности и seed начинают новый забег. Space — пауза, R — новый забег, F3 — панель. Кнопка Tracers меняет представление в текущем забеге.
+
+Для повторения измерений последовательно выполните `./Tools/FS-P0-04/RunBenchmark.ps1 -Stage calibrate`, затем тот же скрипт с `-Stage matrix`, `-Stage long` и `-Stage confirm`. При повторе калибровка определяет ячейку по свежим данным. Параметр `-Results` позволяет сохранить отдельный набор. [Отчёт и протокол](REPORTS/FS-P0-04.md)
+
+Для поштучной сверки по дополнению владельца соберите отдельный Windows Player через `-executeMethod FleetSurvival.Editor.ProjectileWindowsBuild.BuildAccuracy`. Из корня проекта запустите `./Builds/FS-P0-04/Accuracy-Windows-x64/FleetSurvival.exe -fs-hit-audit -screen-fullscreen 0 -screen-width 1920 -screen-height 1080` после калибровки. Результат — `TestResults/FS-P0-04/HitAccuracy.csv`. Обычный запуск сверяет два тяжёлых профиля B02 при seed 41 и шесть профилей со строгой мировой скоростью. Для необязательного поштучного повтора всей матрицы добавьте `-fs-all-profiles`.

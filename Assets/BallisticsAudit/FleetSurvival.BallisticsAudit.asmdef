@@ -1,0 +1,13 @@
+{
+  "name": "FleetSurvival.BallisticsAudit",
+  "references": [
+    "FleetSurvival.Ballistics",
+    "FleetSurvival.Core",
+    "Unity.Mathematics"
+  ],
+  "includePlatforms": [
+    "Editor",
+    "WindowsStandalone64"
+  ],
+  "autoReferenced": false
+}
