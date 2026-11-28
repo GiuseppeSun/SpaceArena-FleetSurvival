@@ -61,3 +61,7 @@ FS-P0-02 принят владельцем. Автоматизированные
 Для поштучной сверки по дополнению владельца соберите отдельный Windows Player через `-executeMethod FleetSurvival.Editor.ProjectileWindowsBuild.BuildAccuracy`. Из корня проекта запустите `./Builds/FS-P0-04/Accuracy-Windows-x64/FleetSurvival.exe -fs-hit-audit -screen-fullscreen 0 -screen-width 1920 -screen-height 1080` после калибровки. Результат — `TestResults/FS-P0-04/HitAccuracy.csv`. Обычный запуск сверяет два тяжёлых профиля B02 при seed 41 и шесть профилей со строгой мировой скоростью. Для необязательного поштучного повтора всей матрицы добавьте `-fs-all-profiles`.
 
 FS-P0-04 принят владельцем 28 ноября 2026 года. Для FS-P0-05 использовать сетку 128 м и шаг 20 мс.
+
+## Ручная приёмка FS-P0-05
+
+Статус READY_FOR_REVIEW. Из корня проекта запустите `./Builds/FS-P0-05/Windows-x64/FleetSurvival.exe`. В начальной сцене GunTestArena клавиша G управляет огнём. Кнопки Targets, Barrier и Miss перезапускают соответствующий сценарий. Клавиша T переключает трассеры. Для повторной сборки используйте `FleetSurvival.Editor.GunWindowsBuild.Build`. [Проверки, результаты и инструкция владельцу](REPORTS/FS-P0-05.md)
