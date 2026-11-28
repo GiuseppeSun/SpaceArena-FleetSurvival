@@ -103,10 +103,11 @@ namespace FleetSurvival.Combat
                     return Vector3.ClampMagnitude(error * 0.7f, hull.NominalSpeed * 0.65f);
                 moveOrder = null;
             }
-            if (!target.Available)
+            if (!own.Available || !target.Available)
             {
                 combatManeuver = CombatManeuver.Search;
-                return Vector3.zero;
+                // Contacts outside the arena cannot be acquired. Bring the ship back instead of braking there.
+                return own.Available ? Vector3.zero : -own.Position.normalized * (hull.NominalSpeed * 0.78f);
             }
 
             var separation = target.Position - own.Position;

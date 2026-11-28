@@ -50,6 +50,46 @@ namespace FleetSurvival.Tests
         }
 
         [Test]
+        public void FightersOutsideTheArenaReturnAndAcquireEachOther()
+        {
+            using var movement = new MovementSimulation();
+            var configuration = MixedShipProfile.Fighter.Configuration;
+            var outside = Vector3.right * ((float)ContinuousContact.Arena + 50f);
+            var blue = movement.AddShip(configuration, Pose(outside + Vector3.back * 300f));
+            var orange = movement.AddShip(configuration,
+                new ShipKinematics(outside + Vector3.forward * 300f, Quaternion.LookRotation(Vector3.back),
+                    Vector3.zero, Vector3.zero), ShipSide.Enemy);
+            var blueAi = new FleetCombatAi(CombatTask.DefendArea, Guns);
+            var orangeAi = new FleetCombatAi(CombatTask.Engage, Guns);
+            var contacts = new CombatContact[2];
+
+            void Tick(int step)
+            {
+                contacts[0] = CombatContact.Observe(blue.Snapshot, ShipContactClass.Small);
+                contacts[1] = CombatContact.Observe(orange.Snapshot, ShipContactClass.Small);
+                Drive(blue, blueAi, 0, 1, step);
+                Drive(orange, orangeAi, 1, 0, step);
+            }
+
+            void Drive(ShipMotor motor, FleetCombatAi ai, int own, int opponent, int step)
+            {
+                var ship = motor.Snapshot;
+                var tracked = ai.Target.IsValid ? contacts[opponent] : default;
+                motor.Command = ai.Update(step, contacts[own], ship.Kinematics, ship.Stats.Motion,
+                    contacts, tracked, RemoteObstacle).Movement;
+            }
+
+            movement.AdvanceFrame(Step, Tick);
+            Assert.That(contacts[0].Available || contacts[1].Available, Is.False);
+            Assert.That(blueAi.Target.IsValid || orangeAi.Target.IsValid, Is.False);
+            for (int i = 0; i < 500 && !(blueAi.Target.IsValid && orangeAi.Target.IsValid); i++)
+                movement.AdvanceFrame(Step, Tick);
+
+            Assert.That(blueAi.Target, Is.EqualTo(orange.Snapshot.Id));
+            Assert.That(orangeAi.Target, Is.EqualTo(blue.Snapshot.Id));
+        }
+
+        [Test]
         public void HiddenEquipmentAndResourcesProduceIdenticalContactsAndCommands()
         {
             var fitted = MixedShipProfile.Fighter.Configuration;
