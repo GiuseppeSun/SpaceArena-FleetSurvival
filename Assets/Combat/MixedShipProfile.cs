@@ -20,20 +20,20 @@ namespace FleetSurvival.Combat
         internal static readonly MixedShipProfile Fighter = Create("fighter", "Fighter", ShipContactClass.Small,
             new HullMotion(10000f, 15f, 2.5f, 350f, 1008000f, 403200f, 403200f, 403200f,
                 0.4f, 0.288f, 90f * RadiansPerDegree, 120f * RadiansPerDegree),
-            hull: 100f, shield: 25f, shieldRecovery: 5f, energy: 50f, energyRecovery: 10f);
+            hull: 100f, shield: 25f, energy: 50f, energyRecovery: 10f);
 
         internal static readonly MixedShipProfile Frigate = Create("frigate", "Frigate", ShipContactClass.Large,
             new HullMotion(60000f, 42f, 8f, 180f, 3110400f, 1244160f, 864000f, 864000f,
                 0.4f, 0.288f, 35f * RadiansPerDegree, 45f * RadiansPerDegree),
-            hull: 300f, shield: 100f, shieldRecovery: 10f, energy: 100f, energyRecovery: 20f);
+            hull: 300f, shield: 100f, energy: 100f, energyRecovery: 20f);
 
         internal static readonly MixedShipProfile LaserFighter = WithLaser(Fighter, "laser.fighter",
-            180f, 27f, 129f, 75f, 750f, 5600f, 140f, 12000f);
+            180f, 27f, 129f, 75f, 5600f, 140f, 12000f);
         internal static readonly MixedShipProfile LaserFrigate = WithLaser(Frigate, "laser.frigate",
-            100f, 10f, 24f, 1000f, 5500f, 63000f, 1575f, 120000f);
+            100f, 10f, 24f, 1000f, 63000f, 1575f, 120000f);
 
         private static MixedShipProfile WithLaser(MixedShipProfile source, string key, float speed,
-            float acceleration, float turnDegreesPerSecond, float shieldMegajoules, float shieldMegawatts,
+            float acceleration, float turnDegreesPerSecond, float shieldMegajoules,
             float weaponMegajoules, float weaponMegawatts, float hullCapacity)
         {
             var hull = source.Configuration.Hull;
@@ -47,19 +47,20 @@ namespace FleetSurvival.Combat
                 turnDegreesPerSecond * RadiansPerDegree, old.AngularAcceleration);
             // Shield is stored in MJ in this lane. The generic weapon reservoir is always in J.
             return Create(key, hull.DisplayName, source.ContactClass, motion, hullCapacity,
-                shieldMegajoules, shieldMegawatts, weaponMegajoules * Laser.JoulesPerMegajoule,
+                shieldMegajoules, weaponMegajoules * Laser.JoulesPerMegajoule,
                 weaponMegawatts * Laser.JoulesPerMegajoule);
         }
 
         private static MixedShipProfile Create(string key, string name, ShipContactClass contactClass,
-            HullMotion motion, float hull, float shield, float shieldRecovery, float energy, float energyRecovery)
+            HullMotion motion, float hull, float shield, float energy, float energyRecovery)
         {
             var hullId = new DefinitionId($"hull.test.{key}");
             var equipmentId = new DefinitionId($"equipment.test.{key}");
             var catalog = new DefinitionCatalog();
             catalog.Register(new HullDefinition(hullId, name, hull, motion));
             catalog.Register(new EquipmentDefinition(equipmentId, $"{name} resource module", shield, energy,
-                shieldRecovery, 3f, energyRecovery));
+                shield * DiagnosticShipProfile.ShieldRechargeFraction,
+                DiagnosticShipProfile.ShieldRechargeDelaySeconds, energyRecovery));
             return new MixedShipProfile(new ShipConfiguration(catalog, hullId, equipmentId), contactClass);
         }
     }

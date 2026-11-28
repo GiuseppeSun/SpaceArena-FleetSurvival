@@ -53,7 +53,7 @@ namespace FleetSurvival.Tests
             var ship = Spawn();
             var snap = ship.Snapshot;
             Assert.That(snap.Id.Value, Is.EqualTo(1));
-            Assert.That(snap.Stats.ShieldRecoveryPerSecond, Is.EqualTo(5f));
+            Assert.That(snap.Stats.ShieldRecoveryPerSecond, Is.EqualTo(0.75f));
             Assert.That(snap.Stats.ShieldRecoveryDelaySeconds, Is.EqualTo(3f));
             Assert.That(snap.Stats.WeaponEnergyRecoveryPerSecond, Is.EqualTo(10f));
             AssertStats(ship, 25f, 100f, 50f);
@@ -101,7 +101,7 @@ namespace FleetSurvival.Tests
             Assert.That(run.ShieldDelayRemaining(ship.Snapshot.Id), Is.Zero);
             Assert.That(ship.Snapshot.Resources.Shield, Is.EqualTo(15f));
             Tick();
-            Assert.That(ship.Snapshot.Resources.Shield, Is.EqualTo(15.1f).Within(ResourceTolerance));
+            Assert.That(ship.Snapshot.Resources.Shield, Is.EqualTo(15.015f).Within(ResourceTolerance));
         }
 
         [Test]
@@ -130,7 +130,7 @@ namespace FleetSurvival.Tests
         }
 
         [Test]
-        public void T08_T10_ShieldRestoresOnlyAfterThreeSecondsAndCapsAtEight()
+        public void T08_T10_ShieldRestoresThreePercentPerSecondAfterThreeSecondDelay()
         {
             var ship = Spawn();
             Tick(10);
@@ -148,21 +148,21 @@ namespace FleetSurvival.Tests
             Assert.That(run.Movement.StepNumber - damaged, Is.EqualTo(150));
             Assert.That(ship.Snapshot.Resources.Shield, Is.Zero);
             Tick();
-            Assert.That(ship.Snapshot.Resources.Shield, Is.EqualTo(0.1f).Within(ResourceTolerance));
+            Assert.That(ship.Snapshot.Resources.Shield, Is.EqualTo(0.015f).Within(ResourceTolerance));
             RecordTimeline(timeline, ship);
             Tick(49);
             RecordTimeline(timeline, ship);
-            Assert.That(ship.Snapshot.Resources.Shield, Is.EqualTo(5f).Within(ResourceTolerance));
-            Tick(199);
+            Assert.That(ship.Snapshot.Resources.Shield, Is.EqualTo(0.75f).Within(ResourceTolerance));
+            Tick(1616);
             RecordTimeline(timeline, ship);
-            Assert.That(ship.Snapshot.Resources.Shield, Is.EqualTo(24.9f).Within(ResourceTolerance));
+            Assert.That(ship.Snapshot.Resources.Shield, Is.EqualTo(24.99f).Within(ResourceTolerance));
             Tick();
             RecordTimeline(timeline, ship);
-            Assert.That(run.Movement.StepNumber - damaged, Is.EqualTo(400));
+            Assert.That(run.Movement.StepNumber - damaged, Is.EqualTo(1817));
             Assert.That(ship.Snapshot.Resources.Shield, Is.EqualTo(25f));
             Tick(12);
             AssertStats(ship, 25f, 100f, 50f);
-            TestContext.WriteLine("Shield at damage+3.00/3.02/4.00/7.98/8.00 s: 0/0.1/5/24.9/25.");
+            TestContext.WriteLine("Shield at damage+3.00/3.02/4.00/36.32/36.34 s: 0/0.015/0.75/24.99/25.");
             Save("T08-Recovery");
         }
 
@@ -180,7 +180,7 @@ namespace FleetSurvival.Tests
             Tick(150);
             Assert.That(ship.Snapshot.Resources.Shield, Is.Zero);
             Tick();
-            Assert.That(ship.Snapshot.Resources.Shield, Is.EqualTo(0.1f).Within(ResourceTolerance));
+            Assert.That(ship.Snapshot.Resources.Shield, Is.EqualTo(0.015f).Within(ResourceTolerance));
             Save("T09-DelayReset");
         }
 

@@ -58,6 +58,8 @@ namespace FleetSurvival.Combat
         public MovementSimulation Movement { get; } = new();
         internal event Action<int> StepStarting;
         internal event Action FlightPhase;
+        internal event Action StepCompleted;
+        internal int TrackedShipCount => ships.Count;
         public event Action<CombatDamage> Damaged;
         public event Action<CombatDamage> Destroyed;
         public event Action<InstanceId, float, bool> EnergySpendResolved;
@@ -69,6 +71,13 @@ namespace FleetSurvival.Combat
             var motor = Movement.AddShip(configuration, initial, side);
             ships.Add(motor.Snapshot.Id.Value, new Participant(motor));
             return motor;
+        }
+
+        internal void ForgetDestroyedShip(InstanceId id)
+        {
+            if (!ships.TryGetValue(id.Value, out var ship) || ship.Alive)
+                throw new InvalidOperationException($"Cannot forget living or unknown ship {id.Value}.");
+            ships.Remove(id.Value);
         }
 
         public bool QueueDiagnosticHit(InstanceId target, float ds, float dh, InstanceId? source = null)
@@ -88,7 +97,7 @@ namespace FleetSurvival.Combat
             ProjectileAttribution? projectile = null)
         {
             if (!Nonnegative(ds) || !Nonnegative(dh) || !HasLivingTarget(target) ||
-                (source.HasValue && !ships.ContainsKey(source.Value.Value)))
+                (source.HasValue && cause != DamageCause.Projectile && !ships.ContainsKey(source.Value.Value)))
                 return false;
             hits.Add(new Hit(target, source, cause, ds, dh, hits.Count, projectile: projectile));
             return true;
@@ -201,6 +210,7 @@ namespace FleetSurvival.Combat
             foreach (var (id, cost, accepted) in resolvedSpends)
                 EnergySpendResolved?.Invoke(id, cost, accepted);
             resolvedSpends.Clear();
+            StepCompleted?.Invoke();
         }
 
         private void ApplyHit(Hit hit, int step)

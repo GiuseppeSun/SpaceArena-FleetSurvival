@@ -52,6 +52,8 @@ namespace FleetSurvival.Core
     public static class DiagnosticShipProfile
     {
         private const float DiagnosticMass = 10000f;
+        internal const float ShieldRechargeFraction = 0.03f;
+        internal const float ShieldRechargeDelaySeconds = 3f;
 
         public static ShipConfiguration Create() => Create(DiagnosticMass);
 
@@ -67,10 +69,11 @@ namespace FleetSurvival.Core
                 verticalThrust: 403200f, brakeFraction: 0.4f, dragRate: 0.288f,
                 maxAngularSpeed: 90f * radiansPerDegree, angularAcceleration: 120f * radiansPerDegree);
             var hull = new HullDefinition(new DefinitionId("hull.test.light"), "Diagnostic Light Hull", 100f, motion);
+            float shield = hasShield ? 25f : 0f;
             var equipment = new EquipmentDefinition(
                 new DefinitionId(hasShield ? "equipment.test.resources" : "equipment.test.energy"),
                 hasShield ? "Diagnostic Resource Module" : "Diagnostic Energy Module",
-                hasShield ? 25f : 0f, 50f, hasShield ? 5f : 0f, hasShield ? 3f : 0f, 10f);
+                shield, 50f, shield * ShieldRechargeFraction, hasShield ? ShieldRechargeDelaySeconds : 0f, 10f);
             var catalog = new DefinitionCatalog();
             catalog.Register(hull);
             catalog.Register(equipment);

@@ -30,14 +30,15 @@ namespace FleetSurvival.Combat
             Available = available;
         }
 
-        internal static CombatContact Observe(ShipSnapshot ship, ShipContactClass hullClass)
+        internal static CombatContact Observe(ShipSnapshot ship, ShipContactClass hullClass,
+            double arenaRadius = ContinuousContact.Arena)
         {
             var pose = ship.Kinematics;
             var hull = ship.Stats.Motion;
             return new CombatContact(ship.Id, ship.Side, hullClass, pose.Position, pose.LinearVelocity,
                 hull.RadiusMetres, hull.LengthMetres * 0.5f,
                 ship.Resources.LifeStatus == ShipLifeStatus.Alive &&
-                pose.Position.sqrMagnitude <= ContinuousContact.Arena * ContinuousContact.Arena);
+                pose.Position.sqrMagnitude <= arenaRadius * arenaRadius);
         }
     }
 
@@ -78,12 +79,12 @@ namespace FleetSurvival.Combat
         }
 
         internal static bool HasFiringLine(Vector3 muzzle, Vector3 velocity, in CombatContact target,
-            FixedGun gun, ReadOnlySpan<CombatContact> blockers, Bounds obstacle)
+            FixedGun gun, ReadOnlySpan<CombatContact> blockers, Bounds obstacle, double arenaRadius = ContinuousContact.Arena)
         {
             var offset = target.Position - muzzle;
             if (offset.sqrMagnitude > gun.Range * gun.Range ||
                 (double)muzzle.x * muzzle.x + (double)muzzle.y * muzzle.y + (double)muzzle.z * muzzle.z >
-                    ContinuousContact.Arena * ContinuousContact.Arena)
+                    arenaRadius * arenaRadius)
                 return false;
 
             var relativeVelocity = velocity - target.Velocity;

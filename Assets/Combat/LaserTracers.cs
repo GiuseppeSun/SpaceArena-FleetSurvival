@@ -26,6 +26,8 @@ namespace FleetSurvival.Combat
             tails = new List<int>(3 * capacity);
             root = new GameObject("Laser tracers");
             root.transform.SetParent(parent, false);
+            if (7L * capacity > ushort.MaxValue)
+                mesh.indexFormat = IndexFormat.UInt32;
             mesh.MarkDynamic();
             root.AddComponent<MeshFilter>().sharedMesh = mesh;
             head = new Material(unlit);
@@ -100,6 +102,8 @@ namespace FleetSurvival.Combat
             mesh.Clear();
             if (vertices.Count == 0)
                 return;
+            if (vertices.Count > ushort.MaxValue && mesh.indexFormat == IndexFormat.UInt16)
+                mesh.indexFormat = IndexFormat.UInt32;
             mesh.SetVertices(vertices);
             mesh.subMeshCount = 2;
             mesh.SetTriangles(tails, 0, false);

@@ -33,6 +33,9 @@ namespace FleetSurvival.Movement
         public double TimeSeconds => StepNumber * StepSeconds;
         public bool Paused { get; set; }
         internal int ActiveContactCount => activeContacts.Count;
+        internal int ShipCount => ships.Count;
+        internal int ActorCount => actors.Count;
+        internal Action<long> MeasureStep { get; set; }
 
         public MovementSimulation()
         {
@@ -68,6 +71,7 @@ namespace FleetSurvival.Movement
             queuedSeconds += seconds;
             while (queuedSeconds + 1e-10 >= StepSeconds)
             {
+                long started = MeasureStep == null ? 0 : System.Diagnostics.Stopwatch.GetTimestamp();
                 queuedSeconds -= StepSeconds;
                 beforeStep?.Invoke(StepNumber);
                 foreach (var ship in ships)
@@ -83,7 +87,15 @@ namespace FleetSurvival.Movement
                 StepNumber++;
                 PublishContacts();
                 afterStep?.Invoke(StepNumber);
+                MeasureStep?.Invoke(System.Diagnostics.Stopwatch.GetTimestamp() - started);
             }
+        }
+
+        internal bool IsSpawnFree(Vector3 position, Quaternion rotation, HullMotion hull, Collider[] result)
+        {
+            var axis = rotation * Vector3.forward * (hull.LengthMetres * 0.5f - hull.RadiusMetres);
+            return physics.OverlapCapsule(position - axis, position + axis, hull.RadiusMetres,
+                result, ~0, QueryTriggerInteraction.Ignore) == 0;
         }
 
         internal void RemoveDestroyedShip(ShipMotor ship)

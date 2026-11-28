@@ -17,8 +17,8 @@ namespace FleetSurvival.Tests
     {
         private const double Step = MovementSimulation.StepSeconds;
 
-        [TestCase(false, 180f, 27f, 21.5f, 75f, 750f, 5600f, 140f, 12000f)]
-        [TestCase(true, 100f, 10f, 4f, 1000f, 5500f, 63000f, 1575f, 120000f)]
+        [TestCase(false, 180f, 27f, 21.5f, 75f, 2.25f, 5600f, 140f, 12000f)]
+        [TestCase(true, 100f, 10f, 4f, 1000f, 30f, 63000f, 1575f, 120000f)]
         public void ShipProfileInMotionAndResources(bool heavy, float speed, float acceleration, float rpm,
             float shield, float shieldMegawatts, float weaponMegajoules, float weaponMegawatts, float hull)
         {
@@ -30,7 +30,7 @@ namespace FleetSurvival.Tests
             Assert.That(stats.Motion.NominalSpeed, Is.EqualTo(speed));
             Assert.That(stats.Motion.MaxAngularSpeed * Mathf.Rad2Deg, Is.EqualTo(rpm * 6f).Within(1e-4f));
             Assert.That(stats.MaxShield, Is.EqualTo(shield));
-            Assert.That(stats.ShieldRecoveryPerSecond, Is.EqualTo(shieldMegawatts));
+            Assert.That(stats.ShieldRecoveryPerSecond, Is.EqualTo(shieldMegawatts).Within(1e-5f));
             Assert.That(stats.MaxWeaponEnergyJoules, Is.EqualTo(weaponMegajoules * 1_000_000f));
             Assert.That(stats.WeaponEnergyRecoveryPerSecond, Is.EqualTo(weaponMegawatts * 1_000_000f));
             Assert.That(ship.Snapshot.Resources.Hull, Is.EqualTo(hull));
@@ -87,10 +87,14 @@ namespace FleetSurvival.Tests
             Assert.That(lead.Motor.Snapshot.Resources.Shield, Is.EqualTo(67f));
             Assert.That(run.Frigate.Motor.Snapshot.Resources.Shield, Is.EqualTo(992f));
             run.Combat.AdvanceFrame(Step);
-            Assert.That(lead.Motor.Snapshot.Resources.Shield, Is.EqualTo(75f));
-            Assert.That(run.Frigate.Motor.Snapshot.Resources.Shield, Is.EqualTo(1000f));
+            Assert.That(lead.Motor.Snapshot.Resources.Shield, Is.EqualTo(67.045f).Within(1e-4f));
+            Assert.That(run.Frigate.Motor.Snapshot.Resources.Shield, Is.EqualTo(992.6f).Within(1e-4f));
             run.Combat.AdvanceFrame(2d);
+            Assert.That(run.Frigate.Motor.Snapshot.Resources.Shield, Is.EqualTo(1000f));
+            Assert.That(lead.Motor.Snapshot.Resources.Shield, Is.EqualTo(71.545f).Within(1e-4f));
             Assert.That(lead.Motor.Snapshot.Resources.WeaponEnergyJoules, Is.EqualTo(5_600_000_000f));
+            run.Combat.AdvanceFrame(1.54d);
+            Assert.That(lead.Motor.Snapshot.Resources.Shield, Is.EqualTo(75f));
         }
 
         [UnityTest]

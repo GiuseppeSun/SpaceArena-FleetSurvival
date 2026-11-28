@@ -9,11 +9,11 @@ namespace FleetSurvival.Ballistics
         public const double Arena = 25000;
         const double Miss = double.PositiveInfinity;
 
-        public static double ArenaExit(double3 position, double3 velocity)
+        public static double ArenaExit(double3 position, double3 velocity, double arenaRadius = Arena)
         {
             double speed2 = math.lengthsq(velocity);
             if (speed2 == 0) return Miss;
-            double inward = Arena*Arena - math.lengthsq(position);
+            double inward = arenaRadius*arenaRadius - math.lengthsq(position);
             double along = math.dot(position,velocity);
             double root = Math.Sqrt(Math.Max(0,along*along + speed2*inward));
             // Rationalized outward root avoids cancellation close to the surface.

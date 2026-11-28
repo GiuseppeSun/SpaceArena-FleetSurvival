@@ -17,12 +17,15 @@ namespace FleetSurvival.Ballistics
     {
         private enum ContactPolicy { EnemiesOnly, AllShips, Ordinary }
 
-        readonly Projectile[] active;
+        Projectile[] active;
         readonly int[] shortlist;
         readonly TrajectoryGrid grid;
         readonly RunInstanceIds ids;
         readonly bool useGrid;
-        public readonly FlightEnd[] Events;
+        readonly bool elasticCapacity;
+        FlightEnd[] events;
+        public FlightEnd[] Events => events;
+        public double ArenaRadius { get; }
         public int Count { get; private set; }
         public int EventCount { get; private set; }
         public long Created { get; private set; }
@@ -32,15 +35,33 @@ namespace FleetSurvival.Ballistics
         public long IndexBufferBytes => grid?.BufferBytes ?? 0;
         public ref readonly Projectile At(int i) => ref active[i];
 
-        public ProjectileRun(int capacity,int bodyCapacity,RunInstanceIds ids,Algorithm algorithm,int cellSize)
+        public ProjectileRun(int capacity,int bodyCapacity,RunInstanceIds ids,Algorithm algorithm,int cellSize,
+            double arenaRadius = ContinuousContact.Arena, bool elasticCapacity = false)
         {
             if(capacity<=0 || bodyCapacity<=0) throw new ArgumentOutOfRangeException(nameof(capacity));
+            if (!double.IsFinite(arenaRadius) || arenaRadius <= 0)
+                throw new ArgumentOutOfRangeException(nameof(arenaRadius));
             this.ids=ids ?? throw new ArgumentNullException(nameof(ids));
+            this.elasticCapacity = elasticCapacity;
+            ArenaRadius = arenaRadius;
             active=new Projectile[capacity];
-            Events=new FlightEnd[capacity];
+            events=new FlightEnd[capacity];
             shortlist=new int[bodyCapacity];
             useGrid=algorithm==Algorithm.Grid;
             if(useGrid) grid=new TrajectoryGrid(cellSize,bodyCapacity);
+        }
+
+        public bool EnsureLaunchCapacity()
+        {
+            if (Count < active.Length)
+                return true;
+            if (!elasticCapacity)
+                return false;
+
+            int capacity = checked(active.Length * 2);
+            Array.Resize(ref active, capacity);
+            Array.Resize(ref events, capacity);
+            return true;
         }
 
         public InstanceId Spawn(InstanceId source,ShipSide side,ShotOrigin origin,double3 position,
@@ -48,11 +69,11 @@ namespace FleetSurvival.Ballistics
         {
             double3 velocity=carrier+muzzle;
             if(!source.IsValid || !Body.ValidSide(side) || !Body.Finite(position) || !Body.Finite(velocity)
-               || math.lengthsq(position)>ContinuousContact.Arena*ContinuousContact.Arena
+               || math.lengthsq(position)>ArenaRadius*ArenaRadius
                || !double.IsFinite(ttl) || ttl<0 || !float.IsFinite(shield) || !float.IsFinite(hull)
                || shield<0 || hull<0 || origin<ShotOrigin.Diagnostic || origin>ShotOrigin.Automatic)
                 throw new ArgumentException("Invalid projectile.");
-            if(Count==active.Length) throw new InvalidOperationException("Projectile capacity reached.");
+            if(!EnsureLaunchCapacity()) throw new InvalidOperationException("Projectile capacity reached.");
             var id=ids.Issue();
             active[Count++]=new Projectile { Id=id, Source=source, Side=side, Origin=origin, Position=position,
                 Velocity=velocity,Lifetime=ttl,Shield=shield,Hull=hull };
@@ -80,7 +101,7 @@ namespace FleetSurvival.Ballistics
             for(int i=0;i<Count;i++)
             {
                 ref var shot=ref active[i];
-                double exit=ContinuousContact.ArenaExit(shot.Position,shot.Velocity);
+                double exit=ContinuousContact.ArenaExit(shot.Position,shot.Velocity,ArenaRadius);
                 double limit=Math.Min(ContinuousContact.Step,Math.Min(shot.Lifetime,exit));
                 var endpoint=shot.Position+shot.Velocity*limit;
                 var min=math.min(shot.Position,endpoint);

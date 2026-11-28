@@ -39,7 +39,7 @@ namespace FleetSurvival.Tests
             FleetMountTests.Place(run.EnemyFighter, opponentPosition);
             Assert.That(run.SetMoveOrder(ship.Id, position + Vector3.left * 800f), Is.True);
             run.Combat.AdvanceFrame(4.5d);
-            Assert.That(ship.Motor.Snapshot.Resources.Shield, Is.EqualTo(start.Stats.MaxShield));
+            Assert.That(ship.Motor.Snapshot.Resources.Shield, Is.LessThan(0.80f * start.Stats.MaxShield));
             Assert.That(ship.Motor.Snapshot.Resources.WeaponEnergyJoules,
                 Is.LessThan(0.60f * start.Stats.MaxWeaponEnergyJoules));
             Assert.That(ship.Ai.Maneuver, Is.EqualTo(CombatManeuver.Retreat));
@@ -48,8 +48,12 @@ namespace FleetSurvival.Tests
             run.Combat.AdvanceFrame(18d);
             Assert.That(ship.Motor.Snapshot.Resources.WeaponEnergyJoules,
                 Is.GreaterThanOrEqualTo(0.60f * start.Stats.MaxWeaponEnergyJoules));
+            Assert.That(ship.Motor.Snapshot.Resources.Shield, Is.LessThan(0.80f * start.Stats.MaxShield));
+            Assert.That(ship.Ai.Maneuver, Is.EqualTo(CombatManeuver.Retreat));
+            run.Combat.AdvanceFrame(5d);
+            Assert.That(ship.Motor.Snapshot.Resources.Shield, Is.GreaterThanOrEqualTo(0.80f * start.Stats.MaxShield));
             Assert.That(ship.Ai.Maneuver, Is.EqualTo(CombatManeuver.MoveOrder));
-            Assert.That(ship.Motor.Snapshot.Kinematics.Position.x, Is.LessThan(position.x - 40f));
+            Assert.That(ship.Motor.Command.Translation.z, Is.GreaterThan(0f));
         }
 
         [Test]

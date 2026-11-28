@@ -20,6 +20,7 @@ namespace FleetSurvival.Combat
         internal readonly CombatTask Task;
         private readonly WeaponMountSpec[] mounts;
         private readonly RetreatPolicy retreatPolicy;
+        private readonly float arenaRadius;
         private readonly CombatNavigation navigation = new();
         private Vector3 desiredVelocity;
         private Vector3 escapeDirection, escapePoint;
@@ -35,11 +36,13 @@ namespace FleetSurvival.Combat
             moveOrder.HasValue ? CombatManeuver.MoveOrder : combatManeuver;
         internal float MainRange => main.Range;
 
-        internal FleetCombatAi(CombatTask task, WeaponMountSpec[] mounts, RetreatPolicy retreatPolicy = default)
+        internal FleetCombatAi(CombatTask task, WeaponMountSpec[] mounts, RetreatPolicy retreatPolicy = default,
+            float arenaRadius = (float)ContinuousContact.Arena)
         {
             Task = task;
             this.mounts = mounts;
             this.retreatPolicy = retreatPolicy;
+            this.arenaRadius = arenaRadius;
             foreach (var spec in mounts)
                 if (spec.Gun.Tier > main.Tier || (spec.Gun.Tier == main.Tier && spec.Gun.Range > main.Range))
                     main = spec.Gun;
@@ -130,7 +133,7 @@ namespace FleetSurvival.Combat
                 nextRetreatDirection = step + RetreatPolicy.DirectionTicks;
             }
 
-            float margin = (float)ContinuousContact.Arena - RetreatPolicy.BoundaryMargin;
+            float margin = arenaRadius - RetreatPolicy.BoundaryMargin;
             if (!own.Available || (own.Position.sqrMagnitude >= margin * margin &&
                 Vector3.Dot(own.Position, retreatDirection) > 0f))
                 return -own.Position.normalized * speed;

@@ -29,7 +29,9 @@ namespace FleetSurvival.Editor
 
         public static void BuildP1Mounts() => BuildAt("FS-P1-04", AutonomousScene);
 
-        private static void BuildAt(string stage, string startupScene)
+        public static void BuildP1Benchmark() => BuildAt("FS-P1-05", AutonomousScene, "FS_P1_05_PLAYER");
+
+        private static void BuildAt(string stage, string startupScene, string define = null)
         {
             if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.StandaloneWindows64 ||
                 PlayerSettings.GetScriptingBackend(NamedBuildTarget.Standalone) != ScriptingImplementation.Mono2x ||
@@ -43,13 +45,25 @@ namespace FleetSurvival.Editor
                 scenes.Add(ArenaScene);
             scenes.AddRange(new[] { "Assets/Scenes/CombatResourceTestArena.unity", MovementWindowsBuild.ArenaScene,
                 WindowsSmokeBuild.CameraScene, WindowsSmokeBuild.TechnicalScene });
-            var summary = BuildPipeline.BuildPlayer(new BuildPlayerOptions
+            BuildSummary summary;
+            bool frameTiming = PlayerSettings.enableFrameTimingStats;
+            try
             {
-                scenes = scenes.ToArray(),
-                locationPathName = output,
-                target = BuildTarget.StandaloneWindows64,
-                options = BuildOptions.StrictMode
-            }).summary;
+                if (define != null)
+                    PlayerSettings.enableFrameTimingStats = true;
+                summary = BuildPipeline.BuildPlayer(new BuildPlayerOptions
+                {
+                    scenes = scenes.ToArray(),
+                    locationPathName = output,
+                    target = BuildTarget.StandaloneWindows64,
+                    options = BuildOptions.StrictMode,
+                    extraScriptingDefines = define == null ? System.Array.Empty<string>() : new[] { define }
+                }).summary;
+            }
+            finally
+            {
+                PlayerSettings.enableFrameTimingStats = frameTiming;
+            }
 
             if (summary.result != BuildResult.Succeeded || summary.totalErrors != 0)
                 throw new BuildFailedException($"Build result: {summary.result}, errors: {summary.totalErrors}.");

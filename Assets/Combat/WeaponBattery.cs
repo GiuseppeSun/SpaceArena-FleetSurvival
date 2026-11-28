@@ -12,19 +12,19 @@ namespace FleetSurvival.Combat
         {
             internal readonly int Index;
             private readonly float cost;
-            private readonly long id;
+            internal readonly long Id;
 
             internal Candidate(int index, float cost, long id)
             {
                 Index = index;
                 this.cost = cost;
-                this.id = id;
+                Id = id;
             }
 
             public int CompareTo(Candidate other)
             {
                 int order = cost.CompareTo(other.cost);
-                return order != 0 ? order : id.CompareTo(other.id);
+                return order != 0 ? order : Id.CompareTo(other.Id);
             }
         }
 
@@ -73,7 +73,8 @@ namespace FleetSurvival.Combat
         }
 
         internal void Track(int step, in ShipKinematics pose, in CombatContact own, in CombatContact primary,
-            ReadOnlySpan<CombatContact> contacts, CombatTask task, Bounds obstacle, ShotOrigin origin, bool trigger)
+            ReadOnlySpan<CombatContact> contacts, CombatTask task, Bounds obstacle, ShotOrigin origin, bool trigger,
+            double arenaRadius = ContinuousContact.Arena)
         {
             if (step >= nextSearch)
             {
@@ -103,15 +104,15 @@ namespace FleetSurvival.Combat
                 CombatContact target = default;
                 if (own.Available)
                 {
-                    if (TryAim(spec, pose, pivot, frame, own.Side, primary, alliedBlockers, obstacle, out aim))
+                    if (TryAim(spec, pose, pivot, frame, own.Side, primary, alliedBlockers, obstacle, arenaRadius, out aim))
                         target = primary;
                     else
                     {
                         for (int j = 0; j < candidateCount; j++)
                         {
                             ref readonly var option = ref contacts[candidates[j].Index];
-                            if (option.Id == primary.Id ||
-                                !TryAim(spec, pose, pivot, frame, own.Side, option, alliedBlockers, obstacle, out aim))
+                            if (option.Id == primary.Id || option.Id.Value != candidates[j].Id ||
+                                !TryAim(spec, pose, pivot, frame, own.Side, option, alliedBlockers, obstacle, arenaRadius, out aim))
                                 continue;
                             target = option;
                             break;
@@ -125,7 +126,7 @@ namespace FleetSurvival.Combat
 
                 var actual = frame * mount.LocalDirection;
                 mount.CheckActualLine(CombatTargeting.HasFiringLine(pivot + actual * spec.BarrelLength,
-                    pose.LinearVelocity + actual * spec.Gun.Speed, target, spec.Gun, alliedBlockers, obstacle));
+                    pose.LinearVelocity + actual * spec.Gun.Speed, target, spec.Gun, alliedBlockers, obstacle, arenaRadius));
                 if (mount.ReadySince >= 0)
                 {
                     int priority = spec.Gun.Tier == mainTier ? (target.Id == primary.Id ? 0 : 1) : 2;
@@ -143,7 +144,7 @@ namespace FleetSurvival.Combat
                 var mount = Mounts[requests[i].Index];
                 var pose = source.Kinematics;
                 var muzzle = mount.Muzzle(pose);
-                if (flights.Count == flights.Events.Length || !combat.TrySpend(source.Id, Laser.CostJoules, step))
+                if (!flights.EnsureLaunchCapacity() || !combat.TrySpend(source.Id, Laser.CostJoules, step))
                     break;
                 flights.Spawn(source.Id, source.Side, origin, (float3)muzzle, (float3)pose.LinearVelocity,
                     (float3)(pose.Orientation * mount.HullDirection * mount.Spec.Gun.Speed),
@@ -171,7 +172,7 @@ namespace FleetSurvival.Combat
 
         private static bool TryAim(in WeaponMountSpec spec, in ShipKinematics pose, Vector3 pivot, Quaternion frame,
             ShipSide side, in CombatContact target, ReadOnlySpan<CombatContact> blockers, Bounds obstacle,
-            out Vector3 aim)
+            double arenaRadius, out Vector3 aim)
         {
             aim = default;
             var offset = target.Position - pivot;
@@ -183,7 +184,7 @@ namespace FleetSurvival.Combat
 
             aim = Quaternion.Inverse(frame) * solution.Direction;
             return spec.Contains(aim) && CombatTargeting.HasFiringLine(pivot + solution.Direction * spec.BarrelLength,
-                pose.LinearVelocity + solution.Direction * spec.Gun.Speed, target, spec.Gun, blockers, obstacle);
+                pose.LinearVelocity + solution.Direction * spec.Gun.Speed, target, spec.Gun, blockers, obstacle, arenaRadius);
         }
     }
 }
