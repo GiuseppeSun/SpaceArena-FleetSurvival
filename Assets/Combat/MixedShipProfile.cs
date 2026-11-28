@@ -27,6 +27,30 @@ namespace FleetSurvival.Combat
                 0.4f, 0.288f, 35f * RadiansPerDegree, 45f * RadiansPerDegree),
             hull: 300f, shield: 100f, shieldRecovery: 10f, energy: 100f, energyRecovery: 20f);
 
+        internal static readonly MixedShipProfile LaserFighter = WithLaser(Fighter, "laser.fighter",
+            180f, 27f, 129f, 75f, 750f, 5600f, 140f);
+        internal static readonly MixedShipProfile LaserFrigate = WithLaser(Frigate, "laser.frigate",
+            100f, 10f, 24f, 1000f, 5500f, 63000f, 1575f);
+
+        private static MixedShipProfile WithLaser(MixedShipProfile source, string key, float speed,
+            float acceleration, float turnDegreesPerSecond, float shieldMegajoules, float shieldMegawatts,
+            float weaponMegajoules, float weaponMegawatts)
+        {
+            var hull = source.Configuration.Hull;
+            var old = hull.Motion;
+            float thrust = acceleration * old.MassKilograms;
+            // Keep the directional and braking ratios while setting the new peak acceleration.
+            float scale = thrust / old.ForwardThrust;
+            var motion = new HullMotion(old.MassKilograms, old.LengthMetres, old.RadiusMetres, speed, thrust,
+                old.ReverseThrust * scale, old.LateralThrust * scale, old.VerticalThrust * scale,
+                old.BrakeThrust / old.ForwardThrust, acceleration / speed,
+                turnDegreesPerSecond * RadiansPerDegree, old.AngularAcceleration);
+            // Shield is stored in MJ in this lane. The generic weapon reservoir is always in J.
+            return Create(key, hull.DisplayName, source.ContactClass, motion, hull.HullCapacity,
+                shieldMegajoules, shieldMegawatts, weaponMegajoules * Laser.JoulesPerMegajoule,
+                weaponMegawatts * Laser.JoulesPerMegajoule);
+        }
+
         private static MixedShipProfile Create(string key, string name, ShipContactClass contactClass,
             HullMotion motion, float hull, float shield, float shieldRecovery, float energy, float energyRecovery)
         {
@@ -47,10 +71,24 @@ namespace FleetSurvival.Combat
         internal const float Cost = DiagnosticGun.Cost / 10, Speed = DiagnosticGun.Speed;
         internal const float ShieldDamage = DiagnosticGun.ShieldDamage / 10, HullDamage = DiagnosticGun.HullDamage / 10;
         internal const double Lifetime = DiagnosticGun.Lifetime;
-        internal static readonly FixedGun AutonomousMount = new(1, Speed, 1500f / Speed);
-
         // Reserve a slot for a launch before the flight phase retires the oldest shot.
-        internal static int SlotsPerMount(double lifetime) =>
-            (int)Math.Ceiling(lifetime * 1000 / IntervalMilliseconds) + 1;
+        internal static int SlotsPerMount(double lifetime, int intervalMilliseconds = IntervalMilliseconds) =>
+            (int)Math.Ceiling(lifetime * 1000 / intervalMilliseconds) + 1;
+    }
+
+    internal static class Laser
+    {
+        internal const float JoulesPerMegajoule = 1_000_000f;
+        internal const float Range = 2300f;
+        internal const float Speed = 550f;
+        internal const int IntervalMilliseconds = 200;
+        internal const float PowerMegawatts = 800f;
+        internal const float CostJoules = PowerMegawatts * JoulesPerMegajoule * IntervalMilliseconds / 1000f;
+        internal const double Lifetime = Range / (double)Speed;
+        internal const float ShieldDamagePoints = 8000f;
+        // One diagnostic shield damage point removes one kJ of shield energy.
+        internal const float ShieldDamageMegajoules = ShieldDamagePoints / 1000f;
+        internal const float HullDamage = 1200f;
+        internal static readonly FixedGun Mount = new(1, Speed, (float)Lifetime);
     }
 }

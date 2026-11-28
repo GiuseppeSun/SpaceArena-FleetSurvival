@@ -1,0 +1,170 @@
+using System.Collections;
+using System.Linq;
+using FleetSurvival.Ballistics;
+using FleetSurvival.Combat;
+using FleetSurvival.Core;
+using FleetSurvival.Movement;
+using NUnit.Framework;
+using Unity.Mathematics;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using UnityEngine.TestTools;
+
+namespace FleetSurvival.Tests
+{
+    public sealed class FleetQolTests
+    {
+        private const double Step = MovementSimulation.StepSeconds;
+
+        [TestCase(false, 180f, 27f, 21.5f, 75f, 750f, 5600f, 140f, 100f)]
+        [TestCase(true, 100f, 10f, 4f, 1000f, 5500f, 63000f, 1575f, 300f)]
+        public void ShipProfileInMotionAndResources(bool heavy, float speed, float acceleration, float rpm,
+            float shield, float shieldMegawatts, float weaponMegajoules, float weaponMegawatts, float hull)
+        {
+            using var movement = new MovementSimulation();
+            var profile = heavy ? MixedShipProfile.LaserFrigate : MixedShipProfile.LaserFighter;
+            var pose = new ShipKinematics(Vector3.zero, Quaternion.identity, Vector3.zero, Vector3.zero);
+            var ship = movement.AddShip(profile.Configuration, pose);
+            var stats = ship.Snapshot.Stats;
+            Assert.That(stats.Motion.NominalSpeed, Is.EqualTo(speed));
+            Assert.That(stats.Motion.MaxAngularSpeed * Mathf.Rad2Deg, Is.EqualTo(rpm * 6f).Within(1e-4f));
+            Assert.That(stats.MaxShield, Is.EqualTo(shield));
+            Assert.That(stats.ShieldRecoveryPerSecond, Is.EqualTo(shieldMegawatts));
+            Assert.That(stats.MaxWeaponEnergyJoules, Is.EqualTo(weaponMegajoules * 1_000_000f));
+            Assert.That(stats.WeaponEnergyRecoveryPerSecond, Is.EqualTo(weaponMegawatts * 1_000_000f));
+            Assert.That(ship.Snapshot.Resources.Hull, Is.EqualTo(hull));
+
+            ship.Command = new MovementCommand(Vector3.forward, Vector3.zero);
+            movement.AdvanceFrame(Step);
+            Assert.That(ship.Acceleration.z, Is.EqualTo(acceleration).Within(0.001f));
+            movement.AdvanceFrame(65d);
+            Assert.That(ship.Snapshot.Kinematics.LinearVelocity.z, Is.EqualTo(speed).Within(0.25f));
+            ship.Command = new MovementCommand(Vector3.zero, Vector3.up);
+            movement.AdvanceFrame(2d);
+            Assert.That(ship.Snapshot.Kinematics.AngularVelocity.magnitude * Mathf.Rad2Deg,
+                Is.EqualTo(rpm * 6f).Within(0.05f));
+        }
+
+        [Test]
+        public void LaserLaunchCadenceEnergyAndShieldRecoveryUseConsistentUnits()
+        {
+            using var run = new MixedRun(MixedLane.Autonomous);
+            var lead = run.Lead;
+            Assert.That(run.SetControl(lead.Id, ShotOrigin.Manual), Is.True);
+            run.SamplePilot(PilotButtons.Fire, PilotButtons.Fire, Vector2.zero, 1000f);
+            run.Combat.AdvanceFrame(Step);
+
+            var shot = run.Flights.At(0);
+            Assert.That(shot.Source, Is.EqualTo(lead.Id));
+            Assert.That(math.length(shot.Velocity), Is.EqualTo(550d));
+            Assert.That((shot.Lifetime + Step) * math.length(shot.Velocity), Is.EqualTo(2300d).Within(1e-6));
+            Assert.That(shot.Shield, Is.EqualTo(8f));
+            Assert.That(shot.Hull, Is.EqualTo(1200f));
+            Assert.That(run.Flights.Created, Is.EqualTo(1));
+            Assert.That(lead.Motor.Snapshot.Resources.WeaponEnergyJoules,
+                Is.EqualTo(5_600_000_000f - 160_000_000f + 2_800_000f).Within(512f));
+            run.Combat.AdvanceFrame(9 * Step);
+            Assert.That(run.Flights.Created, Is.EqualTo(1));
+            run.Combat.AdvanceFrame(Step);
+            Assert.That(run.Flights.Created, Is.EqualTo(2));
+            Assert.That(lead.Motor.Snapshot.Resources.WeaponEnergyJoules,
+                Is.EqualTo(5_600_000_000f - 2 * 160_000_000f + 11 * 2_800_000f).Within(512f));
+            Assert.That(Laser.CostJoules / (Laser.IntervalMilliseconds * 0.001d) / 1_000_000d,
+                Is.EqualTo(800d).Within(1e-6));
+            Assert.That(60000 / Laser.IntervalMilliseconds, Is.EqualTo(300));
+
+            run.SamplePilot(0, 0, Vector2.zero, 1000f);
+            Assert.That(run.Combat.QueueDiagnosticHit(lead.Id, shot.Shield, shot.Hull), Is.True);
+            Assert.That(run.Combat.QueueDiagnosticHit(run.Frigate.Id, shot.Shield, shot.Hull), Is.True);
+            run.Combat.AdvanceFrame(Step);
+            Assert.That(lead.Motor.Snapshot.Resources.Shield, Is.EqualTo(67f));
+            Assert.That(run.Frigate.Motor.Snapshot.Resources.Shield, Is.EqualTo(992f));
+            run.Combat.AdvanceFrame(3d);
+            Assert.That(lead.Motor.Snapshot.Resources.Shield, Is.EqualTo(67f));
+            Assert.That(run.Frigate.Motor.Snapshot.Resources.Shield, Is.EqualTo(992f));
+            run.Combat.AdvanceFrame(Step);
+            Assert.That(lead.Motor.Snapshot.Resources.Shield, Is.EqualTo(75f));
+            Assert.That(run.Frigate.Motor.Snapshot.Resources.Shield, Is.EqualTo(1000f));
+            Assert.That(lead.Motor.Snapshot.Resources.WeaponEnergyJoules, Is.EqualTo(5_600_000_000f));
+        }
+
+        [UnityTest]
+        public IEnumerator AutonomousSceneProjectsFleetAndRendersLaserWithoutChangingCombatState()
+        {
+            float timeScale = Time.timeScale;
+            Scene scene = default;
+            try
+            {
+                Time.timeScale = 0f;
+                scene = EditorSceneManager.LoadSceneInPlayMode("Assets/Scenes/AutonomousFleetArena.unity",
+                    new LoadSceneParameters(LoadSceneMode.Additive));
+                yield return new WaitUntil(() => scene.isLoaded);
+                var arena = scene.GetRootGameObjects().Single().GetComponent<MixedArena>();
+                var run = arena.Run;
+                var camera = arena.ActiveCamera;
+                Assert.That(arena.ViewMode, Is.EqualTo(MixedView.Observer));
+                Assert.That(camera.clearFlags, Is.EqualTo(CameraClearFlags.Skybox));
+                Assert.That(camera.GetComponent<Skybox>().material.GetTexture("_Stars"), Is.TypeOf<Cubemap>());
+                var host = arena.transform.Find("Laser tracers");
+                var mesh = host.GetComponent<MeshFilter>().sharedMesh;
+                var bounds = new Bounds(Vector3.zero, new Vector3(5f, 5f, 15f));
+                foreach (var participant in run.Participants)
+                    Assert.That(FleetHud.TryProject(camera, bounds, participant.Motor.Snapshot, out _), Is.True);
+                var lead = run.Lead;
+                var start = lead.Motor.Snapshot;
+                Assert.That(FleetHud.TryProject(camera, bounds, start, out var distant), Is.True);
+                var eyePosition = camera.transform.position;
+                camera.transform.position = start.Kinematics.Position - camera.transform.forward * 45f;
+                Assert.That(FleetHud.TryProject(camera, bounds, start, out var close), Is.True);
+                Assert.That(close.width, Is.GreaterThan(distant.width));
+                Assert.That(close.width, Is.LessThanOrEqualTo(180f));
+                camera.transform.position = start.Kinematics.Position + camera.transform.forward * 45f;
+                Assert.That(FleetHud.TryProject(camera, bounds, start, out _), Is.False);
+                camera.transform.position = eyePosition;
+
+                Assert.That(run.SetControl(lead.Id, ShotOrigin.Manual), Is.True);
+                Assert.That(run.RequestShot(lead.Id), Is.True);
+                arena.Advance(Step);
+                var flight = run.Flights.At(0);
+                var afterShot = lead.Motor.Snapshot;
+                yield return null;
+                Assert.That(mesh.GetIndexCount(0), Is.EqualTo(3));
+                Assert.That(mesh.GetIndexCount(1), Is.EqualTo(6));
+                arena.SetTrailsVisible(false);
+                yield return null;
+                Assert.That(host.gameObject.activeSelf, Is.False);
+                Assert.That(run.Flights.At(0), Is.EqualTo(flight));
+                Assert.That(lead.Motor.Snapshot, Is.EqualTo(afterShot));
+                arena.SetTrailsVisible(true);
+                yield return null;
+                Assert.That(host.gameObject.activeSelf, Is.True);
+                Assert.That(run.Flights.Created, Is.EqualTo(1));
+                Assert.That(run.Flights.At(0), Is.EqualTo(flight));
+
+                var readout = new FleetHud.Readout();
+                readout.Update(start.Resources);
+                Assert.That(readout.Shield.text, Is.EqualTo("75 MJ"));
+                Assert.That(readout.Hull.text, Is.EqualTo("100"));
+                Assert.That(run.Combat.QueueDiagnosticHit(lead.Id, 15f, 0f), Is.True);
+                arena.Advance(Step);
+                readout.Update(lead.Motor.Snapshot.Resources);
+                Assert.That(readout.Shield.text, Is.EqualTo("60 MJ"));
+                Assert.That(run.Combat.QueueDiagnosticHit(lead.Id, 120f, 100f), Is.True);
+                arena.Advance(Step);
+                readout.Update(lead.Motor.Snapshot.Resources);
+                Assert.That(readout.Shield.text, Is.EqualTo("0 MJ"));
+                Assert.That(readout.Hull.text, Is.EqualTo("50"));
+                Assert.That(run.Combat.QueueDiagnosticHit(lead.Id, 0f, 100f), Is.True);
+                arena.Advance(Step);
+                Assert.That(FleetHud.TryProject(camera, bounds, lead.Motor.Snapshot, out _), Is.False);
+            }
+            finally
+            {
+                Time.timeScale = timeScale;
+                if (scene.isLoaded)
+                    SceneManager.UnloadSceneAsync(scene);
+            }
+        }
+    }
+}

@@ -23,6 +23,7 @@ namespace FleetSurvival.Combat
         public ShipMotor Motor { get; }
         public CameraTarget Target { get; }
         public Color SideColor { get; }
+        internal Bounds LocalBounds => mesh.bounds;
 
         public CombatShipView(Transform parent, Material unlit, ShipMotor motor, Color sideColor,
             bool bluntHull = false)

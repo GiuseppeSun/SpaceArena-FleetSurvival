@@ -7,12 +7,17 @@ using UnityEngine.InputSystem;
 namespace FleetSurvival.Combat
 {
     [DisallowMultipleComponent]
+    [DefaultExecutionOrder(10)]
     public sealed class MixedArena : MonoBehaviour
     {
         [SerializeField] private Material unlitMaterial;
         [SerializeField] private bool autonomousBattle;
+        [SerializeField] private Shader skyboxShader;
         private MixedRun run;
         private GunTrails trails;
+        private LaserTracers laserTracers;
+        private FleetHud fleetHud;
+        private ArenaSkybox skybox;
         private CombatShipView[] views;
         private GameObject baseView;
         private Material baseMaterial;
@@ -27,19 +32,31 @@ namespace FleetSurvival.Combat
         internal MixedRun Run => run;
         internal ObserverCamera Observer => observer;
         internal MixedView ViewMode { get; private set; }
+        internal Camera ActiveCamera => ViewMode == MixedView.Observer ? observerView : pilotCamera.View;
 
         private void Awake()
         {
             observerView = CreateCamera("Observer camera");
-            observerView.transform.position = autonomousBattle
-                ? new Vector3(540, 440, -570) : new Vector3(133, 123, 20);
-            observerView.transform.LookAt(autonomousBattle ? Vector3.zero : new Vector3(0, 0, 56));
+            PlaceObserver(autonomousBattle);
             observer = observerView.gameObject.AddComponent<ObserverCamera>();
             pilotCamera = new MixedPilotCamera(CreateCamera("Pilot camera"));
             pilotCamera.View.enabled = false;
+            if (skyboxShader != null)
+            {
+                skybox = new ArenaSkybox(skyboxShader);
+                skybox.Attach(observerView);
+                skybox.Attach(pilotCamera.View);
+            }
             pilotInput = new MixedPilotInput();
             focused = Application.isFocused || Application.isBatchMode;
             ResetLane(autonomousBattle ? MixedLane.Autonomous : MixedLane.Battle);
+        }
+
+        private void PlaceObserver(bool autonomous)
+        {
+            observerView.transform.position = autonomous
+                ? new Vector3(2600f, 6600f, 0f) : new Vector3(133f, 123f, 20f);
+            observerView.transform.LookAt(autonomous ? Vector3.zero : new Vector3(0f, 0f, 56f));
         }
 
         private Camera CreateCamera(string label)
@@ -58,6 +75,12 @@ namespace FleetSurvival.Combat
 
         internal void ResetLane(MixedLane lane)
         {
+            bool battleAi = lane == MixedLane.Autonomous;
+            if (run != null && battleAi != (run.Lane == MixedLane.Autonomous))
+            {
+                observer.enabled = false;
+                PlaceObserver(battleAi);
+            }
             SetView(MixedView.Observer);
             ClearLane();
             run = new MixedRun(lane);
@@ -73,9 +96,17 @@ namespace FleetSurvival.Combat
                 views[i].Render();
             }
 
-            trails = new GunTrails(transform, unlitMaterial, run.Flights);
-            trails.SetVisible(showTrails);
-            run.FlightAdvanced += trails.Capture;
+            if (battleAi)
+            {
+                fleetHud = new FleetHud(views);
+                laserTracers = new LaserTracers(transform, unlitMaterial, run.Flights, run.Capacity.ProjectileSlots);
+            }
+            else
+            {
+                trails = new GunTrails(transform, unlitMaterial, run.Flights);
+                run.FlightAdvanced += trails.Capture;
+            }
+            SetTrailsVisible(showTrails);
 
             baseView = GameObject.CreatePrimitive(PrimitiveType.Cube);
             baseView.name = $"Allied base #{run.BaseId.Value}";
@@ -102,13 +133,21 @@ namespace FleetSurvival.Combat
             var firstPersonShip = ViewMode == MixedView.FirstPerson ? run.Piloted?.Motor : null;
             foreach (var view in views)
                 view.Render(view.Motor == firstPersonShip);
-            trails.Render();
+            trails?.Render();
         }
 
         private void LateUpdate()
         {
             if (ViewMode != MixedView.Observer && run.Piloted != null)
                 pilotCamera.Render(ViewMode, run.Piloted, Time.unscaledDeltaTime);
+            laserTracers?.Render(ActiveCamera);
+        }
+
+        internal void SetTrailsVisible(bool visible)
+        {
+            showTrails = visible;
+            trails?.SetVisible(visible);
+            laserTracers?.SetVisible(visible);
         }
 
         private void ReadControls()
@@ -124,10 +163,7 @@ namespace FleetSurvival.Combat
             if (keys?.f3Key.wasPressedThisFrame == true)
                 showPanel = !showPanel;
             if (keys?.tKey.wasPressedThisFrame == true)
-            {
-                showTrails = !showTrails;
-                trails.SetVisible(showTrails);
-            }
+                SetTrailsVisible(!showTrails);
             if (keys?.spaceKey.wasPressedThisFrame == true)
             {
                 run.Combat.Movement.Paused = !run.Combat.Movement.Paused;
@@ -259,13 +295,17 @@ namespace FleetSurvival.Combat
             if (run == null)
                 return;
 
+            var firstPersonShip = ViewMode == MixedView.FirstPerson ? run.Piloted?.Motor : null;
+            var selected = ViewMode == MixedView.Observer ? observer.Selected
+                : run.Piloted != null ? views[run.Piloted.Index].Target : null;
+            fleetHud?.Draw(ActiveCamera, selected, firstPersonShip);
             if (ViewMode != MixedView.Observer)
                 DrawStick();
             if (!showPanel)
                 return;
 
             bool battleAi = run.Lane == MixedLane.Autonomous;
-            GUILayout.BeginArea(new Rect(12, 12, battleAi ? 630 : 495, 390), GUI.skin.box);
+            GUILayout.BeginArea(new Rect(12, 12, 495, battleAi ? 135 : 390), GUI.skin.box);
             var movement = run.Combat.Movement;
             GUILayout.Label($"Mixed fleet   |   {LaneName(run.Lane)}   |   {(movement.Paused ? "Paused" : "Running")}   {movement.TimeSeconds:F1} s");
             GUILayout.Label($"View: {ViewName()}   |   Selected: {observer.Selected?.Identifier ?? "—"}   |   Pilot: {PilotName()}");
@@ -281,6 +321,22 @@ namespace FleetSurvival.Combat
             GUI.enabled = enabled;
             GUILayout.EndHorizontal();
 
+            if (battleAi)
+            {
+                var allies = run.LiveStrength(ShipSide.Player).Composition;
+                var enemies = run.LiveStrength(ShipSide.Enemy).Composition;
+                GUILayout.Label($"Allies  {allies.Fighters} light / {allies.Frigates} heavy    " +
+                    $"Enemies  {enemies.Fighters} light / {enemies.Frigates} heavy");
+                GUILayout.Label(ViewMode == MixedView.Observer
+                    ? "Tab / LMB select    F follow    RMB look    J pilot    R reset"
+                    : "WASD / RF / QE fly    X brake    LMB fire    J release");
+                GUILayout.Label("F4 view    PgUp / PgDn change ship    Space pause    T tracers    F3 controls");
+                GUILayout.EndArea();
+                if (next != run.Lane)
+                    ResetLane(next);
+                return;
+            }
+
             GUILayout.Label($"Shots {run.Flights.Created}    In flight {run.Flights.Count}    Hits {run.Hits}    Blocked {run.Blocks}    Lost {run.Destroyed}");
             GUILayout.Label(run.LastContact is FlightEnd end
                 ? $"Last: {end.Shot.Origin} #{end.Shot.Source.Value} → #{end.Target.Value} ({end.Reason})"
@@ -288,15 +344,10 @@ namespace FleetSurvival.Combat
             for (int i = 0; i < views.Length; i++)
             {
                 var view = views[i];
-                var participant = run.Participants[i];
                 var ship = view.Motor.Snapshot;
                 var res = ship.Resources;
                 string side = ship.Side == ShipSide.Player ? "Blue" : "Orange";
                 string status = res.LifeStatus == ShipLifeStatus.Destroyed ? "   Lost" : "";
-                if (battleAi && participant.Alive)
-                    status = participant == run.Piloted ? "   Manual"
-                        : $"   {participant.Ai.Maneuver}  →  " +
-                            (participant.Ai.Target.IsValid ? $"#{participant.Ai.Target.Value}" : "—");
                 GUILayout.Label($"{side} #{ship.Id.Value} {ship.Configuration.Hull.DisplayName}   " +
                     $"Shield {res.Shield:F1}   Hull {res.Hull:F1}   Energy {res.WeaponEnergyJoules:F1}" + status);
             }
@@ -304,7 +355,7 @@ namespace FleetSurvival.Combat
             GUILayout.Label("J pilot/release    PgUp/PgDn change ship    F4 change view");
             GUILayout.Label("Space pause    T tracers    F3 panel");
             GUILayout.Label(ViewMode == MixedView.Observer
-                ? "Tab / LMB select    F follow    RMB look    R reset" + (battleAi ? "" : "    G diagnostic gun")
+                ? "Tab / LMB select    F follow    RMB look    R reset    G diagnostic gun"
                 : "WASD / RF / QE fly    X brake    LMB fire    Esc observe");
             GUILayout.EndArea();
             if (next != run.Lane)
@@ -346,8 +397,15 @@ namespace FleetSurvival.Combat
             if (run == null)
                 return;
             run.Combat.Damaged -= OnDamage;
-            run.FlightAdvanced -= trails.Capture;
-            trails.Dispose();
+            if (trails != null)
+            {
+                run.FlightAdvanced -= trails.Capture;
+                trails.Dispose();
+                trails = null;
+            }
+            laserTracers?.Dispose();
+            laserTracers = null;
+            fleetHud = null;
             foreach (var view in views)
                 view.Dispose();
             baseView.SetActive(false);
@@ -366,6 +424,7 @@ namespace FleetSurvival.Combat
         {
             pilotInput?.Dispose();
             ClearLane();
+            skybox?.Dispose();
         }
     }
 }

@@ -165,6 +165,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: FleetSurvival.Combat::FleetSurvival.Combat.MixedArena
   unlitMaterial: {fileID: 2100000, guid: 8ac790710d614342b73b11f1bb262ca6, type: 2}
   autonomousBattle: 1
+  skyboxShader: {fileID: 4800000, guid: 7bbc645b2b5f440c8d020796b489db4e, type: 3}
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0

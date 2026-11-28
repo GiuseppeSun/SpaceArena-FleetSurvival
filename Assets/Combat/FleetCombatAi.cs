@@ -25,6 +25,7 @@ namespace FleetSurvival.Combat
         internal const int TacticalTicks = 5;
         internal const float ReattackDistance = 2500f;
         internal const float PositionTolerance = 0.10f;
+        private const float MaximumPassEntryDistance = 1500f;
         private const float EscapeWaypointDistance = 2800f;
         private const int PassTimeoutTicks = 300;
         private readonly FixedGun main;
@@ -122,7 +123,7 @@ namespace FleetSurvival.Combat
                 return Vector3.ClampMagnitude(desired, hull.NominalSpeed * 0.85f);
             }
 
-            float approachDistance = Mathf.Clamp(main.Range * 1.5f, 500f, 1500f);
+            float approachDistance = Mathf.Clamp(main.Range * 1.5f, 500f, MaximumPassEntryDistance);
             float passExit = Mathf.Clamp(main.Range * 0.40f, own.HalfLength + target.HalfLength + 35f, 250f);
             switch (combatManeuver)
             {
