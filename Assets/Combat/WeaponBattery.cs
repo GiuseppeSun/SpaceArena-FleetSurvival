@@ -1,0 +1,189 @@
+using System;
+using FleetSurvival.Ballistics;
+using FleetSurvival.Core;
+using Unity.Mathematics;
+using UnityEngine;
+
+namespace FleetSurvival.Combat
+{
+    internal sealed class WeaponBattery
+    {
+        private readonly struct Candidate : IComparable<Candidate>
+        {
+            internal readonly int Index;
+            private readonly float cost;
+            private readonly long id;
+
+            internal Candidate(int index, float cost, long id)
+            {
+                Index = index;
+                this.cost = cost;
+                this.id = id;
+            }
+
+            public int CompareTo(Candidate other)
+            {
+                int order = cost.CompareTo(other.cost);
+                return order != 0 ? order : id.CompareTo(other.id);
+            }
+        }
+
+        private readonly struct Request : IComparable<Request>
+        {
+            internal readonly int Index;
+            private readonly int priority, waitingSince;
+
+            internal Request(int index, int priority, int waitingSince)
+            {
+                Index = index;
+                this.priority = priority;
+                this.waitingSince = waitingSince;
+            }
+
+            public int CompareTo(Request other)
+            {
+                int order = priority.CompareTo(other.priority);
+                if (order == 0)
+                    order = waitingSince.CompareTo(other.waitingSince);
+                return order != 0 ? order : Index.CompareTo(other.Index);
+            }
+        }
+
+        internal readonly WeaponMount[] Mounts;
+        private readonly Candidate[] candidates;
+        private readonly CombatContact[] blockers;
+        private readonly Request[] requests;
+        private readonly int mainTier;
+        private readonly float searchRange;
+        private int candidateCount, blockerCount, requestCount, nextSearch;
+
+        internal WeaponBattery(ReadOnlySpan<WeaponMountSpec> specs, int contactCapacity)
+        {
+            Mounts = new WeaponMount[specs.Length];
+            requests = new Request[specs.Length];
+            candidates = new Candidate[contactCapacity];
+            blockers = new CombatContact[contactCapacity];
+            for (int i = 0; i < specs.Length; i++)
+            {
+                Mounts[i] = new WeaponMount(specs[i]);
+                mainTier = Math.Max(mainTier, specs[i].Gun.Tier);
+                searchRange = Mathf.Max(searchRange, specs[i].Gun.Range + specs[i].Pivot.magnitude +
+                    specs[i].BarrelLength);
+            }
+        }
+
+        internal void Track(int step, in ShipKinematics pose, in CombatContact own, in CombatContact primary,
+            ReadOnlySpan<CombatContact> contacts, CombatTask task, Bounds obstacle, ShotOrigin origin, bool trigger)
+        {
+            if (step >= nextSearch)
+            {
+                RefreshCandidates(own, contacts, task, obstacle.center);
+                nextSearch = step + FleetCombatAi.TacticalTicks;
+            }
+
+            blockerCount = 0;
+            if (origin == ShotOrigin.Automatic)
+            {
+                // Large allies can block automatic fire. Use their current positions for permission on this tick.
+                foreach (ref readonly var contact in contacts)
+                    if (contact.Available && contact.Id != own.Id && contact.Side == own.Side &&
+                        contact.Class == ShipContactClass.Large)
+                        blockers[blockerCount++] = contact;
+            }
+
+            var alliedBlockers = blockers.AsSpan(0, blockerCount);
+            requestCount = 0;
+            for (int i = 0; i < Mounts.Length; i++)
+            {
+                var mount = Mounts[i];
+                var spec = mount.Spec;
+                var frame = pose.Orientation * spec.Frame;
+                var pivot = pose.Position + pose.Orientation * spec.Pivot;
+                Vector3 aim = default;
+                CombatContact target = default;
+                if (own.Available)
+                {
+                    if (TryAim(spec, pose, pivot, frame, own.Side, primary, alliedBlockers, obstacle, out aim))
+                        target = primary;
+                    else
+                    {
+                        for (int j = 0; j < candidateCount; j++)
+                        {
+                            ref readonly var option = ref contacts[candidates[j].Index];
+                            if (option.Id == primary.Id ||
+                                !TryAim(spec, pose, pivot, frame, own.Side, option, alliedBlockers, obstacle, out aim))
+                                continue;
+                            target = option;
+                            break;
+                        }
+                    }
+                }
+
+                mount.Track(step, target.Id, aim, trigger);
+                if (mount.ReadySince < 0)
+                    continue;
+
+                var actual = frame * mount.LocalDirection;
+                mount.CheckActualLine(CombatTargeting.HasFiringLine(pivot + actual * spec.BarrelLength,
+                    pose.LinearVelocity + actual * spec.Gun.Speed, target, spec.Gun, alliedBlockers, obstacle));
+                if (mount.ReadySince >= 0)
+                {
+                    int priority = spec.Gun.Tier == mainTier ? (target.Id == primary.Id ? 0 : 1) : 2;
+                    requests[requestCount++] = new Request(i, priority, mount.ReadySince);
+                }
+            }
+        }
+
+        internal void Resolve(CombatRun combat, ProjectileRun flights, in ShipSnapshot source, ShotOrigin origin,
+            int step)
+        {
+            Array.Sort(requests, 0, requestCount);
+            for (int i = 0; i < requestCount; i++)
+            {
+                var mount = Mounts[requests[i].Index];
+                var pose = source.Kinematics;
+                var muzzle = mount.Muzzle(pose);
+                if (flights.Count == flights.Events.Length || !combat.TrySpend(source.Id, Laser.CostJoules, step))
+                    break;
+                flights.Spawn(source.Id, source.Side, origin, (float3)muzzle, (float3)pose.LinearVelocity,
+                    (float3)(pose.Orientation * mount.HullDirection * mount.Spec.Gun.Speed),
+                    mount.Spec.Gun.FlightLifetime, Laser.ShieldDamageMegajoules, Laser.HullDamage);
+                mount.Fired(step);
+            }
+        }
+
+        private void RefreshCandidates(in CombatContact own, ReadOnlySpan<CombatContact> contacts,
+            CombatTask task, Vector3 defendedPoint)
+        {
+            candidateCount = 0;
+            // Include the maximum relative travel before the next refresh, so a new in-range contact can be used.
+            float range = searchRange + 40f;
+            for (int i = 0; i < contacts.Length; i++)
+            {
+                ref readonly var contact = ref contacts[i];
+                if (contact.Available && contact.Side != own.Side &&
+                    (contact.Position - own.Position).sqrMagnitude <= range * range)
+                    candidates[candidateCount++] = new Candidate(i, CombatTargeting.Cost(own, contact, task, defendedPoint),
+                        contact.Id.Value);
+            }
+            Array.Sort(candidates, 0, candidateCount);
+        }
+
+        private static bool TryAim(in WeaponMountSpec spec, in ShipKinematics pose, Vector3 pivot, Quaternion frame,
+            ShipSide side, in CombatContact target, ReadOnlySpan<CombatContact> blockers, Bounds obstacle,
+            out Vector3 aim)
+        {
+            aim = default;
+            var offset = target.Position - pivot;
+            float outerRange = spec.Gun.Range + spec.BarrelLength;
+            if (!target.Available || target.Side == side || offset.sqrMagnitude > outerRange * outerRange ||
+                !InterceptSolver.TrySolve(offset, target.Velocity - pose.LinearVelocity, spec.Gun.Speed,
+                    spec.Gun.Lifetime, spec.BarrelLength, out var solution))
+                return false;
+
+            aim = Quaternion.Inverse(frame) * solution.Direction;
+            return spec.Contains(aim) && CombatTargeting.HasFiringLine(pivot + solution.Direction * spec.BarrelLength,
+                pose.LinearVelocity + solution.Direction * spec.Gun.Speed, target, spec.Gun, blockers, obstacle);
+        }
+    }
+}

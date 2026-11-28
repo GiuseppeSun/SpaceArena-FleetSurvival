@@ -6,19 +6,7 @@ using UnityEngine;
 
 namespace FleetSurvival.Combat
 {
-    internal enum CombatManeuver { Search, Approach, AttackPass, BreakAway, Reattack, Position, MoveOrder }
-
-    internal readonly struct ShipIntent
-    {
-        internal readonly MovementCommand Movement;
-        internal readonly bool Fire;
-
-        internal ShipIntent(MovementCommand movement, bool fire)
-        {
-            Movement = movement;
-            Fire = fire;
-        }
-    }
+    internal enum CombatManeuver { Search, Approach, AttackPass, BreakAway, Reattack, Position, MoveOrder, Retreat }
 
     internal sealed class FleetCombatAi
     {
@@ -29,26 +17,37 @@ namespace FleetSurvival.Combat
         private const float EscapeWaypointDistance = 2800f;
         private const int PassTimeoutTicks = 300;
         private readonly FixedGun main;
-        private readonly CombatTask task;
+        internal readonly CombatTask Task;
+        private readonly WeaponMountSpec[] mounts;
+        private readonly RetreatPolicy retreatPolicy;
         private readonly CombatNavigation navigation = new();
         private Vector3 desiredVelocity;
         private Vector3 escapeDirection, escapePoint;
-        private int passStarted, nextTacticalStep;
+        private int passStarted, nextTacticalStep, nextTargetStep, nextRetreatDirection;
         private CombatManeuver combatManeuver;
+        private bool retreating;
+        private Vector3 retreatDirection;
+        private Quaternion combatOrientation;
         private Vector3? moveOrder;
 
         internal InstanceId Target { get; private set; }
-        internal CombatManeuver Maneuver => moveOrder.HasValue ? CombatManeuver.MoveOrder : combatManeuver;
+        internal CombatManeuver Maneuver => retreating ? CombatManeuver.Retreat :
+            moveOrder.HasValue ? CombatManeuver.MoveOrder : combatManeuver;
+        internal float MainRange => main.Range;
 
-        internal FleetCombatAi(CombatTask task, ReadOnlySpan<FixedGun> guns)
+        internal FleetCombatAi(CombatTask task, WeaponMountSpec[] mounts, RetreatPolicy retreatPolicy = default)
         {
-            this.task = task;
-            main = FixedGun.MainBattery(guns);
+            Task = task;
+            this.mounts = mounts;
+            this.retreatPolicy = retreatPolicy;
+            foreach (var spec in mounts)
+                if (spec.Gun.Tier > main.Tier || (spec.Gun.Tier == main.Tier && spec.Gun.Range > main.Range))
+                    main = spec.Gun;
         }
 
         internal void Resume()
         {
-            nextTacticalStep = 0;
+            nextTargetStep = nextTacticalStep = nextRetreatDirection = 0;
             combatManeuver = CombatManeuver.Search;
             desiredVelocity = Vector3.zero;
             navigation.Reset();
@@ -60,43 +59,144 @@ namespace FleetSurvival.Combat
             Resume();
         }
 
-        internal ShipIntent Update(int step, CombatContact own, ShipKinematics pose, HullMotion hull,
+        internal CombatContact RefreshTarget(int step, in CombatContact own, ReadOnlySpan<CombatContact> contacts,
+            in CombatContact tracked, Vector3 defendedPoint)
+        {
+            if (step < nextTargetStep && (!Target.IsValid || tracked.Available))
+                return tracked;
+            var target = own.Available
+                ? CombatTargeting.Select(own, Target, contacts, Task, defendedPoint)
+                : default;
+            if (target.Id != Target)
+            {
+                Target = target.Id;
+                combatManeuver = CombatManeuver.Search;
+                nextTacticalStep = 0;
+                navigation.Reset();
+            }
+            nextTargetStep = step + TacticalTicks;
+            return target;
+        }
+
+        internal MovementCommand Update(int step, in ShipSnapshot ship, in CombatContact own,
             ReadOnlySpan<CombatContact> contacts, in CombatContact tracked, Bounds obstacle)
         {
-            CombatContact target = tracked;
-            if (step >= nextTacticalStep || (Target.IsValid && !tracked.Available))
+            var target = RefreshTarget(step, own, contacts, tracked, obstacle.center);
+            var pose = ship.Kinematics;
+            var hull = ship.Stats.Motion;
+            bool shouldRetreat = retreatPolicy.ShouldRetreat(ship, retreating);
+            if (retreating != shouldRetreat)
             {
-                target = CombatTargeting.Select(own, Target, contacts, task, obstacle.center);
-                if (target.Id != Target)
-                {
-                    Target = target.Id;
-                    combatManeuver = CombatManeuver.Search;
-                    navigation.Reset();
-                }
+                retreating = shouldRetreat;
+                combatManeuver = CombatManeuver.Search;
+                nextTacticalStep = nextRetreatDirection = 0;
+                retreatDirection = Vector3.zero;
+                navigation.Reset();
+            }
 
-                var velocity = Decide(step, own, target, pose, hull);
+            var forward = pose.Orientation * Vector3.forward;
+            if (step >= nextTacticalStep)
+            {
+                var velocity = retreating ? RetreatVelocity(step, own, contacts, forward, hull.NominalSpeed)
+                    : Decide(step, own, target, pose, hull);
                 desiredVelocity = navigation.Route(step, own, velocity, obstacle, contacts);
+                if (own.Class == ShipContactClass.Large && target.Available && !retreating)
+                    combatOrientation = SelectOrientation(own, pose, hull, target);
                 nextTacticalStep = step + TacticalTicks;
             }
 
-            Vector3 aim = default;
-            bool hasAim = target.Available && main.TryAim(pose, hull, target, out aim);
-            bool fire = hasAim && main.CanFire(pose, hull, own, target, contacts, obstacle);
-            var forward = pose.Orientation * Vector3.forward;
             var facing = desiredVelocity.normalized;
-            if (own.Class == ShipContactClass.Large && target.Available)
-                facing = hasAim ? aim : (target.Position - own.Position).normalized;
-            else if (hasAim && Vector3.Dot(facing, aim) >= 0.985f)
-                facing = aim;
+            if (own.Class == ShipContactClass.Large)
+            {
+                var turn = target.Available && !retreating && own.Available
+                    ? TurnToOrientation(pose.Orientation, combatOrientation)
+                    : Turn(pose, forward, facing);
+                return PilotLargeShip(pose, hull, turn);
+            }
 
-            var movement = own.Class == ShipContactClass.Small
-                ? PilotFighter(pose, hull, forward, facing)
-                : PilotLargeShip(pose, hull, forward, facing);
-            return new ShipIntent(movement, fire);
+            if (!retreating && target.Available && main.TryAim(pose, hull, target, out var aim) &&
+                Vector3.Dot(facing, aim) >= 0.985f)
+                facing = aim;
+            return PilotFighter(pose, hull, forward, facing);
+        }
+
+        private Vector3 RetreatVelocity(int step, in CombatContact own, ReadOnlySpan<CombatContact> contacts,
+            Vector3 forward, float speed)
+        {
+            if (step >= nextRetreatDirection)
+            {
+                retreatDirection = RetreatPolicy.Direction(own, contacts,
+                    retreatDirection == Vector3.zero ? forward : retreatDirection);
+                nextRetreatDirection = step + RetreatPolicy.DirectionTicks;
+            }
+
+            float margin = (float)ContinuousContact.Arena - RetreatPolicy.BoundaryMargin;
+            if (!own.Available || (own.Position.sqrMagnitude >= margin * margin &&
+                Vector3.Dot(own.Position, retreatDirection) > 0f))
+                return -own.Position.normalized * speed;
+            return retreatDirection * speed;
+        }
+
+        private Quaternion SelectOrientation(in CombatContact own, in ShipKinematics pose, HullMotion hull, in CombatContact target)
+        {
+            var offset = target.Position - own.Position;
+            var bearing = offset.normalized;
+            var current = pose.Orientation;
+            if (bearing == Vector3.zero)
+                return current;
+            if (offset.sqrMagnitude > main.Range * main.Range)
+                return Quaternion.FromToRotation(current * Vector3.forward, bearing) * current;
+
+            var aim = bearing;
+            if (main.TryAim(pose, hull, target, out var lead))
+                aim = lead;
+            var best = current;
+            int bestCount = BearingCount(current, aim);
+            float bestTurn = 1f;
+            for (int i = -1; i < mounts.Length; i++)
+            {
+                if (i >= 0 && (mounts[i].Gun.Tier != main.Tier || mounts[i].Traverse != WeaponTraverse.Gimbal))
+                    continue;
+                var axis = i < 0 ? Vector3.forward : mounts[i].Frame * Vector3.forward;
+                var candidate = Quaternion.FromToRotation(current * axis, aim) * current;
+                int count = BearingCount(candidate, aim);
+                float turn = Mathf.Abs(Quaternion.Dot(candidate, current));
+                if (count > bestCount || (count == bestCount && turn > bestTurn))
+                {
+                    best = candidate;
+                    bestCount = count;
+                    bestTurn = turn;
+                }
+            }
+            return best;
+        }
+
+        private int BearingCount(Quaternion orientation, Vector3 aim)
+        {
+            var local = Quaternion.Inverse(orientation) * aim;
+            int count = 0;
+            foreach (var mount in mounts)
+                if (mount.Gun.Tier == main.Tier && mount.Contains(Quaternion.Inverse(mount.Frame) * local))
+                    count++;
+            return count;
+        }
+
+        private static Vector3 TurnToOrientation(Quaternion current, Quaternion target)
+        {
+            var delta = Quaternion.Inverse(current) * target;
+            delta.ToAngleAxis(out float angle, out var axis);
+            angle = Mathf.DeltaAngle(0f, angle) * Mathf.Deg2Rad;
+            return Mathf.Abs(angle) < 0.001f ? Vector3.zero : axis * Mathf.Clamp(angle * 2.5f, -1f, 1f);
         }
 
         private Vector3 Decide(int step, CombatContact own, CombatContact target, ShipKinematics pose, HullMotion hull)
         {
+            // Contacts outside the arena cannot be acquired. Return before following a combat or move order.
+            if (!own.Available)
+            {
+                combatManeuver = CombatManeuver.Search;
+                return -own.Position.normalized * (hull.NominalSpeed * 0.78f);
+            }
             if (moveOrder is Vector3 point)
             {
                 var error = point - own.Position;
@@ -104,11 +204,10 @@ namespace FleetSurvival.Combat
                     return Vector3.ClampMagnitude(error * 0.7f, hull.NominalSpeed * 0.65f);
                 moveOrder = null;
             }
-            if (!own.Available || !target.Available)
+            if (!target.Available)
             {
                 combatManeuver = CombatManeuver.Search;
-                // Contacts outside the arena cannot be acquired. Bring the ship back instead of braking there.
-                return own.Available ? Vector3.zero : -own.Position.normalized * (hull.NominalSpeed * 0.78f);
+                return Vector3.zero;
             }
 
             var separation = target.Position - own.Position;
@@ -187,13 +286,13 @@ namespace FleetSurvival.Combat
             return new MovementCommand(Vector3.forward * throttle, Turn(pose, forward, facing), brake);
         }
 
-        private MovementCommand PilotLargeShip(ShipKinematics pose, HullMotion hull, Vector3 forward, Vector3 facing)
+        private MovementCommand PilotLargeShip(ShipKinematics pose, HullMotion hull, Vector3 turn)
         {
             var acceleration = hull.DragRate * pose.LinearVelocity + (desiredVelocity - pose.LinearVelocity) * 1.4f;
             var force = Quaternion.Inverse(pose.Orientation) * (acceleration * hull.MassKilograms);
             var axes = new Vector3(force.x / hull.LateralThrust, force.y / hull.VerticalThrust,
                 force.z / (force.z < 0f ? hull.ReverseThrust : hull.ForwardThrust));
-            return new MovementCommand(axes, Turn(pose, forward, facing));
+            return new MovementCommand(axes, turn);
         }
 
         private static Vector3 Turn(ShipKinematics pose, Vector3 forward, Vector3 facing)

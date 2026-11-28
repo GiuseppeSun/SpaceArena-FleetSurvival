@@ -16,6 +16,9 @@ namespace FleetSurvival.Combat
         private readonly Mesh mesh;
         private readonly Material[] palette;
         private readonly MeshRenderer renderer;
+        private readonly WeaponMount[] mounts;
+        private readonly Transform[] barrels;
+        private readonly GameObject weapons;
         private readonly MaterialPropertyBlock flash = new();
         private float flashUntil;
         private Color flashColor;
@@ -26,7 +29,7 @@ namespace FleetSurvival.Combat
         internal Bounds LocalBounds => mesh.bounds;
 
         public CombatShipView(Transform parent, Material unlit, ShipMotor motor, Color sideColor,
-            bool bluntHull = false)
+            bool bluntHull = false, WeaponMount[] mounts = null, Mesh weaponMesh = null)
         {
             Motor = motor;
             SideColor = sideColor;
@@ -53,6 +56,59 @@ namespace FleetSurvival.Combat
             target.transform.localScale = new Vector3(profile.RadiusMetres * 2f, profile.RadiusMetres * 2f,
                 profile.LengthMetres);
             Target = target.AddComponent<CameraTarget>();
+
+            this.mounts = mounts;
+            if (mounts == null)
+                return;
+
+            weapons = new GameObject("Weapon mounts");
+            weapons.transform.SetParent(root.transform, false);
+            barrels = new Transform[mounts.Length];
+            for (int i = 0; i < mounts.Length; i++)
+            {
+                var spec = mounts[i].Spec;
+                bool turret = spec.Traverse == WeaponTraverse.Turret;
+                var baseSize = turret ? new Vector3(3.5f, 2.7f, 3.5f)
+                    : Vector3.one * (bluntHull ? 2f : 1.05f);
+                var basePosition = spec.Pivot - (turret ? Vector3.up * 1.25f : Vector3.zero);
+                AddWeaponPart(turret ? "Turret base" : "Gimbal base", basePosition, baseSize, weaponMesh, palette[2]);
+                float width = turret ? 0.85f : bluntHull ? 0.65f : 0.42f;
+                barrels[i] = AddWeaponPart("Barrel", spec.Pivot, new Vector3(width, width, spec.BarrelLength),
+                    weaponMesh, palette[0]);
+            }
+        }
+
+        private Transform AddWeaponPart(string name, Vector3 position, Vector3 scale, Mesh shape, Material paint)
+        {
+            var part = new GameObject(name);
+            var transform = part.transform;
+            transform.SetParent(weapons.transform, false);
+            transform.localPosition = position;
+            transform.localScale = scale;
+            part.AddComponent<MeshFilter>().sharedMesh = shape;
+            var display = part.AddComponent<MeshRenderer>();
+            display.sharedMaterial = paint;
+            display.shadowCastingMode = ShadowCastingMode.Off;
+            return transform;
+        }
+
+        internal static Mesh CreateWeaponMesh()
+        {
+            var mesh = new Mesh { name = "Weapon mount box" };
+            mesh.vertices = new[]
+            {
+                new Vector3(-.5f, -.5f, -.5f), new Vector3(.5f, -.5f, -.5f),
+                new Vector3(.5f, .5f, -.5f), new Vector3(-.5f, .5f, -.5f),
+                new Vector3(-.5f, -.5f, .5f), new Vector3(.5f, -.5f, .5f),
+                new Vector3(.5f, .5f, .5f), new Vector3(-.5f, .5f, .5f)
+            };
+            mesh.triangles = new[]
+            {
+                0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4,
+                3, 7, 6, 3, 6, 2, 0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5
+            };
+            mesh.RecalculateBounds();
+            return mesh;
         }
 
         public void Flash(bool hull)
@@ -66,6 +122,19 @@ namespace FleetSurvival.Combat
             renderer.enabled = !hideHull;
             var snapshot = Motor.Snapshot;
             root.transform.SetPositionAndRotation(snapshot.Kinematics.Position, snapshot.Kinematics.Orientation);
+            if (weapons != null)
+            {
+                if (weapons.activeSelf == hideHull)
+                    weapons.SetActive(!hideHull);
+                if (!hideHull)
+                    for (int i = 0; i < barrels.Length; i++)
+                    {
+                        var mount = mounts[i];
+                        var direction = mount.HullDirection;
+                        barrels[i].SetLocalPositionAndRotation(mount.Spec.Pivot +
+                            direction * (mount.Spec.BarrelLength * 0.5f), Quaternion.LookRotation(direction));
+                    }
+            }
             bool alive = snapshot.Resources.LifeStatus == ShipLifeStatus.Alive;
             Target.enabled = alive;
             if (!alive)

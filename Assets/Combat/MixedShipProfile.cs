@@ -28,13 +28,13 @@ namespace FleetSurvival.Combat
             hull: 300f, shield: 100f, shieldRecovery: 10f, energy: 100f, energyRecovery: 20f);
 
         internal static readonly MixedShipProfile LaserFighter = WithLaser(Fighter, "laser.fighter",
-            180f, 27f, 129f, 75f, 750f, 5600f, 140f);
+            180f, 27f, 129f, 75f, 750f, 5600f, 140f, 12000f);
         internal static readonly MixedShipProfile LaserFrigate = WithLaser(Frigate, "laser.frigate",
-            100f, 10f, 24f, 1000f, 5500f, 63000f, 1575f);
+            100f, 10f, 24f, 1000f, 5500f, 63000f, 1575f, 120000f);
 
         private static MixedShipProfile WithLaser(MixedShipProfile source, string key, float speed,
             float acceleration, float turnDegreesPerSecond, float shieldMegajoules, float shieldMegawatts,
-            float weaponMegajoules, float weaponMegawatts)
+            float weaponMegajoules, float weaponMegawatts, float hullCapacity)
         {
             var hull = source.Configuration.Hull;
             var old = hull.Motion;
@@ -46,7 +46,7 @@ namespace FleetSurvival.Combat
                 old.BrakeThrust / old.ForwardThrust, acceleration / speed,
                 turnDegreesPerSecond * RadiansPerDegree, old.AngularAcceleration);
             // Shield is stored in MJ in this lane. The generic weapon reservoir is always in J.
-            return Create(key, hull.DisplayName, source.ContactClass, motion, hull.HullCapacity,
+            return Create(key, hull.DisplayName, source.ContactClass, motion, hullCapacity,
                 shieldMegajoules, shieldMegawatts, weaponMegajoules * Laser.JoulesPerMegajoule,
                 weaponMegawatts * Laser.JoulesPerMegajoule);
         }
@@ -89,6 +89,6 @@ namespace FleetSurvival.Combat
         // One diagnostic shield damage point removes one kJ of shield energy.
         internal const float ShieldDamageMegajoules = ShieldDamagePoints / 1000f;
         internal const float HullDamage = 1200f;
-        internal static readonly FixedGun Mount = new(1, Speed, (float)Lifetime);
+        internal static readonly FixedGun Mount = new(1, Speed, Lifetime);
     }
 }

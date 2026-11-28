@@ -27,6 +27,8 @@ namespace FleetSurvival.Editor
 
         public static void BuildQol() => BuildAt("FS-QOL-01", AutonomousScene);
 
+        public static void BuildP1Mounts() => BuildAt("FS-P1-04", AutonomousScene);
+
         private static void BuildAt(string stage, string startupScene)
         {
             if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.StandaloneWindows64 ||

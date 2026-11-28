@@ -19,6 +19,7 @@ namespace FleetSurvival.Combat
         private FleetHud fleetHud;
         private ArenaSkybox skybox;
         private CombatShipView[] views;
+        private Mesh weaponMesh;
         private GameObject baseView;
         private Material baseMaterial;
         private Camera observerView;
@@ -71,7 +72,7 @@ namespace FleetSurvival.Combat
         }
 
         private void Start() => Debug.Log($"{gameObject.scene.name} ready, 50 Hz, 128 m grid, " +
-            $"{run.Participants.Count} ships.");
+            $"{run.Participants.Count} ships, {run.MountCount} mounts.");
 
         internal void ResetLane(MixedLane lane)
         {
@@ -86,13 +87,16 @@ namespace FleetSurvival.Combat
             run = new MixedRun(lane);
             run.Combat.Damaged += OnDamage;
             views = new CombatShipView[run.Participants.Count];
+            if (battleAi)
+                weaponMesh = CombatShipView.CreateWeaponMesh();
             for (int i = 0; i < views.Length; i++)
             {
                 var participant = run.Participants[i];
                 var tint = participant.Motor.Snapshot.Side == ShipSide.Player
                     ? new Color(0.24f, 0.66f, 1f) : new Color(1f, 0.58f, 0.23f);
                 views[i] = new CombatShipView(transform, unlitMaterial, participant.Motor, tint,
-                    bluntHull: participant.Class == ShipContactClass.Large);
+                    bluntHull: participant.Class == ShipContactClass.Large,
+                    mounts: participant.Battery?.Mounts, weaponMesh: weaponMesh);
                 views[i].Render();
             }
 
@@ -246,7 +250,11 @@ namespace FleetSurvival.Combat
             observer.enabled = observerView.enabled = observing;
             pilotCamera.View.enabled = !observing;
             if (observing)
+            {
+                if (run?.Lane == MixedLane.Autonomous)
+                    run.ReleasePilot();
                 pilotCamera.Detach();
+            }
             SetCapture(CanCapture);
         }
 
@@ -329,7 +337,9 @@ namespace FleetSurvival.Combat
                     $"Enemies  {enemies.Fighters} light / {enemies.Frigates} heavy");
                 GUILayout.Label(ViewMode == MixedView.Observer
                     ? "Tab / LMB select    F follow    RMB look    J pilot    R reset"
-                    : "WASD / RF / QE fly    X brake    LMB fire    J release");
+                    : run.Piloted.Class == ShipContactClass.Small
+                        ? "WASD / RF / QE fly    X brake    LMB fire    J release"
+                        : "WASD / RF / QE fly    X brake    J release");
                 GUILayout.Label("F4 view    PgUp / PgDn change ship    Space pause    T tracers    F3 controls");
                 GUILayout.EndArea();
                 if (next != run.Lane)
@@ -411,6 +421,8 @@ namespace FleetSurvival.Combat
             baseView.SetActive(false);
             Destroy(baseView);
             Destroy(baseMaterial);
+            Destroy(weaponMesh);
+            weaponMesh = null;
             run.Dispose();
         }
 

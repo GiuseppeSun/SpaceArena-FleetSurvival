@@ -1,0 +1,125 @@
+using FleetSurvival.Core;
+using FleetSurvival.Movement;
+using UnityEngine;
+
+namespace FleetSurvival.Combat
+{
+    internal enum WeaponTraverse { Gimbal, Turret }
+
+    internal readonly struct WeaponMountSpec
+    {
+        internal const float AimToleranceDegrees = 0.5f;
+        internal const float GimbalHalfAngle = 30f;
+        internal const float MinimumElevation = -20f;
+        internal const float MaximumElevation = 70f;
+        internal readonly WeaponTraverse Traverse;
+        internal readonly Vector3 Pivot;
+        internal readonly Quaternion Frame;
+        internal readonly float BarrelLength, Rate, AimCosine;
+        internal readonly FixedGun Gun;
+
+        internal WeaponMountSpec(WeaponTraverse traverse, Vector3 pivot, float yaw, float barrelLength, FixedGun gun,
+            float aimTolerance = AimToleranceDegrees)
+        {
+            Traverse = traverse;
+            Pivot = pivot;
+            Frame = Quaternion.Euler(0f, yaw, 0f);
+            BarrelLength = barrelLength;
+            Gun = gun;
+            Rate = traverse == WeaponTraverse.Gimbal ? 120f : 60f;
+            AimCosine = Mathf.Cos(aimTolerance * Mathf.Deg2Rad);
+        }
+
+        internal bool Contains(Vector3 direction)
+        {
+            const float edgeEpsilon = 0.000001f;
+            if (Traverse == WeaponTraverse.Gimbal)
+                return direction.z >= Mathf.Cos(GimbalHalfAngle * Mathf.Deg2Rad) - edgeEpsilon;
+            return direction.y >= Mathf.Sin(MinimumElevation * Mathf.Deg2Rad) - edgeEpsilon &&
+                direction.y <= Mathf.Sin(MaximumElevation * Mathf.Deg2Rad) + edgeEpsilon;
+        }
+    }
+
+    internal sealed class WeaponMount
+    {
+        internal readonly WeaponMountSpec Spec;
+        internal Vector3 LocalDirection { get; private set; } = Vector3.forward;
+        internal Vector3 HullDirection => Spec.Frame * LocalDirection;
+        internal InstanceId Target { get; private set; }
+        internal int ReadySince { get; private set; } = -1;
+        internal int NextShotStep { get; private set; }
+        private float yaw, elevation;
+
+        internal WeaponMount(WeaponMountSpec spec) => Spec = spec;
+
+        internal void Track(int step, InstanceId target, Vector3 aim, bool fireAllowed)
+        {
+            if (target != Target)
+                ReadySince = -1;
+            Target = target;
+            if (target.IsValid)
+                Slew(aim);
+
+            if (!target.IsValid || !fireAllowed || step < NextShotStep ||
+                Vector3.Dot(LocalDirection, aim) < Spec.AimCosine)
+                ReadySince = -1;
+            else if (ReadySince < 0)
+                ReadySince = step;
+        }
+
+        internal void CheckActualLine(bool clear)
+        {
+            if (!clear)
+                ReadySince = -1;
+        }
+
+        internal void Fired(int step)
+        {
+            NextShotStep = step + Laser.IntervalMilliseconds / MixedGun.StepMilliseconds;
+            ReadySince = -1;
+        }
+
+        private void Slew(Vector3 aim)
+        {
+            float maxStep = Spec.Rate * MovementSimulation.FixedStep;
+            if (Spec.Traverse == WeaponTraverse.Gimbal)
+            {
+                // A short great-circle arc between two directions in this cone stays inside it.
+                float radians = maxStep * Mathf.Deg2Rad;
+                LocalDirection = Vector3.Dot(LocalDirection, aim) >= Mathf.Cos(radians) ? aim
+                    : Vector3.RotateTowards(LocalDirection, aim, radians, 0f).normalized;
+                return;
+            }
+
+            float aimYaw = Mathf.Atan2(aim.x, aim.z) * Mathf.Rad2Deg;
+            float aimElevation = Mathf.Asin(Mathf.Clamp(aim.y, -1f, 1f)) * Mathf.Rad2Deg;
+            var axes = Vector2.ClampMagnitude(new Vector2(Mathf.DeltaAngle(yaw, aimYaw),
+                Mathf.Clamp(aimElevation, WeaponMountSpec.MinimumElevation, WeaponMountSpec.MaximumElevation) -
+                elevation), maxStep);
+            yaw = Mathf.Repeat(yaw + axes.x + 180f, 360f) - 180f;
+            elevation += axes.y;
+            LocalDirection = Quaternion.Euler(-elevation, yaw, 0f) * Vector3.forward;
+        }
+
+        internal Vector3 Muzzle(in ShipKinematics pose) =>
+            pose.Position + pose.Orientation * (Spec.Pivot + HullDirection * Spec.BarrelLength);
+    }
+
+    internal static class FleetMounts
+    {
+        internal static readonly WeaponMountSpec[] Light =
+        {
+            new(WeaponTraverse.Gimbal, new Vector3(-2.15f, 0.45f, 0.6f), 0f, 2f, Laser.Mount),
+            new(WeaponTraverse.Gimbal, new Vector3(2.15f, 0.45f, 0.6f), 0f, 2f, Laser.Mount)
+        };
+
+        internal static readonly WeaponMountSpec[] Heavy =
+        {
+            new(WeaponTraverse.Turret, new Vector3(0f, 7.5f, -13f), 0f, 4f, Laser.Mount),
+            new(WeaponTraverse.Turret, new Vector3(0f, 7.5f, 0f), 0f, 4f, Laser.Mount),
+            new(WeaponTraverse.Turret, new Vector3(0f, 7.5f, 13f), 0f, 4f, Laser.Mount),
+            new(WeaponTraverse.Gimbal, new Vector3(-8.05f, 0f, 0f), -90f, 4f, Laser.Mount),
+            new(WeaponTraverse.Gimbal, new Vector3(8.05f, 0f, 0f), 90f, 4f, Laser.Mount)
+        };
+    }
+}

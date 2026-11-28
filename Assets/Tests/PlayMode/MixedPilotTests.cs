@@ -227,6 +227,53 @@ namespace FleetSurvival.Tests
             }
         }
 
+        [UnityTest]
+        public IEnumerator AutonomousObserverReleasesThePilotAndKeepsTheOrderAndMountState()
+        {
+            var fixture = new InputTestFixture();
+            fixture.Setup();
+            float timeScale = Time.timeScale;
+            Scene scene = default;
+            try
+            {
+                var keys = InputSystem.AddDevice<Keyboard>();
+                Time.timeScale = 0f;
+                scene = EditorSceneManager.LoadSceneInPlayMode("Assets/Scenes/AutonomousFleetArena.unity",
+                    new LoadSceneParameters(LoadSceneMode.Additive));
+                yield return new WaitUntil(() => scene.isLoaded);
+                var arena = scene.GetRootGameObjects().Single().GetComponent<MixedArena>();
+                var run = arena.Run;
+                var lead = run.Lead;
+                var position = lead.Motor.Snapshot.Kinematics.Position;
+                Select(arena.Observer, $"Player #{lead.Id.Value}");
+                Tap(arena, keys, Key.J);
+                AssertView(arena, MixedView.FirstPerson, "Pilot camera");
+                FleetMountTests.Place(run.EnemyFighter, position + Vector3.forward * 650f);
+                Assert.That(run.SetMoveOrder(lead.Id, position + Vector3.right * 800f), Is.True);
+                Assert.That(run.RequestShot(lead.Id), Is.True);
+                arena.Advance(Step);
+                var mount = lead.Battery.Mounts[0];
+                Assert.That(mount.NextShotStep, Is.EqualTo(10));
+                var before = (mount.Target, mount.LocalDirection, mount.NextShotStep, lead.Motor.Snapshot.Resources);
+                Tap(arena, keys, Key.F4);
+                AssertView(arena, MixedView.ThirdPerson, "Pilot camera");
+                Tap(arena, keys, Key.F4);
+                AssertView(arena, MixedView.Observer, "Observer camera");
+                Assert.That(run.Piloted, Is.Null);
+                Assert.That((mount.Target, mount.LocalDirection, mount.NextShotStep, lead.Motor.Snapshot.Resources),
+                    Is.EqualTo(before));
+                arena.Advance(Step);
+                Assert.That(lead.Ai.Maneuver, Is.EqualTo(CombatManeuver.MoveOrder));
+            }
+            finally
+            {
+                Time.timeScale = timeScale;
+                if (scene.isLoaded)
+                    SceneManager.UnloadSceneAsync(scene);
+                fixture.TearDown();
+            }
+        }
+
         private static void Sample(MixedRun run, MixedPilotInput input, double seconds)
         {
             var (held, pressed, look) = input.Read();

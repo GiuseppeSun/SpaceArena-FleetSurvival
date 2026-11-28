@@ -55,11 +55,7 @@ namespace FleetSurvival.Combat
                 if (contact.Id == current)
                     return contact;
 
-                float cost = Vector3.Distance(own.Position, contact.Position);
-                if (task == CombatTask.DefendArea)
-                    cost += 0.25f * Vector3.Distance(defendedPoint, contact.Position);
-                if (own.Class != contact.Class)
-                    cost += 60f;
+                float cost = Cost(own, contact, task, defendedPoint);
 
                 if (cost < bestCost || (cost == bestCost && contact.Id.Value < best.Id.Value))
                 {
@@ -69,28 +65,58 @@ namespace FleetSurvival.Combat
             }
             return best;
         }
+
+        internal static float Cost(in CombatContact own, in CombatContact contact, CombatTask task,
+            Vector3 defendedPoint)
+        {
+            float cost = Vector3.Distance(own.Position, contact.Position);
+            if (task == CombatTask.DefendArea)
+                cost += 0.25f * Vector3.Distance(defendedPoint, contact.Position);
+            if (own.Class != contact.Class)
+                cost += 60f;
+            return cost;
+        }
+
+        internal static bool HasFiringLine(Vector3 muzzle, Vector3 velocity, in CombatContact target,
+            FixedGun gun, ReadOnlySpan<CombatContact> blockers, Bounds obstacle)
+        {
+            var offset = target.Position - muzzle;
+            if (offset.sqrMagnitude > gun.Range * gun.Range ||
+                (double)muzzle.x * muzzle.x + (double)muzzle.y * muzzle.y + (double)muzzle.z * muzzle.z >
+                    ContinuousContact.Arena * ContinuousContact.Arena)
+                return false;
+
+            var relativeVelocity = velocity - target.Velocity;
+            float time = Vector3.Dot(offset, relativeVelocity) / relativeVelocity.sqrMagnitude;
+            if (!(time > 0f && time <= gun.Lifetime) ||
+                (offset - time * relativeVelocity).sqrMagnitude > target.Radius * target.Radius)
+                return false;
+
+            var ray = new Ray(muzzle, velocity.normalized);
+            if (obstacle.Contains(muzzle) ||
+                (obstacle.IntersectRay(ray, out float distance) && distance <= time * velocity.magnitude))
+                return false;
+            foreach (ref readonly var contact in blockers)
+                if (contact.Available && CombatNavigation.CrossesSphere(muzzle - contact.Position,
+                    (velocity - contact.Velocity) * time, contact.HalfLength))
+                    return false;
+            return true;
+        }
     }
 
     internal readonly struct FixedGun
     {
         internal readonly int Tier;
-        internal readonly float Speed, Lifetime;
-        internal float Range => Speed * Lifetime;
+        internal readonly float Speed;
+        internal readonly double FlightLifetime;
+        internal float Lifetime => (float)FlightLifetime;
+        internal float Range => (float)(Speed * FlightLifetime);
 
-        internal FixedGun(int tier, float speed, float lifetime)
+        internal FixedGun(int tier, float speed, double lifetime)
         {
             Tier = tier;
             Speed = speed;
-            Lifetime = lifetime;
-        }
-
-        internal static FixedGun MainBattery(ReadOnlySpan<FixedGun> installed)
-        {
-            FixedGun main = default;
-            foreach (var gun in installed)
-                if (gun.Tier > main.Tier || (gun.Tier == main.Tier && gun.Range > main.Range))
-                    main = gun;
-            return main;
+            FlightLifetime = lifetime;
         }
 
         internal static Vector3 Muzzle(ShipKinematics pose, HullMotion hull) =>
@@ -104,34 +130,5 @@ namespace FleetSurvival.Combat
             return found;
         }
 
-        internal bool CanFire(ShipKinematics pose, HullMotion hull, CombatContact own, CombatContact target,
-            ReadOnlySpan<CombatContact> contacts, Bounds obstacle)
-        {
-            var muzzle = Muzzle(pose, hull);
-            var offset = target.Position - muzzle;
-            if (offset.sqrMagnitude > Range * Range)
-                return false;
-
-            var velocity = pose.LinearVelocity + pose.Orientation * Vector3.forward * Speed;
-            var relativeVelocity = velocity - target.Velocity;
-            float time = Vector3.Dot(offset, relativeVelocity) / relativeVelocity.sqrMagnitude;
-            if (!(time > 0f && time <= Lifetime) ||
-                (offset - time * relativeVelocity).sqrMagnitude > target.Radius * target.Radius)
-                return false;
-
-            var ray = new Ray(muzzle, velocity.normalized);
-            if (obstacle.IntersectRay(ray, out float distance) && distance <= time * velocity.magnitude)
-                return false;
-            foreach (var contact in contacts)
-            {
-                if (!contact.Available || contact.Id == own.Id || contact.Side != own.Side ||
-                    contact.Class != ShipContactClass.Large)
-                    continue;
-                if (CombatNavigation.CrossesSphere(muzzle - contact.Position, (velocity - contact.Velocity) * time,
-                    contact.HalfLength))
-                    return false;
-            }
-            return true;
-        }
     }
 }

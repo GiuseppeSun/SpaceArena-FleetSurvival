@@ -18,7 +18,12 @@ namespace FleetSurvival.Core
     internal static class InterceptSolver
     {
         internal static bool TrySolve(Vector3 relativePosition, Vector3 relativeVelocity,
-            float projectileSpeed, float lifetime, out InterceptSolution solution)
+            float projectileSpeed, float lifetime, out InterceptSolution solution) =>
+            TrySolve(relativePosition, relativeVelocity, projectileSpeed, lifetime, 0f, out solution);
+
+        // The muzzle is barrelLength metres from the pivot, along the unknown intercept direction.
+        internal static bool TrySolve(Vector3 relativePosition, Vector3 relativeVelocity,
+            float projectileSpeed, float lifetime, float barrelLength, out InterceptSolution solution)
         {
             solution = default;
             if (!IsFinite(relativePosition) || !IsFinite(relativeVelocity) ||
@@ -28,11 +33,11 @@ namespace FleetSurvival.Core
 
             double rx = relativePosition.x, ry = relativePosition.y, rz = relativePosition.z;
             double vx = relativeVelocity.x, vy = relativeVelocity.y, vz = relativeVelocity.z;
-            double c = rx * rx + ry * ry + rz * rz;
-            if (c == 0d) return false;
+            double c = rx * rx + ry * ry + rz * rz - (double)barrelLength * barrelLength;
+            if (c <= 0d) return false;
 
             double a = vx * vx + vy * vy + vz * vz - (double)projectileSpeed * projectileSpeed;
-            double b = 2d * (rx * vx + ry * vy + rz * vz);
+            double b = 2d * (rx * vx + ry * vy + rz * vz - (double)barrelLength * projectileSpeed);
             double time;
             // Drop the quadratic term only if it is negligible throughout the flight window.
             if (a == 0d || Math.Abs(a) * lifetime <= Math.Abs(b) * 1e-12)
