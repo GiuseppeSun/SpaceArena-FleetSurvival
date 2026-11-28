@@ -58,7 +58,8 @@ namespace FleetSurvival.Combat
         private readonly float searchRange;
         private int candidateCount, blockerCount, requestCount, nextSearch;
 
-        internal WeaponBattery(ReadOnlySpan<WeaponMountSpec> specs, int contactCapacity)
+        internal WeaponBattery(ReadOnlySpan<WeaponMountSpec> specs, int contactCapacity,
+            WeaponMount[] previousByMount = null, int? installedAt = null)
         {
             Mounts = new WeaponMount[specs.Length];
             requests = new Request[specs.Length];
@@ -66,7 +67,7 @@ namespace FleetSurvival.Combat
             blockers = new CombatContact[contactCapacity];
             for (int i = 0; i < specs.Length; i++)
             {
-                Mounts[i] = new WeaponMount(specs[i]);
+                Mounts[i] = new WeaponMount(specs[i], previousByMount?[i], installedAt);
                 var gun = specs[i].Gun;
                 if (!specs[i].AdditionalBarrel)
                     InstallationCount++;

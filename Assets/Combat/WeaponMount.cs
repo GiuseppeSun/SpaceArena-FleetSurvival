@@ -13,7 +13,7 @@ namespace FleetSurvival.Combat
         internal const float MinimumElevation = -20f;
         internal const float MaximumElevation = 70f;
         internal readonly WeaponTraverse Traverse;
-        internal readonly Vector3 Pivot;
+        internal readonly Vector3 Pivot, InstallationPivot;
         internal readonly Quaternion Frame;
         internal readonly float BarrelLength, Rate, AimCosine, MinElevation, MaxElevation;
         internal readonly FixedGun Gun;
@@ -25,6 +25,7 @@ namespace FleetSurvival.Combat
         {
             Traverse = traverse;
             Pivot = pivot;
+            InstallationPivot = pivot;
             Frame = frame ?? Quaternion.Euler(0f, yaw, 0f);
             MinElevation = fullElevation ? -90f : MinimumElevation;
             MaxElevation = fullElevation ? 90f : MaximumElevation;
@@ -33,6 +34,21 @@ namespace FleetSurvival.Combat
             AdditionalBarrel = additionalBarrel;
             Rate = traverse == WeaponTraverse.Gimbal ? 120f : 60f;
             AimCosine = Mathf.Cos(aimTolerance * Mathf.Deg2Rad);
+        }
+
+        internal WeaponMountSpec(in WeaponMountSpec mount, FixedGun gun, bool additionalBarrel, Vector3 installationPivot)
+        {
+            Traverse = mount.Traverse;
+            Pivot = mount.Pivot;
+            InstallationPivot = installationPivot;
+            Frame = mount.Frame;
+            MinElevation = mount.MinElevation;
+            MaxElevation = mount.MaxElevation;
+            BarrelLength = mount.BarrelLength;
+            Gun = gun;
+            AdditionalBarrel = additionalBarrel;
+            Rate = mount.Rate;
+            AimCosine = mount.AimCosine;
         }
 
         internal bool Contains(Vector3 direction)
@@ -56,7 +72,21 @@ namespace FleetSurvival.Combat
         private double nextShotMilliseconds;
         private float yaw, elevation;
 
-        internal WeaponMount(WeaponMountSpec spec) => Spec = spec;
+        internal WeaponMount(WeaponMountSpec spec, WeaponMount previous = null, int? installedAt = null)
+        {
+            Spec = spec;
+            if (previous != null)
+            {
+                LocalDirection = previous.LocalDirection;
+                Target = previous.Target;
+                ReadySince = previous.ReadySince;
+                nextShotMilliseconds = previous.nextShotMilliseconds;
+                yaw = previous.yaw;
+                elevation = previous.elevation;
+            }
+            else if (installedAt is int step)
+                nextShotMilliseconds = (double)step * MixedGun.StepMilliseconds + spec.Gun.IntervalMilliseconds;
+        }
 
         internal void Track(int step, InstanceId target, Vector3 aim, bool fireAllowed)
         {

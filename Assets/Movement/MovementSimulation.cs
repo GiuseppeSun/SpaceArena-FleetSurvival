@@ -45,10 +45,10 @@ namespace FleetSurvival.Movement
         }
 
         public ShipMotor AddShip(ShipConfiguration configuration, ShipKinematics initial, ShipSide side = ShipSide.Player,
-            Vector3? stationaryBox = null)
+            Vector3? stationaryBox = null, ShipStats? effective = null)
         {
             var hull = CreateActor(configuration.Hull.DisplayName);
-            var ship = new ShipMotor(hull, ids, configuration, side, initial, stationaryBox);
+            var ship = new ShipMotor(hull, ids, configuration, side, initial, stationaryBox, effective);
             hull.AddComponent<ContactRelay>().Simulation = this;
             ships.Add(ship);
             actors.Add(hull.GetInstanceID(), ship);

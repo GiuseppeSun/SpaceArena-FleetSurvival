@@ -23,7 +23,8 @@ namespace FleetSurvival.Combat
         private FleetHud fleetHud;
         private FleetRightsHud fleetRightsHud;
         private EquipmentStockHud equipmentHud;
-        private bool showEquipment;
+        private EquipmentLoadoutHud loadoutHud;
+        private int survivalPanel;
         private ArenaSkybox skybox;
         private ArenaBoundaryView boundaryView;
         private CombatShipView[] views;
@@ -128,7 +129,8 @@ namespace FleetSurvival.Combat
             run = new MixedRun(lane, lane == MixedLane.Autonomous ? load?.Profile : null);
             fleetRightsHud = run.FleetRights == null ? null : new FleetRightsHud();
             equipmentHud = run.Equipment == null ? null : new EquipmentStockHud();
-            showEquipment = false;
+            loadoutHud = run.Loadouts == null ? null : new EquipmentLoadoutHud();
+            survivalPanel = 0;
             simulationTime = run.Survival?.Time ?? new SimulationTime();
             repairFraction = 1f;
             advanceStep = run.Combat.AdvanceStep;
@@ -269,6 +271,8 @@ namespace FleetSurvival.Combat
                     views[i]?.Dispose();
                     views[i] = CreateShipView(participant);
                 }
+                if (run.Survival != null)
+                    views[i].SetWeapons(participant.Battery.Mounts);
                 views[i].Render(views[i].Motor == firstPersonShip);
             }
             trails?.Render();
@@ -701,8 +705,11 @@ namespace FleetSurvival.Combat
             if (showPanel)
             {
                 var rating = BattleRatingCalculator.Stock;
-                GUILayout.Label($"BR (факт / ном.)  |  Лёгкий {run.Lead.Rating.Actual:N2} / {rating.NominalLight:N2}   " +
-                    $"Тяжёлый {run.DiagnosticHeavyRating.Actual:N2} / {rating.NominalHeavy:N2}");
+                var frigate = run.Loadouts.ReadConfirmed(MixedShipProfile.LaserFrigate.Configuration.Hull.Id);
+                var fighter = run.Loadouts.ReadConfirmed(MixedShipProfile.LaserFighter.Configuration.Hull.Id);
+                string frigateBr = frigate?.Rating.Actual.ToString("N2") ?? "—";
+                GUILayout.Label($"BR (факт / ном.)  |  Истребитель {fighter.Rating.Actual:N2} / {rating.NominalLight:N2}   " +
+                    $"Фрегат {frigateBr} / {rating.NominalHeavy:N2}");
                 GUILayout.Label(ViewMode == MixedView.Observer
                     ? "Tab / ЛКМ выбрать    F следить    ПКМ обзор    J пилот"
                     : "WASD / RF / QE полёт    X тормоз    ЛКМ огонь    Esc обзор");
@@ -711,20 +718,20 @@ namespace FleetSurvival.Combat
             GUILayout.EndArea();
 
             int panelTop = height + inset + 4;
-            int panelHeight = Mathf.Min(340, Screen.height - panelTop - inset);
-            bool equipmentSelected = showEquipment;
+            int panelHeight = Screen.height - panelTop - inset;
             if (panelHeight > 55)
             {
                 GUI.enabled = enabled && !pilotInput.Enabled;
-                if (GUI.Button(new Rect(inset, panelTop, width, 23),
-                    equipmentSelected ? "Права флота" : "Каталог и склад"))
-                    showEquipment = !equipmentSelected;
+                int panel = GUI.Toolbar(new Rect(inset, panelTop, width, 24), survivalPanel, SurvivalPanels);
                 GUI.enabled = enabled;
-                var area = new Rect(inset, panelTop + 26, width, panelHeight - 26);
-                if (equipmentSelected)
+                var area = new Rect(inset, panelTop + 28, width, Mathf.Min(survivalPanel == 2 ? 640 : 340, panelHeight - 28));
+                if (survivalPanel == 2)
+                    loadoutHud.Draw(run, area, !pilotInput.Enabled);
+                else if (survivalPanel == 1)
                     equipmentHud.Draw(run.Equipment, area, !pilotInput.Enabled);
                 else
                     fleetRightsHud.Draw(run.FleetRights, area, !pilotInput.Enabled);
+                survivalPanel = panel;
             }
 
             if (start && run.StartBattle())
@@ -734,6 +741,8 @@ namespace FleetSurvival.Combat
             if (restart && run.Allows(RunAction.NewRun))
                 ResetLane(MixedLane.Survival);
         }
+
+        private static readonly string[] SurvivalPanels = { "Права флота", "Каталог и склад", "Оснащение" };
 
         private void DrawBaseRepair(in ShipSnapshot station)
         {
@@ -779,8 +788,11 @@ namespace FleetSurvival.Combat
         {
             for (int i = SurvivalRun.FirstEnemy; i < views.Length; i++)
             {
+                var participant = run.Participants[i];
+                if (participant.Motor.Snapshot.Side != ShipSide.Enemy)
+                    continue;
                 views[i]?.Dispose();
-                views[i] = CreateShipView(run.Participants[i]);
+                views[i] = CreateShipView(participant);
                 views[i].Render();
             }
         }

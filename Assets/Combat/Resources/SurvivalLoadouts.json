@@ -1,0 +1,29 @@
+{
+  "hulls": [
+    {
+      "hullId": "hull.test.laser.fighter",
+      "presetId": "preset.survival.starter-fighter",
+      "width": 3,
+      "height": 3,
+      "weapons": [
+        { "id": "weapon-slot.nose", "name": "Носовая", "mount": 0, "installation": 0 }
+      ]
+    },
+    {
+      "hullId": "hull.test.laser.frigate",
+      "presetId": "preset.survival.frigate",
+      "width": 5,
+      "height": 5,
+      "weapons": [
+        { "id": "weapon-slot.turret-a-1", "name": "Турель A · 1", "mount": 0, "installation": 0 },
+        { "id": "weapon-slot.turret-a-2", "name": "Турель A · 2", "mount": 5, "installation": 0 },
+        { "id": "weapon-slot.turret-b-1", "name": "Турель B · 1", "mount": 1, "installation": 1 },
+        { "id": "weapon-slot.turret-b-2", "name": "Турель B · 2", "mount": 6, "installation": 1 },
+        { "id": "weapon-slot.turret-c-1", "name": "Турель C · 1", "mount": 2, "installation": 2 },
+        { "id": "weapon-slot.turret-c-2", "name": "Турель C · 2", "mount": 7, "installation": 2 },
+        { "id": "weapon-slot.gimbal-left", "name": "Карданная · Л", "mount": 3, "installation": 3 },
+        { "id": "weapon-slot.gimbal-right", "name": "Карданная · П", "mount": 4, "installation": 4 }
+      ]
+    }
+  ]
+}

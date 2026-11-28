@@ -14,7 +14,8 @@ namespace FleetSurvival.Combat
             public readonly ShipMotor Motor;
             public bool Alive => Motor.Snapshot.Resources.LifeStatus == ShipLifeStatus.Alive;
             public int? LastDamageStep;
-            public float ShieldAfterDamage;
+            public int? ShieldRecoveryAnchorStep;
+            public float ShieldAtAnchor;
             public int LastSpendStep;
             public float EnergyAfterSpend;
 
@@ -77,9 +78,9 @@ namespace FleetSurvival.Combat
         internal InstanceId ProtectedBase { get; set; }
 
         public ShipMotor AddShip(ShipConfiguration configuration, ShipKinematics initial, ShipSide side,
-            Vector3? stationaryBox = null)
+            Vector3? stationaryBox = null, ShipStats? effective = null)
         {
-            var motor = Movement.AddShip(configuration, initial, side, stationaryBox);
+            var motor = Movement.AddShip(configuration, initial, side, stationaryBox, effective);
             ships.Add(motor.Snapshot.Id.Value, new Participant(motor));
             return motor;
         }
@@ -89,6 +90,27 @@ namespace FleetSurvival.Combat
             if (!ships.TryGetValue(id.Value, out var ship) || ship.Alive)
                 throw new InvalidOperationException($"Cannot forget living or unknown ship {id.Value}.");
             ships.Remove(id.Value);
+        }
+
+        internal void Refit(InstanceId id, in ShipStats stats)
+        {
+            var ship = ships[id.Value];
+            var before = ship.Motor.Snapshot;
+            ship.Motor.State.Refit(stats);
+            var resources = ship.Motor.Snapshot.Resources;
+            if (stats.MaxShield != before.Stats.MaxShield ||
+                stats.ShieldRecoveryPerSecond != before.Stats.ShieldRecoveryPerSecond)
+            {
+                // Keep the damage clock. Accrue recovery from the retained charge at the new rate.
+                ship.ShieldRecoveryAnchorStep = Movement.StepNumber;
+                ship.ShieldAtAnchor = resources.Shield;
+            }
+            if (stats.MaxWeaponEnergyJoules != before.Stats.MaxWeaponEnergyJoules ||
+                stats.WeaponEnergyRecoveryPerSecond != before.Stats.WeaponEnergyRecoveryPerSecond)
+            {
+                ship.LastSpendStep = Movement.StepNumber;
+                ship.EnergyAfterSpend = resources.WeaponEnergyJoules;
+            }
         }
 
         public bool QueueDiagnosticHit(InstanceId target, float ds, float dh, InstanceId? source = null)
@@ -253,7 +275,8 @@ namespace FleetSurvival.Combat
             var status = hull == 0f ? ShipLifeStatus.Destroyed : ShipLifeStatus.Alive;
             ship.Motor.State.SetResources(shield, hull, res.WeaponEnergyJoules, status);
             ship.LastDamageStep = step;
-            ship.ShieldAfterDamage = shield;
+            ship.ShieldRecoveryAnchorStep = step;
+            ship.ShieldAtAnchor = shield;
             resolvedHits.Add(new CombatDamage(before, ship.Motor.Snapshot, hit.Source, hit.Cause, step,
                 hit.Shield, hit.Hull, DelayRemaining(ship, step), hit.Ram, hit.Projectile));
         }
@@ -267,11 +290,12 @@ namespace FleetSurvival.Combat
             var resources = snapshot.Resources;
             var stats = snapshot.Stats;
             float shield = resources.Shield;
-            if (ship.LastDamageStep is int damageStep && shield < stats.MaxShield)
+            if (ship.ShieldRecoveryAnchorStep is int anchor && shield < stats.MaxShield)
             {
-                double elapsed = (step - damageStep) * MovementSimulation.StepSeconds;
-                double recovery = Math.Max(0d, elapsed - stats.ShieldRecoveryDelaySeconds);
-                shield = (float)Math.Min(stats.MaxShield, ship.ShieldAfterDamage + recovery * stats.ShieldRecoveryPerSecond);
+                double elapsed = (step - anchor) * MovementSimulation.StepSeconds;
+                double delayAtAnchor = DelayRemaining(ship, anchor);
+                double recovery = Math.Max(0d, elapsed - delayAtAnchor);
+                shield = (float)Math.Min(stats.MaxShield, ship.ShieldAtAnchor + recovery * stats.ShieldRecoveryPerSecond);
             }
 
             double energySeconds = (step - ship.LastSpendStep) * MovementSimulation.StepSeconds;

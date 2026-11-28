@@ -50,7 +50,7 @@ namespace FleetSurvival.Combat
         internal readonly Guid Id = Guid.NewGuid();
         internal readonly Guid OwnerRun;
         internal readonly EquipmentItemDefinition Definition;
-        internal readonly EquipmentPlacement? Placement;
+        internal EquipmentPlacement? Placement { get; private set; }
         internal EquipmentLocation Location => Placement.HasValue ? EquipmentLocation.Installed : EquipmentLocation.Stock;
 
         internal EquipmentInstance(Guid ownerRun, EquipmentItemDefinition definition, EquipmentPlacement? placement = null)
@@ -59,6 +59,8 @@ namespace FleetSurvival.Combat
             Definition = definition;
             Placement = placement;
         }
+
+        internal void SetPlacement(EquipmentPlacement? placement) => Placement = placement;
     }
 
     internal sealed class EquipmentStock
@@ -147,6 +149,28 @@ namespace FleetSurvival.Combat
 
         private bool Craft(Guid command, EquipmentItemDefinition item) =>
             run.Economy.TrySpend(command, item.Price, () => stock.Add(new EquipmentInstance(owner, item)));
+
+        internal bool Contains(EquipmentInstance item) =>
+            item.OwnerRun == owner && item.Location == EquipmentLocation.Stock && stock.Contains(item);
+
+        internal bool IsInstalledAt(EquipmentInstance item, EquipmentPlacement position) =>
+            item.OwnerRun == owner && item.Placement is { } current &&
+            current.Preset == position.Preset && current.Position == position.Position;
+
+        internal void Transfer(IReadOnlyList<EquipmentInstance> removed,
+            IReadOnlyList<(EquipmentInstance Item, EquipmentPlacement Placement)> installed)
+        {
+            stock.Capacity = Math.Max(stock.Capacity, stock.Count + removed.Count);
+            foreach (var (item, _) in installed)
+                stock.Remove(item);
+            foreach (var item in removed)
+            {
+                item.SetPlacement(null);
+                stock.Add(item);
+            }
+            foreach (var (item, placement) in installed)
+                item.SetPlacement(placement);
+        }
 
         private EquipmentItemDefinition Find(DefinitionId id)
         {

@@ -16,9 +16,12 @@ namespace FleetSurvival.Combat
         private readonly Mesh mesh;
         private readonly Material[] palette;
         private readonly MeshRenderer renderer;
-        private readonly WeaponMount[] mounts;
-        private readonly Transform[] barrels;
-        private readonly GameObject weapons;
+        private readonly bool bluntHull;
+        private readonly Mesh weaponMesh;
+        private readonly Vector3? box;
+        private WeaponMount[] mounts;
+        private Transform[] barrels;
+        private GameObject weapons;
         private readonly MaterialPropertyBlock flash = new();
         private float flashUntil;
         private Color flashColor;
@@ -33,6 +36,9 @@ namespace FleetSurvival.Combat
         {
             Motor = motor;
             SideColor = sideColor;
+            this.bluntHull = bluntHull;
+            this.weaponMesh = weaponMesh;
+            this.box = box;
             var snapshot = motor.Snapshot;
             var profile = snapshot.Stats.Motion;
             root = new GameObject($"{snapshot.Side} hull");
@@ -70,9 +76,21 @@ namespace FleetSurvival.Combat
             target.transform.localScale = box ?? new Vector3(profile.RadiusMetres * 2f, profile.RadiusMetres * 2f,
                 profile.LengthMetres);
             Target = target.AddComponent<CameraTarget>();
+            SetWeapons(mounts);
+        }
 
+        internal void SetWeapons(WeaponMount[] mounts)
+        {
+            if (this.mounts == mounts)
+                return;
+            if (weapons != null)
+            {
+                weapons.SetActive(false);
+                Object.Destroy(weapons);
+                weapons = null;
+            }
             this.mounts = mounts;
-            if (mounts == null)
+            if (mounts == null || mounts.Length == 0)
                 return;
 
             weapons = new GameObject("Weapon mounts");
@@ -90,7 +108,7 @@ namespace FleetSurvival.Combat
                         baseSize = new Vector3(45f, 20f, 34f);
                     var basePosition = box.HasValue
                         ? spec.Pivot + Vector3.right * 8f
-                        : spec.Pivot - (turret ? Vector3.up * 1.25f : Vector3.zero);
+                        : spec.InstallationPivot - (turret ? Vector3.up * 1.25f : Vector3.zero);
                     AddWeaponPart(turret ? "Turret base" : "Gimbal base", basePosition, baseSize, weaponMesh, palette[2]);
                 }
                 float width = box.HasValue ? 6f : turret ? 0.85f : bluntHull ? 0.65f : 0.42f;

@@ -100,7 +100,7 @@ namespace FleetSurvival.Core
         private readonly InstanceId id;
         private readonly ShipSide side;
         private readonly ShipConfiguration configuration;
-        private readonly ShipStats stats;
+        private ShipStats stats;
         private ShipKinematics kinematics;
         private ShipResources resources;
 
@@ -117,19 +117,31 @@ namespace FleetSurvival.Core
         }
 
         public static ShipState Create(RunInstanceIds ids, ShipConfiguration configuration, ShipSide side,
-            ShipKinematics kinematics)
+            ShipKinematics kinematics) => Create(ids, configuration, side, kinematics, null);
+
+        internal static ShipState Create(RunInstanceIds ids, ShipConfiguration configuration, ShipSide side,
+            ShipKinematics kinematics, ShipStats? effective)
         {
             if (ids == null)
                 throw new ArgumentNullException(nameof(ids));
             if (side is not (ShipSide.Player or ShipSide.Enemy))
                 throw new ArgumentOutOfRangeException(nameof(side));
             kinematics.RequireValid(nameof(kinematics));
-            var stats = ShipStats.Calculate(configuration);
+            var stats = effective ?? ShipStats.Calculate(configuration);
 
             return new ShipState(ids.Issue(), side, configuration, stats, kinematics);
         }
 
         public ShipSnapshot Read() => new(id, side, configuration, stats, kinematics, resources);
+
+        internal void Refit(in ShipStats effective)
+        {
+            RequireAlive();
+            stats = effective;
+            resources = new ShipResources(Math.Min(resources.Shield, stats.MaxShield),
+                Math.Min(resources.Hull, stats.MaxHull),
+                Math.Min(resources.WeaponEnergyJoules, stats.MaxWeaponEnergyJoules), resources.LifeStatus);
+        }
 
         public void SetKinematics(ShipKinematics value)
         {

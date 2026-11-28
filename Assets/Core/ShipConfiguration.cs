@@ -47,6 +47,20 @@ namespace FleetSurvival.Core
 
             return new ShipStats(configuration);
         }
+
+        private ShipStats(in ShipStats baseline, float shield)
+        {
+            MaxHull = baseline.MaxHull;
+            MaxShield = shield;
+            MaxWeaponEnergyJoules = baseline.MaxWeaponEnergyJoules;
+            Motion = baseline.Motion;
+            ShieldRecoveryPerSecond = shield * DiagnosticShipProfile.ShieldRechargeFraction;
+            ShieldRecoveryDelaySeconds = baseline.ShieldRecoveryDelaySeconds;
+            WeaponEnergyRecoveryPerSecond = baseline.WeaponEnergyRecoveryPerSecond;
+        }
+
+        internal ShipStats WithShieldMultiplier(double multiplier) => multiplier == 1d
+            ? this : new ShipStats(this, (float)(MaxShield * multiplier));
     }
 
     public static class DiagnosticShipProfile

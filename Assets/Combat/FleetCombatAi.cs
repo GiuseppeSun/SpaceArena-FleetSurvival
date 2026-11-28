@@ -16,9 +16,9 @@ namespace FleetSurvival.Combat
         private const float MaximumPassEntryDistance = 1500f;
         private const float EscapeWaypointDistance = 2800f;
         private const int PassTimeoutTicks = 300;
-        private readonly FixedGun main;
+        private FixedGun main;
         internal readonly CombatTask Task;
-        private readonly WeaponMountSpec[] mounts;
+        private ReadOnlyMemory<WeaponMountSpec> mounts;
         private readonly RetreatPolicy retreatPolicy;
         private readonly float arenaRadius;
         private readonly PrimaryTargetAssignments assignments;
@@ -38,17 +38,24 @@ namespace FleetSurvival.Combat
             moveOrder.HasValue ? CombatManeuver.MoveOrder : combatManeuver;
         internal float MainRange => main.Range;
 
-        internal FleetCombatAi(CombatTask task, WeaponMountSpec[] mounts, RetreatPolicy retreatPolicy = default,
+        internal FleetCombatAi(CombatTask task, ReadOnlyMemory<WeaponMountSpec> mounts, RetreatPolicy retreatPolicy = default,
             float arenaRadius = (float)ContinuousContact.Arena, PrimaryTargetAssignments assignments = null)
         {
             Task = task;
-            this.mounts = mounts;
             this.retreatPolicy = retreatPolicy;
             this.arenaRadius = arenaRadius;
             this.assignments = assignments;
-            foreach (var spec in mounts)
+            Refit(mounts);
+        }
+
+        internal void Refit(ReadOnlyMemory<WeaponMountSpec> specs)
+        {
+            mounts = specs;
+            main = default;
+            foreach (ref readonly var spec in specs.Span)
                 if (spec.Gun.Tier > main.Tier || (spec.Gun.Tier == main.Tier && spec.Gun.Range > main.Range))
                     main = spec.Gun;
+            nextTacticalStep = nextTargetStep = 0;
         }
 
         internal void Resume()
@@ -71,7 +78,7 @@ namespace FleetSurvival.Combat
             if (step < nextTargetStep && own.Available && (!Target.IsValid || tracked.Available))
                 return tracked;
             var ledger = piloted ? null : assignments;
-            var target = own.Available
+            var target = own.Available && main.Tier > 0
                 ? SelectTarget(own, tracked, contacts, defendedPoint, ledger)
                 : default;
             if (target.Id != Target)
@@ -155,7 +162,7 @@ namespace FleetSurvival.Combat
                 return PilotLargeShip(pose, hull, turn);
             }
 
-            if (!retreating && target.Available && main.TryAim(pose, hull, target, out var aim) &&
+            if (!retreating && target.Available && main.Tier > 0 && main.TryAim(pose, hull, target, out var aim) &&
                 (!cruise || !navigation.RequiresCaution) && Vector3.Dot(facing, aim) >= 0.985f)
                 facing = aim;
             if (UsesCombatCruise(own, target) && !navigation.RequiresCaution)
@@ -200,11 +207,12 @@ namespace FleetSurvival.Combat
             var best = current;
             int bestCount = BearingCount(current, aim);
             float bestTurn = 1f;
-            for (int i = -1; i < mounts.Length; i++)
+            var specs = mounts.Span;
+            for (int i = -1; i < specs.Length; i++)
             {
-                if (i >= 0 && (mounts[i].Gun.Tier != main.Tier || mounts[i].Traverse != WeaponTraverse.Gimbal))
+                if (i >= 0 && (specs[i].Gun.Tier != main.Tier || specs[i].Traverse != WeaponTraverse.Gimbal))
                     continue;
-                var axis = i < 0 ? Vector3.forward : mounts[i].Frame * Vector3.forward;
+                var axis = i < 0 ? Vector3.forward : specs[i].Frame * Vector3.forward;
                 var candidate = Quaternion.FromToRotation(current * axis, aim) * current;
                 int count = BearingCount(candidate, aim);
                 float turn = Mathf.Abs(Quaternion.Dot(candidate, current));
@@ -222,7 +230,7 @@ namespace FleetSurvival.Combat
         {
             var local = Quaternion.Inverse(orientation) * aim;
             int count = 0;
-            foreach (var mount in mounts)
+            foreach (ref readonly var mount in mounts.Span)
                 if (mount.Gun.Tier == main.Tier && mount.Contains(Quaternion.Inverse(mount.Frame) * local))
                     count++;
             return count;
