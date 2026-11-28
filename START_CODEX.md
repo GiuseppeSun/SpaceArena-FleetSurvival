@@ -59,3 +59,5 @@ FS-P0-02 принят владельцем. Автоматизированные
 Для повторения измерений последовательно выполните `./Tools/FS-P0-04/RunBenchmark.ps1 -Stage calibrate`, затем тот же скрипт с `-Stage matrix`, `-Stage long` и `-Stage confirm`. При повторе калибровка определяет ячейку по свежим данным. Параметр `-Results` позволяет сохранить отдельный набор. [Отчёт и протокол](REPORTS/FS-P0-04.md)
 
 Для поштучной сверки по дополнению владельца соберите отдельный Windows Player через `-executeMethod FleetSurvival.Editor.ProjectileWindowsBuild.BuildAccuracy`. Из корня проекта запустите `./Builds/FS-P0-04/Accuracy-Windows-x64/FleetSurvival.exe -fs-hit-audit -screen-fullscreen 0 -screen-width 1920 -screen-height 1080` после калибровки. Результат — `TestResults/FS-P0-04/HitAccuracy.csv`. Обычный запуск сверяет два тяжёлых профиля B02 при seed 41 и шесть профилей со строгой мировой скоростью. Для необязательного поштучного повтора всей матрицы добавьте `-fs-all-profiles`.
+
+FS-P0-04 принят владельцем 28 ноября 2026 года. Для FS-P0-05 использовать сетку 128 м и шаг 20 мс.
