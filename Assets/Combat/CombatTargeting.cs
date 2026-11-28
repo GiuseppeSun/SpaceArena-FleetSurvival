@@ -109,15 +109,24 @@ namespace FleetSurvival.Combat
     {
         internal readonly int Tier;
         internal readonly float Speed;
-        internal readonly double FlightLifetime;
+        internal readonly double FlightLifetime, IntervalMilliseconds;
+        internal readonly float CostJoules, ShieldDamageMegajoules, HullDamage;
+        internal readonly ProjectileStyle Style;
         internal float Lifetime => (float)FlightLifetime;
         internal float Range => (float)(Speed * FlightLifetime);
 
-        internal FixedGun(int tier, float speed, double lifetime)
+        internal FixedGun(int tier, float speed, double lifetime, double intervalMilliseconds = Laser.IntervalMilliseconds,
+            float costJoules = Laser.CostJoules, float shieldDamageMegajoules = Laser.ShieldDamageMegajoules,
+            float hullDamage = Laser.HullDamage, ProjectileStyle style = ProjectileStyle.Laser)
         {
             Tier = tier;
             Speed = speed;
             FlightLifetime = lifetime;
+            IntervalMilliseconds = intervalMilliseconds;
+            CostJoules = costJoules;
+            ShieldDamageMegajoules = shieldDamageMegajoules;
+            HullDamage = hullDamage;
+            Style = style;
         }
 
         internal static Vector3 Muzzle(ShipKinematics pose, HullMotion hull) =>

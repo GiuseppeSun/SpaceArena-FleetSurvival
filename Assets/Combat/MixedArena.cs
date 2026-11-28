@@ -60,7 +60,12 @@ namespace FleetSurvival.Combat
 #else
                 const bool defaultLoad = false;
 #endif
-                load = FleetLoadOptions.FromArguments(Environment.GetCommandLineArgs(), defaultLoad);
+#if FS_QOL_02_PLAYER
+                const bool continuousByDefault = true;
+#else
+                const bool continuousByDefault = false;
+#endif
+                load = FleetLoadOptions.FromArguments(Environment.GetCommandLineArgs(), defaultLoad, continuousByDefault);
             }
             observerView = CreateCamera("Observer camera");
             PlaceObserver(autonomousBattle);
@@ -98,7 +103,7 @@ namespace FleetSurvival.Combat
         }
 
         private void Start() => Debug.Log($"{gameObject.scene.name} ready, 50 Hz, 128 m grid, " +
-            $"{run.Participants.Count} ships, {run.MountCount} mounts.");
+            $"{run.Participants.Count} ships, {run.MountCount} mounts, {run.GunCount} guns.");
 
         internal void ResetLane(MixedLane lane)
         {

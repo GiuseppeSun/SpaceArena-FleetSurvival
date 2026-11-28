@@ -13,10 +13,10 @@ namespace FleetSurvival.Combat
         private static readonly int BaseColor = Shader.PropertyToID("_BaseColor");
         private readonly ProjectileRun flights;
         private readonly GameObject root;
-        private readonly Mesh mesh = new() { name = "Laser bolts" };
-        private readonly Material head, tail;
+        private readonly Mesh mesh = new() { name = "Projectile bolts" };
+        private readonly Material head, tail, cannonHead, cannonTail;
         private readonly List<Vector3> vertices;
-        private readonly List<int> heads, tails;
+        private readonly List<int> heads, tails, cannonHeads, cannonTails;
 
         internal LaserTracers(Transform parent, Material unlit, ProjectileRun flights, int capacity)
         {
@@ -24,6 +24,8 @@ namespace FleetSurvival.Combat
             vertices = new List<Vector3>(7 * capacity);
             heads = new List<int>(6 * capacity);
             tails = new List<int>(3 * capacity);
+            cannonHeads = new List<int>();
+            cannonTails = new List<int>();
             root = new GameObject("Laser tracers");
             root.transform.SetParent(parent, false);
             if (7L * capacity > ushort.MaxValue)
@@ -34,8 +36,12 @@ namespace FleetSurvival.Combat
             head.SetColor(BaseColor, new Color(0.48f, 1f, 0.32f));
             tail = new Material(unlit);
             tail.SetColor(BaseColor, new Color(0.08f, 0.68f, 0.21f));
+            cannonHead = new Material(unlit);
+            cannonHead.SetColor(BaseColor, new Color(1f, 0.035f, 0.025f));
+            cannonTail = new Material(unlit);
+            cannonTail.SetColor(BaseColor, Color.white);
             var renderer = root.AddComponent<MeshRenderer>();
-            renderer.sharedMaterials = new[] { tail, head };
+            renderer.sharedMaterials = new[] { tail, head, cannonTail, cannonHead };
             renderer.shadowCastingMode = ShadowCastingMode.Off;
             renderer.receiveShadows = false;
         }
@@ -49,6 +55,8 @@ namespace FleetSurvival.Combat
             vertices.Clear();
             heads.Clear();
             tails.Clear();
+            cannonHeads.Clear();
+            cannonTails.Clear();
             var eye = camera.transform;
             var right = eye.right;
             var up = eye.up;
@@ -63,6 +71,9 @@ namespace FleetSurvival.Combat
                 if (depth <= camera.nearClipPlane || depth >= camera.farClipPlane)
                     continue;
 
+                bool cannon = shot.Style == ProjectileStyle.Cannon;
+                var headIndices = cannon ? cannonHeads : heads;
+                var tailIndices = cannon ? cannonTails : tails;
                 float pixel = depth * pixelScale;
                 float radius = Mathf.Clamp(0.45f / pixel, 1.65f, 4f) * pixel;
                 var direction = ((Vector3)(float3)shot.Velocity).normalized;
@@ -76,14 +87,15 @@ namespace FleetSurvival.Combat
                     var axis = (right * projected.x + up * projected.y) / length;
                     var cross = Vector3.Cross(eye.forward, axis) * (radius * 0.7f);
                     // Keep the streak short on screen. This geometry never enters the projectile run.
-                    float streak = Mathf.Clamp(12f * length / pixel, 4f, 14f) * pixel;
+                    float streak = (cannon ? Mathf.Clamp(6f * length / pixel, 3f, 8f)
+                        : Mathf.Clamp(12f * length / pixel, 4f, 14f)) * pixel;
                     int start = vertices.Count;
                     vertices.Add(worldToLocal.MultiplyPoint3x4(position - cross));
                     vertices.Add(worldToLocal.MultiplyPoint3x4(position + cross));
                     vertices.Add(worldToLocal.MultiplyPoint3x4(position - axis * streak));
-                    tails.Add(start);
-                    tails.Add(start + 2);
-                    tails.Add(start + 1);
+                    tailIndices.Add(start);
+                    tailIndices.Add(start + 2);
+                    tailIndices.Add(start + 1);
                 }
 
                 int first = vertices.Count;
@@ -91,12 +103,12 @@ namespace FleetSurvival.Combat
                 vertices.Add(worldToLocal.MultiplyPoint3x4(position + right * radius));
                 vertices.Add(worldToLocal.MultiplyPoint3x4(position - up * radius));
                 vertices.Add(worldToLocal.MultiplyPoint3x4(position - right * radius));
-                heads.Add(first);
-                heads.Add(first + 1);
-                heads.Add(first + 2);
-                heads.Add(first);
-                heads.Add(first + 2);
-                heads.Add(first + 3);
+                headIndices.Add(first);
+                headIndices.Add(first + 1);
+                headIndices.Add(first + 2);
+                headIndices.Add(first);
+                headIndices.Add(first + 2);
+                headIndices.Add(first + 3);
             }
 
             mesh.Clear();
@@ -105,9 +117,11 @@ namespace FleetSurvival.Combat
             if (vertices.Count > ushort.MaxValue && mesh.indexFormat == IndexFormat.UInt16)
                 mesh.indexFormat = IndexFormat.UInt32;
             mesh.SetVertices(vertices);
-            mesh.subMeshCount = 2;
+            mesh.subMeshCount = 4;
             mesh.SetTriangles(tails, 0, false);
-            mesh.SetTriangles(heads, 1, true);
+            mesh.SetTriangles(heads, 1, false);
+            mesh.SetTriangles(cannonTails, 2, false);
+            mesh.SetTriangles(cannonHeads, 3, true);
         }
 
         public void Dispose()
@@ -117,6 +131,8 @@ namespace FleetSurvival.Combat
             Object.Destroy(mesh);
             Object.Destroy(head);
             Object.Destroy(tail);
+            Object.Destroy(cannonHead);
+            Object.Destroy(cannonTail);
         }
     }
 }

@@ -10,11 +10,14 @@ namespace FleetSurvival.Ballistics
     public enum ShotOrigin { Diagnostic, Manual, Automatic }
     public enum ShipContactClass { Small, Large }
 
+    public enum ProjectileStyle { Laser, Cannon }
+
     public struct Projectile
     {
         public InstanceId Id, Source;
         public ShipSide Side;
         public ShotOrigin Origin;
+        public ProjectileStyle Style;
         public double3 Position, Velocity;
         public double Lifetime;
         public float Shield, Hull;

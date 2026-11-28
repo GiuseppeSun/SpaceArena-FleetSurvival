@@ -8,16 +8,18 @@ namespace FleetSurvival.Combat
     {
         internal const float ArenaRadius = 50000f;
         internal readonly int Ships;
-        internal readonly bool Dense, Replenish;
+        internal readonly bool Dense, Replenish, MixedWeapons;
+        internal static FleetLoadProfile B04 => new(200, replenish: true, mixedWeapons: true);
         internal FleetComposition PerSide => new(Ships / 5 * 2, Ships / 10);
 
-        internal FleetLoadProfile(int ships, bool dense = false, bool replenish = false)
+        internal FleetLoadProfile(int ships, bool dense = false, bool replenish = false, bool mixedWeapons = false)
         {
             if (ships < 100 || ships % 100 != 0)
                 throw new ArgumentOutOfRangeException(nameof(ships), "Use a positive multiple of 100 ships.");
             Ships = ships;
             Dense = dense;
             Replenish = replenish;
+            MixedWeapons = mixedWeapons;
         }
 
         internal Vector3 SpawnPosition(ShipSide side, bool fighter, int index)
@@ -41,7 +43,7 @@ namespace FleetSurvival.Combat
         internal string Output { get; private set; }
         internal bool IsBenchmark => Scenario != null;
 
-        internal static FleetLoadOptions FromArguments(string[] arguments, bool defaultLoad)
+        internal static FleetLoadOptions FromArguments(string[] arguments, bool defaultLoad, bool continuousByDefault = false)
         {
             int? ships = null;
             bool dense = false, replenish = false, visible = true;
@@ -78,13 +80,15 @@ namespace FleetSurvival.Combat
                     throw new ArgumentException("Ship count does not match this benchmark.");
                 return new FleetLoadOptions
                 {
-                    Profile = new FleetLoadProfile(required, scenario == "B03", scenario == "B04"),
+                    Profile = scenario == "B04" ? FleetLoadProfile.B04 : new FleetLoadProfile(required, scenario == "B03"),
                     Visible = visible, Scenario = scenario, Output = output
                 };
             }
 
             if (output != null)
                 throw new ArgumentException("-fleet-results requires -fleet-benchmark.");
+            if (continuousByDefault && !ships.HasValue && !dense && !replenish)
+                return new FleetLoadOptions { Profile = FleetLoadProfile.B04, Visible = visible };
             if (defaultLoad || ships.HasValue || dense || replenish || !visible)
                 return new FleetLoadOptions
                 {

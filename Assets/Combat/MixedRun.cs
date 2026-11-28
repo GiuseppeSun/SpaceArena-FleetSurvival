@@ -85,6 +85,7 @@ namespace FleetSurvival.Combat
         internal Participant EnemyFighter => participants[usesLaser ? participants.Length / 2 : 4];
         internal IReadOnlyList<Participant> Participants => participants;
         internal int MountCount { get; }
+        internal int GunCount { get; }
         internal int LiveShips { get; private set; }
         internal int LiveMounts { get; private set; }
         internal int Replacements { get; private set; }
@@ -117,13 +118,14 @@ namespace FleetSurvival.Combat
         private readonly Body[] bodies;
         private readonly Body diagnosticBase;
         private readonly Bounds obstacle;
-        private readonly bool usesLaser;
+        private readonly bool usesLaser, mixedWeapons;
         private readonly MixedPilotFlight pilotFlight = new();
 
         internal MixedRun(MixedLane lane, FleetLoadProfile? load = null)
         {
             Lane = lane;
             usesLaser = lane == MixedLane.Autonomous;
+            mixedWeapons = load?.MixedWeapons == true;
             if (load.HasValue && !usesLaser)
                 throw new ArgumentException("A load profile requires the autonomous lane.", nameof(load));
             ArenaRadius = load.HasValue ? FleetLoadProfile.ArenaRadius : (float)ContinuousContact.Arena;
@@ -174,11 +176,14 @@ namespace FleetSurvival.Combat
                 (float3)(BaseCenter - BaseSize / 2), (float3)(BaseCenter + BaseSize / 2));
             Combat.Movement.AddObstacle(BaseCenter, BaseSize);
 
+            int projectileSlots = 0;
             foreach (var participant in participants)
-                MountCount += participant.Battery?.Mounts.Length ?? 1;
-            int slotsPerMount = usesLaser ? MixedGun.SlotsPerMount(Laser.Lifetime, Laser.IntervalMilliseconds)
-                : MixedGun.SlotsPerMount(MixedGun.Lifetime);
-            Capacity = new MixedCapacity(participants.Length + 1, MountCount * slotsPerMount);
+            {
+                MountCount += participant.Battery?.InstallationCount ?? 1;
+                GunCount += participant.Battery?.Mounts.Length ?? 1;
+                projectileSlots += participant.Battery?.ProjectileSlots ?? MixedGun.SlotsPerMount(MixedGun.Lifetime);
+            }
+            Capacity = new MixedCapacity(participants.Length + 1, projectileSlots);
             starts = new ShipSnapshot[participants.Length];
             contacts = lane == MixedLane.Autonomous ? new CombatContact[participants.Length] : null;
             bodies = new Body[Capacity.BodySlots];
@@ -348,7 +353,8 @@ namespace FleetSurvival.Combat
             WeaponBattery battery = null;
             if (usesLaser)
             {
-                var specs = profile.ContactClass == ShipContactClass.Small ? FleetMounts.Light : FleetMounts.Heavy;
+                var heavy = mixedWeapons ? FleetMounts.MixedHeavy : FleetMounts.Heavy;
+                var specs = profile.ContactClass == ShipContactClass.Small ? FleetMounts.Light : heavy;
                 bool allied = side == ShipSide.Player;
                 ai = new FleetCombatAi(allied ? CombatTask.DefendArea : CombatTask.Engage, specs,
                     allied ? RetreatPolicy.Allied : default, ArenaRadius);
@@ -499,7 +505,7 @@ namespace FleetSurvival.Combat
                 ReleasePilot();
             Destroyed++;
             LiveShips--;
-            LiveMounts -= participant.Battery?.Mounts.Length ?? 1;
+            LiveMounts -= participant.Battery?.InstallationCount ?? 1;
             vacantSlots?.Add(participant.Index);
         }
 
@@ -528,7 +534,7 @@ namespace FleetSurvival.Combat
                 var replacement = Add(profile, side, pose, slot);
                 participants[slot] = replacement;
                 LiveShips++;
-                LiveMounts += replacement.Battery.Mounts.Length;
+                LiveMounts += replacement.Battery.InstallationCount;
                 Replacements++;
             }
             Array.Clear(overlapResult, 0, overlapResult.Length);

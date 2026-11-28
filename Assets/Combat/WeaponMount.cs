@@ -17,15 +17,17 @@ namespace FleetSurvival.Combat
         internal readonly Quaternion Frame;
         internal readonly float BarrelLength, Rate, AimCosine;
         internal readonly FixedGun Gun;
+        internal readonly bool AdditionalBarrel;
 
         internal WeaponMountSpec(WeaponTraverse traverse, Vector3 pivot, float yaw, float barrelLength, FixedGun gun,
-            float aimTolerance = AimToleranceDegrees)
+            float aimTolerance = AimToleranceDegrees, bool additionalBarrel = false)
         {
             Traverse = traverse;
             Pivot = pivot;
             Frame = Quaternion.Euler(0f, yaw, 0f);
             BarrelLength = barrelLength;
             Gun = gun;
+            AdditionalBarrel = additionalBarrel;
             Rate = traverse == WeaponTraverse.Gimbal ? 120f : 60f;
             AimCosine = Mathf.Cos(aimTolerance * Mathf.Deg2Rad);
         }
@@ -47,7 +49,8 @@ namespace FleetSurvival.Combat
         internal Vector3 HullDirection => Spec.Frame * LocalDirection;
         internal InstanceId Target { get; private set; }
         internal int ReadySince { get; private set; } = -1;
-        internal int NextShotStep { get; private set; }
+        internal int NextShotStep => (int)System.Math.Ceiling(nextShotMilliseconds / MixedGun.StepMilliseconds);
+        private double nextShotMilliseconds;
         private float yaw, elevation;
 
         internal WeaponMount(WeaponMountSpec spec) => Spec = spec;
@@ -75,7 +78,10 @@ namespace FleetSurvival.Combat
 
         internal void Fired(int step)
         {
-            NextShotStep = step + Laser.IntervalMilliseconds / MixedGun.StepMilliseconds;
+            long now = (long)step * MixedGun.StepMilliseconds;
+            // Carry the fractional interval through the fixed-step cadence while the gun keeps firing.
+            nextShotMilliseconds = (now - nextShotMilliseconds < MixedGun.StepMilliseconds ? nextShotMilliseconds : now)
+                + Spec.Gun.IntervalMilliseconds;
             ReadySince = -1;
         }
 
@@ -121,5 +127,14 @@ namespace FleetSurvival.Combat
             new(WeaponTraverse.Gimbal, new Vector3(-8.05f, 0f, 0f), -90f, 4f, Laser.Mount),
             new(WeaponTraverse.Gimbal, new Vector3(8.05f, 0f, 0f), 90f, 4f, Laser.Mount)
         };
+
+        internal static readonly WeaponMountSpec[] MixedHeavy =
+        {
+            Heavy[0], Heavy[1], Heavy[2], Heavy[3], Heavy[4],
+            CannonBarrel(Heavy[0]), CannonBarrel(Heavy[1]), CannonBarrel(Heavy[2])
+        };
+
+        private static WeaponMountSpec CannonBarrel(WeaponMountSpec turret) =>
+            new(turret.Traverse, turret.Pivot + Vector3.right, 0f, turret.BarrelLength, Cannon.Mount, additionalBarrel: true);
     }
 }

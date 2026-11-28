@@ -68,10 +68,13 @@ namespace FleetSurvival.Combat
             {
                 var spec = mounts[i].Spec;
                 bool turret = spec.Traverse == WeaponTraverse.Turret;
-                var baseSize = turret ? new Vector3(3.5f, 2.7f, 3.5f)
-                    : Vector3.one * (bluntHull ? 2f : 1.05f);
-                var basePosition = spec.Pivot - (turret ? Vector3.up * 1.25f : Vector3.zero);
-                AddWeaponPart(turret ? "Turret base" : "Gimbal base", basePosition, baseSize, weaponMesh, palette[2]);
+                if (!spec.AdditionalBarrel)
+                {
+                    var baseSize = turret ? new Vector3(3.5f, 2.7f, 3.5f)
+                        : Vector3.one * (bluntHull ? 2f : 1.05f);
+                    var basePosition = spec.Pivot - (turret ? Vector3.up * 1.25f : Vector3.zero);
+                    AddWeaponPart(turret ? "Turret base" : "Gimbal base", basePosition, baseSize, weaponMesh, palette[2]);
+                }
                 float width = turret ? 0.85f : bluntHull ? 0.65f : 0.42f;
                 barrels[i] = AddWeaponPart("Barrel", spec.Pivot, new Vector3(width, width, spec.BarrelLength),
                     weaponMesh, palette[0]);

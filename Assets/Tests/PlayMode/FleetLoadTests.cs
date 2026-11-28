@@ -77,6 +77,62 @@ namespace FleetSurvival.Tests
         }
 
         [Test]
+        public void ContinuousB04HasMixedFireAndReplacesItsHeavyLossInTheSameStep()
+        {
+            var options = FleetLoadOptions.FromArguments(System.Array.Empty<string>(), false, continuousByDefault: true);
+            Assert.That(options.IsBenchmark, Is.False);
+            Assert.That(options.Profile.Replenish, Is.True);
+            using var run = new MixedRun(MixedLane.Autonomous, options.Profile);
+            Assert.That(run.LiveShips, Is.EqualTo(200));
+            Assert.That(run.ArenaRadius, Is.EqualTo(50000f));
+            Assert.That(run.MountCount, Is.EqualTo(520));
+            Assert.That(run.GunCount, Is.EqualTo(640));
+            var guns = run.Participants.SelectMany(ship => ship.Battery.Mounts).ToArray();
+            Assert.That(guns.Count(gun => gun.Spec.Gun.Style == ProjectileStyle.Laser), Is.EqualTo(520));
+            Assert.That(guns.Count(gun => gun.Spec.Gun.Style == ProjectileStyle.Cannon), Is.EqualTo(120));
+            Assert.That(run.Frigate.Ai.MainRange, Is.EqualTo(6376f));
+            foreach (var side in new[] { ShipSide.Player, ShipSide.Enemy })
+            {
+                var fleet = run.LiveStrength(side).Composition;
+                Assert.That(fleet.Fighters, Is.EqualTo(80));
+                Assert.That(fleet.Frigates, Is.EqualTo(20));
+            }
+
+            var old = run.Frigate;
+            var spawn = old.Motor.Snapshot.Kinematics.Position;
+            var enemy = run.EnemyFighter;
+            FleetMountTests.Place(enemy, spawn + Vector3.forward * 650f, Quaternion.Euler(0f, 180f, 0f));
+            var styles = new System.Collections.Generic.HashSet<ProjectileStyle>();
+            run.FlightAdvanced += () =>
+            {
+                foreach (var shot in FleetMountTests.SourceShots(run, old))
+                    styles.Add(shot.Style);
+            };
+            for (int i = 0; i < 100; i++)
+                run.Combat.AdvanceFrame(MovementSimulation.StepSeconds);
+            Assert.That(styles, Is.EquivalentTo(new[] { ProjectileStyle.Cannon, ProjectileStyle.Laser }));
+
+            int replacementsBeforeLoss = run.Replacements;
+            Assert.That(run.Combat.QueueDiagnosticHit(old.Id, 100000f, 1000000f), Is.True);
+            run.Combat.AdvanceFrame(MovementSimulation.StepSeconds);
+            var replacement = run.Frigate;
+            Assert.That(replacement.Id, Is.Not.EqualTo(old.Id));
+            Assert.That(replacement.Class, Is.EqualTo(old.Class));
+            Assert.That(replacement.Ai, Is.Not.Null);
+            var fresh = replacement.Motor.Snapshot;
+            Assert.That(fresh.Side, Is.EqualTo(ShipSide.Player));
+            Assert.That(Vector3.Distance(fresh.Kinematics.Position, spawn), Is.LessThan(50f));
+            Assert.That(fresh.Resources.Hull, Is.EqualTo(fresh.Stats.MaxHull));
+            Assert.That(fresh.Resources.Shield, Is.EqualTo(fresh.Stats.MaxShield));
+            Assert.That(fresh.Resources.WeaponEnergyJoules, Is.EqualTo(fresh.Stats.MaxWeaponEnergyJoules));
+            Assert.That(replacement.Battery.Mounts.Length, Is.EqualTo(8));
+            Assert.That(run.Replacements, Is.GreaterThan(replacementsBeforeLoss));
+            Assert.That(run.Replacements, Is.EqualTo(run.Destroyed));
+            Assert.That(run.LiveShips, Is.EqualTo(200));
+            Assert.That(run.LiveMounts, Is.EqualTo(520));
+        }
+
+        [Test]
         public void LoadProjectilesUseTheFiftyKilometreBoundaryAndCanGrow()
         {
             var ids = new RunInstanceIds();

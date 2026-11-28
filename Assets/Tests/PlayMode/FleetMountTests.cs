@@ -289,6 +289,71 @@ namespace FleetSurvival.Tests
             }
         }
 
+        [Test]
+        public void CannonTracksAndHitsWithItsOwnBallisticsCadenceAndEnergyCost()
+        {
+            const float energy = 400_000_000f;
+            using var combat = new CombatRun();
+            var pose = Pose(Vector3.zero);
+            var ship = combat.AddShip(Profile(0f, energy), pose, ShipSide.Player);
+            var targetPosition = new Vector3(250f, 7.5f, 900f);
+            var targetVelocity = Vector3.right * 110f;
+            ShipKinematics TargetPose(float time) =>
+                new(targetPosition + targetVelocity * time, Quaternion.identity, targetVelocity, Vector3.zero);
+            var enemy = combat.AddShip(MixedShipProfile.LaserFighter.Configuration, TargetPose(0f), ShipSide.Enemy);
+            var own = CombatContact.Observe(ship.Snapshot, ShipContactClass.Large);
+            var target = CombatContact.Observe(enemy.Snapshot, ShipContactClass.Small);
+            var specs = new[] { FleetMounts.MixedHeavy[1], FleetMounts.MixedHeavy[6] };
+            var battery = new WeaponBattery(specs, 1);
+            var flights = Flights(combat);
+            var gun = specs[1].Gun;
+            Assert.That(gun.Range, Is.EqualTo(6376f));
+            Assert.That(gun.Speed, Is.EqualTo(2561f));
+            Assert.That(gun.FlightLifetime, Is.EqualTo(6376.0 / 2561.0).Within(1e-9));
+            Assert.That(gun.IntervalMilliseconds, Is.EqualTo(60000.0 / 142.0).Within(1e-9));
+            Assert.That(gun.CostJoules, Is.EqualTo(278e6 * 60 / 142).Within(8));
+            Assert.That(gun.HullDamage, Is.EqualTo(2970f));
+            Assert.That(gun.ShieldDamageMegajoules, Is.EqualTo(3.969f));
+
+            var contacts = new[] { target };
+            Track(0, pose, own, target, contacts, battery);
+            battery.Resolve(combat, flights, ship.Snapshot, ShotOrigin.Automatic, 0);
+            Assert.That(flights.Created, Is.Zero);
+            for (int i = 1; i <= 80; i++)
+                Track(i, pose, own, target, contacts, battery);
+            battery.Resolve(combat, flights, ship.Snapshot, ShotOrigin.Automatic, 80);
+
+            Assert.That(flights.Created, Is.EqualTo(2));
+            Assert.That(ship.Snapshot.Resources.WeaponEnergyJoules,
+                Is.EqualTo(energy - gun.CostJoules - Laser.CostJoules).Within(32));
+            Assert.That(battery.Mounts[0].NextShotStep, Is.EqualTo(90));
+            Assert.That(battery.Mounts[1].NextShotStep, Is.EqualTo(102));
+            Assert.That(Vector3.Angle(battery.Mounts[0].HullDirection, battery.Mounts[1].HullDirection),
+                Is.GreaterThan(5f));
+            var cannon = flights.At(0);
+            Assert.That(cannon.Style, Is.EqualTo(ProjectileStyle.Cannon));
+            Assert.That(cannon.Hull, Is.EqualTo(2970f));
+            Assert.That(cannon.Shield, Is.EqualTo(3.969f));
+            Assert.That((Vector3)(float3)cannon.Position, Is.EqualTo(battery.Mounts[1].Muzzle(pose)));
+            Assert.That(Vector3.Distance((Vector3)(float3)cannon.Velocity, battery.Mounts[1].HullDirection * 2561f),
+                Is.LessThan(0.001f));
+
+            var bodies = new Body[1];
+            var hits = new List<FlightEnd>();
+            for (int i = 1; i <= 100 && flights.Count > 0; i++)
+            {
+                var before = enemy.Snapshot;
+                enemy.State.SetKinematics(TargetPose(i * MovementSimulation.FixedStep));
+                bodies[0] = Body.FromSnapshots(before, enemy.Snapshot, ShipContactClass.Small);
+                flights.AdvanceOrdinary(bodies, 1);
+                hits.AddRange(flights.Events.Take(flights.EventCount));
+            }
+            Assert.That(hits.Count, Is.EqualTo(2));
+            Assert.That(hits.All(hit => hit.Reason == EndReason.Hit && hit.Target == enemy.Snapshot.Id), Is.True);
+            Assert.That(hits[0].Shot.Style, Is.EqualTo(ProjectileStyle.Cannon));
+            Assert.That(hits[1].Shot.Style, Is.EqualTo(ProjectileStyle.Laser));
+        }
+
         internal static ShipConfiguration Profile(float shield, float energy, float energyRate = 0f)
         {
             var hull = MixedShipProfile.LaserFighter.Configuration.Hull;

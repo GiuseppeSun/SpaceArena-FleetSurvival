@@ -65,7 +65,8 @@ namespace FleetSurvival.Ballistics
         }
 
         public InstanceId Spawn(InstanceId source,ShipSide side,ShotOrigin origin,double3 position,
-            double3 carrier,double3 muzzle,double ttl,float shield=0,float hull=0)
+            double3 carrier,double3 muzzle,double ttl,float shield=0,float hull=0,
+            ProjectileStyle style=ProjectileStyle.Laser)
         {
             double3 velocity=carrier+muzzle;
             if(!source.IsValid || !Body.ValidSide(side) || !Body.Finite(position) || !Body.Finite(velocity)
@@ -76,7 +77,7 @@ namespace FleetSurvival.Ballistics
             if(!EnsureLaunchCapacity()) throw new InvalidOperationException("Projectile capacity reached.");
             var id=ids.Issue();
             active[Count++]=new Projectile { Id=id, Source=source, Side=side, Origin=origin, Position=position,
-                Velocity=velocity,Lifetime=ttl,Shield=shield,Hull=hull };
+                Velocity=velocity,Lifetime=ttl,Shield=shield,Hull=hull,Style=style };
             Created++;
             return id;
         }

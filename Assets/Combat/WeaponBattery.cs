@@ -50,6 +50,7 @@ namespace FleetSurvival.Combat
         }
 
         internal readonly WeaponMount[] Mounts;
+        internal readonly int InstallationCount, ProjectileSlots;
         private readonly Candidate[] candidates;
         private readonly CombatContact[] blockers;
         private readonly Request[] requests;
@@ -66,6 +67,10 @@ namespace FleetSurvival.Combat
             for (int i = 0; i < specs.Length; i++)
             {
                 Mounts[i] = new WeaponMount(specs[i]);
+                var gun = specs[i].Gun;
+                if (!specs[i].AdditionalBarrel)
+                    InstallationCount++;
+                ProjectileSlots += MixedGun.SlotsPerMount(gun.FlightLifetime, gun.IntervalMilliseconds);
                 mainTier = Math.Max(mainTier, specs[i].Gun.Tier);
                 searchRange = Mathf.Max(searchRange, specs[i].Gun.Range + specs[i].Pivot.magnitude +
                     specs[i].BarrelLength);
@@ -144,11 +149,12 @@ namespace FleetSurvival.Combat
                 var mount = Mounts[requests[i].Index];
                 var pose = source.Kinematics;
                 var muzzle = mount.Muzzle(pose);
-                if (!flights.EnsureLaunchCapacity() || !combat.TrySpend(source.Id, Laser.CostJoules, step))
+                var gun = mount.Spec.Gun;
+                if (!flights.EnsureLaunchCapacity() || !combat.TrySpend(source.Id, gun.CostJoules, step))
                     break;
                 flights.Spawn(source.Id, source.Side, origin, (float3)muzzle, (float3)pose.LinearVelocity,
-                    (float3)(pose.Orientation * mount.HullDirection * mount.Spec.Gun.Speed),
-                    mount.Spec.Gun.FlightLifetime, Laser.ShieldDamageMegajoules, Laser.HullDamage);
+                    (float3)(pose.Orientation * mount.HullDirection * gun.Speed),
+                    gun.FlightLifetime, gun.ShieldDamageMegajoules, gun.HullDamage, gun.Style);
                 mount.Fired(step);
             }
         }
