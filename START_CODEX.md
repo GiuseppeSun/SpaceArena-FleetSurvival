@@ -93,3 +93,9 @@ FS-P0-04 принят владельцем 28 ноября 2026 года. Для
 ## Эталон массовой симуляции FS-P1-05
 
 Для Windows x64 вызовите `FleetSurvival.Editor.GunWindowsBuild.BuildP1Benchmark` с целью Win64. Итоговый Player находится в `Builds/FS-P1-05/Windows-x64/`. По умолчанию запускается обычный бой на 100 кораблей. Аргументы `-fleet-ships`, `-fleet-dense`, `-fleet-replenish` и `-fleet-no-view` задают диагностический профиль. **R** перезапускает текущий профиль из Observer. Для записи сырых замеров используйте `-fleet-benchmark` и `-fleet-results`. [Методика, ключи запуска и ручная приёмка](REPORTS/FS-P1-05.md)
+
+Ручная приёмка FS-P1-05 подтверждена владельцем в постановке FS-P1-06.
+
+## Сборка FS-P1-06
+
+Вызовите `FleetSurvival.Editor.GunWindowsBuild.BuildP1Time` с целью Win64. Запустите `Builds/FS-P1-06/Windows-x64/FleetSurvival.exe`, сохранив весь каталог Player. В Observer **↑ / ↓** меняют заданную скорость, **Space** переключает паузу, **F6** открывает панель тестирования. Аргумент `-fleet-benchmark P1-06` с `-fleet-results <каталог>` записывает замер на 100 кораблях при запросе 1× с активным регулятором. [Результаты и порядок ручной приёмки](REPORTS/FS-P1-06.md)
