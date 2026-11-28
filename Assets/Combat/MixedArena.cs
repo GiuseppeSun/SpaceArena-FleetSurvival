@@ -15,27 +15,47 @@ namespace FleetSurvival.Combat
         private CombatShipView[] views;
         private GameObject baseView;
         private Material baseMaterial;
+        private Camera observerView;
+        private ObserverCamera observer;
+        private MixedPilotCamera pilotCamera;
+        private MixedPilotInput pilotInput;
+        private bool focused;
         private bool showPanel = true;
         private bool showTrails = true;
 
+        internal MixedRun Run => run;
+        internal ObserverCamera Observer => observer;
+        internal MixedView ViewMode { get; private set; }
+
         private void Awake()
         {
-            var eye = new GameObject("Observer camera");
-            eye.transform.SetParent(transform, false);
-            eye.transform.position = new Vector3(133, 123, 20);
-            eye.transform.LookAt(new Vector3(0, 0, 56));
-            var camera = eye.AddComponent<Camera>();
-            camera.clearFlags = CameraClearFlags.SolidColor;
-            camera.backgroundColor = new Color(0.023f, 0.037f, 0.064f);
-            camera.farClipPlane = 100000f;
-            eye.AddComponent<ObserverCamera>();
+            observerView = CreateCamera("Observer camera");
+            observerView.transform.position = new Vector3(133, 123, 20);
+            observerView.transform.LookAt(new Vector3(0, 0, 56));
+            observer = observerView.gameObject.AddComponent<ObserverCamera>();
+            pilotCamera = new MixedPilotCamera(CreateCamera("Pilot camera"));
+            pilotCamera.View.enabled = false;
+            pilotInput = new MixedPilotInput();
+            focused = Application.isFocused || Application.isBatchMode;
             ResetLane(MixedLane.Battle);
+        }
+
+        private Camera CreateCamera(string label)
+        {
+            var eye = new GameObject(label);
+            eye.transform.SetParent(transform, false);
+            var view = eye.AddComponent<Camera>();
+            view.clearFlags = CameraClearFlags.SolidColor;
+            view.backgroundColor = new Color(0.023f, 0.037f, 0.064f);
+            view.farClipPlane = 100000f;
+            return view;
         }
 
         private void Start() => Debug.Log("MixedFleetArena ready, 50 Hz, 128 m grid, 5 ships.");
 
-        private void ResetLane(MixedLane lane)
+        internal void ResetLane(MixedLane lane)
         {
+            SetView(MixedView.Observer);
             ClearLane();
             run = new MixedRun(lane);
             run.Combat.Damaged += OnDamage;
@@ -55,7 +75,7 @@ namespace FleetSurvival.Combat
             run.FlightAdvanced += trails.Capture;
 
             baseView = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            baseView.name = "Diagnostic allied base";
+            baseView.name = $"Allied base #{run.BaseId.Value}";
             baseView.GetComponent<Collider>().enabled = false;
             baseView.transform.SetParent(transform, false);
             baseView.transform.position = run.BaseCenter;
@@ -63,32 +83,165 @@ namespace FleetSurvival.Combat
             baseMaterial = new Material(unlitMaterial);
             baseMaterial.SetColor("_BaseColor", new Color(0.34f, 0.60f, 0.58f));
             baseView.GetComponent<MeshRenderer>().sharedMaterial = baseMaterial;
+            baseView.AddComponent<CameraTarget>();
         }
 
-        private void Update()
+        private void Update() => Advance(Time.deltaTime);
+
+        internal void Advance(double seconds)
+        {
+            if (focused)
+                ReadControls();
+            run.Combat.AdvanceFrame(seconds);
+            if (ViewMode != MixedView.Observer && run.Piloted == null)
+                SetView(MixedView.Observer);
+
+            var firstPersonShip = ViewMode == MixedView.FirstPerson ? run.Piloted?.Motor : null;
+            foreach (var view in views)
+                view.Render(view.Motor == firstPersonShip);
+            trails.Render();
+        }
+
+        private void LateUpdate()
+        {
+            if (ViewMode != MixedView.Observer && run.Piloted != null)
+                pilotCamera.Render(ViewMode, run.Piloted, Time.unscaledDeltaTime);
+        }
+
+        private void ReadControls()
         {
             var keys = Keyboard.current;
-            if (keys != null)
+            var previousMode = ViewMode;
+            bool wasCaptured = pilotInput.Enabled;
+            if (keys?.rKey.wasPressedThisFrame == true && previousMode == MixedView.Observer)
             {
-                if (keys.rKey.wasPressedThisFrame)
-                    ResetLane(run.Lane);
-                if (keys.f3Key.wasPressedThisFrame)
-                    showPanel = !showPanel;
-                if (keys.spaceKey.wasPressedThisFrame)
-                    run.Combat.Movement.Paused = !run.Combat.Movement.Paused;
-                if (keys.tKey.wasPressedThisFrame)
-                {
-                    showTrails = !showTrails;
-                    trails.SetVisible(showTrails);
-                }
-                if (keys.gKey.wasPressedThisFrame)
-                    run.RequestShot(run.Lead.Id);
+                ResetLane(run.Lane);
+                return;
             }
-            run.LeadTriggerHeld = keys?.gKey.isPressed == true;
-            run.Combat.AdvanceFrame(Time.deltaTime);
-            foreach (var view in views)
-                view.Render();
-            trails.Render();
+            if (keys?.f3Key.wasPressedThisFrame == true)
+                showPanel = !showPanel;
+            if (keys?.tKey.wasPressedThisFrame == true)
+            {
+                showTrails = !showTrails;
+                trails.SetVisible(showTrails);
+            }
+            if (keys?.spaceKey.wasPressedThisFrame == true)
+            {
+                run.Combat.Movement.Paused = !run.Combat.Movement.Paused;
+                SetCapture(CanCapture);
+            }
+
+            if (pilotInput.Enabled && !Application.isBatchMode && Cursor.lockState != CursorLockMode.Locked)
+                SetCapture(false);
+            else if (!pilotInput.Enabled && CanCapture && Mouse.current?.leftButton.wasPressedThisFrame == true)
+                SetCapture(true);
+
+            if (wasCaptured && pilotInput.Enabled)
+            {
+                var (held, pressed, look) = pilotInput.Read();
+                run.SamplePilot(held, pressed, look, Screen.height);
+            }
+
+            if (keys?.jKey.wasPressedThisFrame == true)
+                ToggleSelectedPilot();
+            else if (keys?.pageUpKey.wasPressedThisFrame == true)
+                CyclePilot(1);
+            else if (keys?.pageDownKey.wasPressedThisFrame == true)
+                CyclePilot(-1);
+            else if (keys?.f4Key.wasPressedThisFrame == true && run.Piloted != null)
+                SetView(ViewMode switch
+                {
+                    MixedView.FirstPerson => MixedView.ThirdPerson,
+                    MixedView.ThirdPerson => MixedView.Observer,
+                    _ => MixedView.FirstPerson
+                });
+            else if (keys?.escapeKey.wasPressedThisFrame == true && ViewMode != MixedView.Observer)
+                SetView(MixedView.Observer);
+
+            bool diagnosticFire = previousMode == MixedView.Observer && ViewMode == MixedView.Observer &&
+                run.Piloted == null && !run.Combat.Movement.Paused;
+            bool requested = diagnosticFire && keys?.gKey.wasPressedThisFrame == true;
+            if (requested)
+                run.RequestShot(run.Lead.Id);
+            run.LeadTriggerHeld = diagnosticFire && (run.LeadTriggerHeld || requested) && keys?.gKey.isPressed == true;
+        }
+
+        private void ToggleSelectedPilot()
+        {
+            if (ViewMode != MixedView.Observer || (run.Piloted != null && !observer.Selected))
+            {
+                run.ReleasePilot();
+                SetView(MixedView.Observer);
+                return;
+            }
+
+            for (int i = 0; i < views.Length; i++)
+            {
+                if (views[i].Target != observer.Selected)
+                    continue;
+                var participant = run.Participants[i];
+                if (participant == run.Piloted)
+                    run.ReleasePilot();
+                else if (run.SetControl(participant.Id, ShotOrigin.Manual))
+                    EnterPilotView();
+                return;
+            }
+        }
+
+        private void CyclePilot(int direction)
+        {
+            if (run.CyclePilot(direction))
+                EnterPilotView();
+        }
+
+        private void EnterPilotView()
+        {
+            SetCapture(false);
+            SetView(ViewMode == MixedView.ThirdPerson ? MixedView.ThirdPerson : MixedView.FirstPerson);
+        }
+
+        private void SetView(MixedView mode)
+        {
+            ViewMode = mode;
+            bool observing = mode == MixedView.Observer;
+            observer.enabled = observerView.enabled = observing;
+            pilotCamera.View.enabled = !observing;
+            if (observing)
+                pilotCamera.Detach();
+            SetCapture(CanCapture);
+        }
+
+        private bool CanCapture => focused && ViewMode != MixedView.Observer &&
+            run?.Piloted != null && !run.Combat.Movement.Paused;
+
+        private void SetCapture(bool capture)
+        {
+            if (capture == pilotInput.Enabled)
+                return;
+
+            if (capture)
+                pilotInput.Enable();
+            else
+            {
+                pilotInput.Disable();
+                run.ClearPilotInput();
+            }
+
+            if (!Application.isBatchMode)
+            {
+                Cursor.lockState = capture ? CursorLockMode.Locked : CursorLockMode.None;
+                Cursor.visible = !capture;
+            }
+        }
+
+        private void OnApplicationFocus(bool hasFocus)
+        {
+            focused = hasFocus || Application.isBatchMode;
+            if (!focused && pilotInput != null)
+            {
+                SetCapture(false);
+                run.LeadTriggerHeld = false;
+            }
         }
 
         private void OnDamage(CombatDamage damage)
@@ -100,18 +253,27 @@ namespace FleetSurvival.Combat
 
         private void OnGUI()
         {
-            if (!showPanel || run == null)
+            if (run == null)
                 return;
 
-            GUILayout.BeginArea(new Rect(12, 12, 407, 378), GUI.skin.box);
+            if (ViewMode != MixedView.Observer)
+                DrawStick();
+            if (!showPanel)
+                return;
+
+            GUILayout.BeginArea(new Rect(12, 12, 495, 390), GUI.skin.box);
             var movement = run.Combat.Movement;
             GUILayout.Label($"Mixed fleet   |   {LaneName(run.Lane)}   |   {(movement.Paused ? "Paused" : "Running")}   {movement.TimeSeconds:F1} s");
+            GUILayout.Label($"View: {ViewName()}   |   Selected: {observer.Selected?.Identifier ?? "—"}   |   Pilot: {PilotName()}");
             GUILayout.BeginHorizontal();
             var next = run.Lane;
+            bool enabled = GUI.enabled;
+            GUI.enabled = enabled && !pilotInput.Enabled;
             if (GUILayout.Button("Battle")) next = MixedLane.Battle;
             if (GUILayout.Button("Small ally")) next = MixedLane.SmallAlly;
             if (GUILayout.Button("Large ally")) next = MixedLane.LargeAlly;
             if (GUILayout.Button("Allied base")) next = MixedLane.AlliedBase;
+            GUI.enabled = enabled;
             GUILayout.EndHorizontal();
 
             GUILayout.Label($"Shots {run.Flights.Created}    In flight {run.Flights.Count}    Hits {run.Hits}    Blocked {run.Blocks}    Lost {run.Destroyed}");
@@ -128,24 +290,36 @@ namespace FleetSurvival.Combat
                     (res.LifeStatus == ShipLifeStatus.Destroyed ? "   Lost" : ""));
             }
             GUILayout.Label($"Teal block: allied base #{run.BaseId.Value}");
-
-            var control = run.Lead.Control;
-            GUILayout.BeginHorizontal();
-            bool enabled = GUI.enabled;
-            GUI.enabled = enabled && run.Lead.Alive;
-            if (GUILayout.Button($"Blue #{run.Lead.Id.Value}: {control}"))
-                run.SetControl(run.Lead.Id, control == ShotOrigin.Automatic ? ShotOrigin.Manual : ShotOrigin.Automatic);
-            GUI.enabled &= !movement.Paused;
-            if (GUILayout.Button("Request shot"))
-                run.RequestShot(run.Lead.Id);
-            GUI.enabled = enabled;
-            GUILayout.EndHorizontal();
-            GUILayout.Label("G hold    T tracers    Space pause    R reset    F3 panel");
-            GUILayout.Label("Tab select    F follow    RMB look    WASD fly");
+            GUILayout.Label("J pilot/release    PgUp/PgDn change ship    F4 change view");
+            GUILayout.Label("Space pause    T tracers    F3 panel");
+            GUILayout.Label(ViewMode == MixedView.Observer
+                ? "Tab / LMB select    F follow    RMB look    R reset    G diagnostic gun"
+                : "WASD / RF / QE fly    X brake    LMB fire    Esc observe");
             GUILayout.EndArea();
             if (next != run.Lane)
                 ResetLane(next);
         }
+
+        private void DrawStick()
+        {
+            var center = new Vector2(Screen.width * 0.5f, Screen.height * 0.5f);
+            GUI.DrawTexture(new Rect(center.x - 5, center.y, 11, 1), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(center.x, center.y - 5, 1, 11), Texture2D.whiteTexture);
+            var stick = run.VirtualStick;
+            if (stick == Vector2.zero)
+                return;
+            var pointer = center + new Vector2(stick.x, -stick.y) * (Screen.height * 0.25f);
+            GUI.DrawTexture(new Rect(pointer.x - 2, pointer.y - 2, 5, 5), Texture2D.whiteTexture);
+        }
+
+        private string ViewName() => ViewMode switch
+        {
+            MixedView.FirstPerson => "FP",
+            MixedView.ThirdPerson => "TP",
+            _ => observer.IsFollowing ? "Observer orbit" : "Observer free"
+        };
+
+        private string PilotName() => run.Piloted == null ? "Automatic" : $"Blue #{run.Piloted.Id.Value}";
 
         private static string LaneName(MixedLane lane) => lane switch
         {
@@ -170,6 +344,16 @@ namespace FleetSurvival.Combat
             run.Dispose();
         }
 
-        private void OnDestroy() => ClearLane();
+        private void OnDisable()
+        {
+            if (pilotInput != null)
+                SetCapture(false);
+        }
+
+        private void OnDestroy()
+        {
+            pilotInput?.Dispose();
+            ClearLane();
+        }
     }
 }

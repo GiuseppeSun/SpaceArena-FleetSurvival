@@ -54,7 +54,6 @@ namespace FleetSurvival.Combat
             internal readonly ShipContactClass Class;
             internal InstanceId Id => Motor.Snapshot.Id;
             internal bool Alive => Motor.Snapshot.Resources.LifeStatus == ShipLifeStatus.Alive;
-            internal ShotOrigin Control = ShotOrigin.Automatic;
             internal ShotOrigin? PendingShot;
             internal long NextShotMilliseconds;
 
@@ -79,6 +78,8 @@ namespace FleetSurvival.Combat
         internal int Blocks { get; private set; }
         internal int Destroyed { get; private set; }
         internal bool LeadTriggerHeld { get; set; }
+        internal Participant Piloted { get; private set; }
+        internal Vector2 VirtualStick => pilotFlight.VirtualStick;
         internal event Action FlightAdvanced;
 
         private static readonly FleetComposition PlayerBudget = new(2, 1);
@@ -88,6 +89,7 @@ namespace FleetSurvival.Combat
         private readonly ShipSnapshot[] starts;
         private readonly Body[] bodies;
         private readonly Body diagnosticBase;
+        private readonly MixedPilotFlight pilotFlight = new();
 
         internal MixedRun(MixedLane lane)
         {
@@ -154,15 +156,60 @@ namespace FleetSurvival.Combat
         {
             if (origin is not (ShotOrigin.Manual or ShotOrigin.Automatic) || !TryGetLiving(id, out var participant))
                 return false;
-            participant.Control = origin;
+            if (origin == ShotOrigin.Automatic)
+            {
+                if (Piloted == participant)
+                    ReleasePilot();
+                return true;
+            }
+
+            if (participant.Motor.Snapshot.Side != ShipSide.Player)
+                return false;
+            if (Piloted != participant)
+            {
+                Piloted = participant;
+                pilotFlight.Adopt(participant.Motor.Snapshot);
+            }
             return true;
+        }
+
+        internal bool CyclePilot(int direction)
+        {
+            int index = Piloted == null ? (direction > 0 ? -1 : 0) : Array.IndexOf(participants, Piloted);
+            for (int i = 0; i < participants.Length; i++)
+            {
+                index = (index + direction + participants.Length) % participants.Length;
+                var candidate = participants[index];
+                if (candidate == Piloted)
+                    return false;
+                if (SetControl(candidate.Id, ShotOrigin.Manual))
+                    return true;
+            }
+            return false;
+        }
+
+        internal void ReleasePilot()
+        {
+            Piloted = null;
+            ClearPilotInput();
+        }
+
+        internal void ClearPilotInput() => pilotFlight.ClearInput();
+
+        internal void SamplePilot(PilotButtons held, PilotButtons pressed, Vector2 look, float screenHeight)
+        {
+            if (Piloted == null || Combat.Movement.Paused)
+                return;
+            pilotFlight.Sample(held, pressed, look, screenHeight);
+            if ((pressed & PilotButtons.Fire) != 0)
+                RequestShot(Piloted.Id);
         }
 
         internal bool RequestShot(InstanceId id)
         {
             if (Combat.Movement.Paused || !TryGetLiving(id, out var participant) || participant.PendingShot.HasValue)
                 return false;
-            participant.PendingShot = participant.Control;
+            participant.PendingShot = participant == Piloted ? ShotOrigin.Manual : ShotOrigin.Automatic;
             return true;
         }
 
@@ -186,14 +233,23 @@ namespace FleetSurvival.Combat
                 if (!participant.Alive)
                     continue;
 
-                if (Lane == MixedLane.Battle)
-                    MoveLaterally(participant.Motor, snapshot, phase);
-
                 var requested = participant.PendingShot;
                 participant.PendingShot = null;
-                if ((Lane == MixedLane.Battle && participant.Control == ShotOrigin.Automatic)
-                    || (participant == Lead && LeadTriggerHeld))
-                    requested ??= participant.Control;
+                if (participant == Piloted)
+                {
+                    participant.Motor.Command = pilotFlight.Consume(snapshot.Stats.Motion);
+                    if (pilotFlight.TriggerHeld)
+                        requested ??= ShotOrigin.Manual;
+                }
+                else
+                {
+                    if (Lane == MixedLane.Battle)
+                        MoveLaterally(participant.Motor, snapshot, phase);
+                    else
+                        participant.Motor.Command = default;
+                    if (Lane == MixedLane.Battle || (participant == Lead && LeadTriggerHeld))
+                        requested ??= ShotOrigin.Automatic;
+                }
                 if (requested is ShotOrigin origin)
                     TryFire(participant, snapshot, origin, step);
             }
@@ -259,7 +315,10 @@ namespace FleetSurvival.Combat
 
         private void OnDestroyed(CombatDamage damage)
         {
-            byId[damage.After.Id].PendingShot = null;
+            var participant = byId[damage.After.Id];
+            participant.PendingShot = null;
+            if (participant == Piloted)
+                ReleasePilot();
             Destroyed++;
         }
 

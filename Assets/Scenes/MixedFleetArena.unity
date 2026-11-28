@@ -162,7 +162,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 8c9ed8251ee0465eb5e0486ce56b245c, type: 3}
   m_Name:
-  m_EditorClassIdentifier: FleetSurvival.Combat::FleetSurvival.Combat.GunArena
+  m_EditorClassIdentifier: FleetSurvival.Combat::FleetSurvival.Combat.MixedArena
   unlitMaterial: {fileID: 2100000, guid: 8ac790710d614342b73b11f1bb262ca6, type: 2}
 --- !u!1660057539 &9223372036854775807
 SceneRoots:

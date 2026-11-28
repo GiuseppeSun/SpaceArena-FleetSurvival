@@ -20,6 +20,8 @@ namespace FleetSurvival.Editor
 
         public static void BuildP1() => BuildAt("FS-P1-01", MixedScene);
 
+        public static void BuildP1Pilot() => BuildAt("FS-P1-02", MixedScene);
+
         private static void BuildAt(string stage, string startupScene)
         {
             if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.StandaloneWindows64 ||

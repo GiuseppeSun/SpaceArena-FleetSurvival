@@ -60,8 +60,9 @@ namespace FleetSurvival.Combat
             flashUntil = Time.unscaledTime + 0.45f;
         }
 
-        public void Render()
+        public void Render(bool hideHull = false)
         {
+            renderer.enabled = !hideHull;
             var snapshot = Motor.Snapshot;
             root.transform.SetPositionAndRotation(snapshot.Kinematics.Position, snapshot.Kinematics.Orientation);
             bool alive = snapshot.Resources.LifeStatus == ShipLifeStatus.Alive;
