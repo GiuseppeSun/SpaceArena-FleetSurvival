@@ -32,6 +32,126 @@ namespace FleetSurvival.Tests
                 Is.EqualTo(left.Id));
         }
 
+        [TestCase(ShipContactClass.Small, 5)]
+        [TestCase(ShipContactClass.Large, 50)]
+        public void PrimaryAssignmentsAllowOverflowOnlyWithoutAnAlternative(ShipContactClass hullClass, int limit)
+        {
+            var ledger = new PrimaryTargetAssignments();
+            var first = Contact(2, ShipSide.Enemy, Vector3.forward * 200f, hullClass: hullClass);
+            var second = Contact(3, ShipSide.Enemy, Vector3.forward * 900f, hullClass: hullClass);
+            var opponents = new[] { first, second };
+            var owners = Enumerable.Range(0, limit + 1)
+                .Select(i => Contact(10 + i, ShipSide.Player, Vector3.zero, hullClass: hullClass)).ToArray();
+            var ais = owners.Select(_ => new FleetCombatAi(CombatTask.Engage, FleetMounts.Light,
+                assignments: ledger)).ToArray();
+            ledger.Observe(first);
+            ledger.Observe(second);
+            for (int i = 0; i < ais.Length; i++)
+                ais[i].RefreshTarget(0, owners[i], opponents, default, Vector3.zero);
+            Assert.That(ledger.Count(first.Id), Is.EqualTo(limit));
+            Assert.That(ais[^1].Target, Is.EqualTo(second.Id));
+            Assert.That(ledger.Count(second.Id), Is.EqualTo(1));
+
+            ledger.RemoveTarget(second.Id, second.Side);
+            Assert.That(ais[^1].Target.IsValid, Is.False);
+            Assert.That(ledger.Count(second.Id), Is.Zero);
+            opponents[1] = default;
+            ais[^1].RefreshTarget(1, owners[^1], opponents, default, Vector3.zero);
+            Assert.That(ledger.Count(first.Id), Is.EqualTo(limit + 1));
+            ais[^1].RefreshTarget(6, owners[^1], opponents, first, Vector3.zero);
+            Assert.That(ledger.Count(first.Id), Is.EqualTo(limit + 1));
+
+            opponents[1] = second;
+            ledger.Observe(second);
+            ais[^1].RefreshTarget(11, owners[^1], opponents, first, Vector3.zero);
+            ais[0].RefreshTarget(11, owners[0], opponents, first, Vector3.zero);
+            Assert.That(ledger.Count(first.Id), Is.EqualTo(limit));
+            Assert.That(ledger.Count(second.Id), Is.EqualTo(1));
+            Assert.That(ais[0].Target, Is.EqualTo(first.Id));
+            Assert.That(ais[^1].Target, Is.EqualTo(second.Id));
+        }
+
+        [Test]
+        public void PrimaryAssignmentsAreReleasedOnManualControlAndDestruction()
+        {
+            using var run = new MixedRun(MixedLane.Autonomous);
+            run.Combat.AdvanceFrame(Step);
+            var attacker = run.Lead;
+            var target = attacker.Ai.Target;
+            int initial = run.PrimaryAttackerCount(target);
+            Assert.That(initial, Is.Positive);
+            Assert.That(run.SetControl(attacker.Id, ShotOrigin.Manual), Is.True);
+            Assert.That(run.PrimaryAttackerCount(target), Is.EqualTo(initial - 1));
+            run.ReleasePilot();
+            run.Combat.AdvanceFrame(Step);
+            Assert.That(attacker.Ai.Target, Is.EqualTo(target));
+            Assert.That(run.PrimaryAttackerCount(target), Is.EqualTo(initial));
+            Assert.That(run.Combat.QueueDiagnosticHit(attacker.Id, 1000f, 200000f), Is.True);
+            run.Combat.AdvanceFrame(Step);
+            Assert.That(run.PrimaryAttackerCount(target), Is.EqualTo(initial - 1));
+
+            var surviving = run.Participants.First(ship => ship.Alive && ship.Motor.Snapshot.Side == ShipSide.Player);
+            var victim = surviving.Ai.Target;
+            Assert.That(run.PrimaryAttackerCount(victim), Is.Positive);
+            Assert.That(run.Combat.QueueDiagnosticHit(victim, 1000f, 200000f), Is.True);
+            run.Combat.AdvanceFrame(Step);
+            Assert.That(run.PrimaryAttackerCount(victim), Is.Zero);
+            Assert.That(surviving.Ai.Target.IsValid, Is.False);
+            run.Combat.AdvanceFrame(Step);
+            Assert.That(surviving.Ai.Target.IsValid, Is.True);
+            Assert.That(run.PrimaryAttackerCount(surviving.Ai.Target), Is.Positive);
+        }
+
+        [Test]
+        public void EngagingFighterKeepsFullThrustThroughPassAndLetsSafetyTakeOver()
+        {
+            var pose = Pose(Vector3.zero, Vector3.forward * 170f);
+            var ship = ShipState.Create(new RunInstanceIds(1), MixedShipProfile.LaserFighter.Configuration,
+                ShipSide.Player, pose);
+            var ai = new FleetCombatAi(CombatTask.Engage, FleetMounts.Light, RetreatPolicy.Allied);
+            var states = new[]
+            {
+                (3500f, CombatManeuver.Approach),
+                (1050f, CombatManeuver.AttackPass),
+                (100f, CombatManeuver.BreakAway),
+                (-3000f, CombatManeuver.Reattack)
+            };
+            for (int i = 0; i < states.Length; i++)
+            {
+                var (distance, maneuver) = states[i];
+                var target = Contact(2, ShipSide.Enemy, Vector3.forward * distance);
+                var command = Drive(ai, i * FleetCombatAi.TacticalTicks, target);
+                Assert.That(ai.Maneuver, Is.EqualTo(maneuver));
+                Assert.That(command.Translation, Is.EqualTo(Vector3.forward));
+                Assert.That(command.Brake, Is.False);
+                if (maneuver is CombatManeuver.BreakAway or CombatManeuver.Reattack)
+                    Assert.That(command.Rotation, Is.Not.EqualTo(Vector3.zero));
+            }
+
+            var approaching = Contact(2, ShipSide.Enemy, Vector3.forward * 1050f);
+            var blocker = Contact(3, ShipSide.Player, Vector3.forward * 50f);
+            var cautious = Drive(new FleetCombatAi(CombatTask.Engage, FleetMounts.Light), 0, approaching, blocker);
+            Assert.That(cautious.Rotation, Is.Not.EqualTo(Vector3.zero));
+            Assert.That(cautious.Translation.z, Is.LessThan(1f));
+
+            ship.SetResources(0f, 12000f, 5_600_000_000f, ShipLifeStatus.Alive);
+            Assert.That(Drive(ai, 20, approaching).Brake, Is.True);
+            Assert.That(ai.Maneuver, Is.EqualTo(CombatManeuver.Retreat));
+
+            ship.SetKinematics(Pose(Vector3.forward * ((float)ContinuousContact.Arena + 50f), pose.LinearVelocity));
+            var returnAi = new FleetCombatAi(CombatTask.Engage, FleetMounts.Light);
+            Assert.That(Drive(returnAi, 0, approaching).Brake, Is.True);
+            Assert.That(returnAi.Target.IsValid, Is.False);
+
+            MovementCommand Drive(FleetCombatAi pilot, int step, CombatContact target, CombatContact blocker = default)
+            {
+                var snapshot = ship.Read();
+                var own = CombatContact.Observe(snapshot, ShipContactClass.Small);
+                return pilot.Update(step, snapshot, own, new[] { target, blocker },
+                    pilot.Target == target.Id ? target : default, RemoteObstacle);
+            }
+        }
+
         [Test]
         public void DestroyedTargetIsReplacedAtTheNextSimulationStep()
         {

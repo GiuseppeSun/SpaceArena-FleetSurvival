@@ -90,6 +90,7 @@ namespace FleetSurvival.Combat
         internal int LiveMounts { get; private set; }
         internal int Replacements { get; private set; }
         internal int IndexedShips => byId.Count;
+        internal int PrimaryAttackerCount(InstanceId target) => assignments.Count(target);
         internal float ArenaRadius { get; }
         internal long AiTicks { get; private set; }
         internal long WeaponTicks { get; private set; }
@@ -107,6 +108,8 @@ namespace FleetSurvival.Combat
         private static readonly FleetComposition PlayerBudget = new(2, 1);
         private static readonly FleetComposition EnemyBudget = new(1, 1);
         private readonly FleetComposition autonomousBudget;
+        private readonly PrimaryTargetAssignments assignments;
+        private readonly FleetSpawnZones spawnZones;
         private readonly ShipKinematics[] spawnSlots;
         private readonly List<int> vacantSlots;
         private readonly Collider[] overlapResult;
@@ -132,13 +135,19 @@ namespace FleetSurvival.Combat
             autonomousBudget = load?.PerSide ?? new FleetComposition(10, 3);
             if (usesLaser)
             {
+                assignments = new PrimaryTargetAssignments();
+                if (load?.RandomSpawn == true)
+                    spawnZones = new FleetSpawnZones(load.Value.SpawnSeed);
                 int perSide = autonomousBudget.Fighters + autonomousBudget.Frigates;
                 participants = new Participant[2 * perSide];
                 if (load?.Replenish == true)
                 {
-                    spawnSlots = new ShipKinematics[participants.Length];
                     vacantSlots = new List<int>(participants.Length);
-                    overlapResult = new Collider[1];
+                    if (spawnZones == null)
+                    {
+                        spawnSlots = new ShipKinematics[participants.Length];
+                        overlapResult = new Collider[1];
+                    }
                     Combat.StepCompleted += Replenish;
                 }
                 if (load is FleetLoadProfile profile)
@@ -252,6 +261,8 @@ namespace FleetSurvival.Combat
             if (Piloted != participant)
             {
                 ReleasePilot();
+                if (participant.Ai != null)
+                    assignments.Release(participant.Ai, FindContact(participant.Ai.Target));
                 Piloted = participant;
                 pilotFlight.Adopt(participant.Motor.Snapshot);
             }
@@ -330,6 +341,12 @@ namespace FleetSurvival.Combat
                 int count = fighter ? autonomousBudget.Fighters : autonomousBudget.Frigates;
                 for (int i = 0; i < count; i++, slot++)
                 {
+                    if (spawnZones != null)
+                    {
+                        var pose = spawnZones.FindFree(Combat.Movement, side, profile.Configuration.Hull.Motion);
+                        participants[slot] = Add(profile, side, pose, slot);
+                        continue;
+                    }
                     var position = load.SpawnPosition(side, fighter, i);
                     var participant = Add(profile, side, position.x, position.z, position.y);
                     participants[slot] = participant;
@@ -357,7 +374,7 @@ namespace FleetSurvival.Combat
                 var specs = profile.ContactClass == ShipContactClass.Small ? FleetMounts.Light : heavy;
                 bool allied = side == ShipSide.Player;
                 ai = new FleetCombatAi(allied ? CombatTask.DefendArea : CombatTask.Engage, specs,
-                    allied ? RetreatPolicy.Allied : default, ArenaRadius);
+                    allied ? RetreatPolicy.Allied : default, ArenaRadius, assignments);
                 battery = new WeaponBattery(specs, participants.Length);
             }
             var participant = new Participant(Combat.AddShip(profile.Configuration, pose, side), profile.ContactClass,
@@ -369,11 +386,15 @@ namespace FleetSurvival.Combat
         private void BeforeMovement(int step)
         {
             AiTicks = WeaponTicks = ReplenishTicks = 0;
+            assignments?.BeginStep();
             for (int i = 0; i < participants.Length; i++)
             {
                 starts[i] = participants[i].Motor.Snapshot;
                 if (contacts != null)
+                {
                     contacts[i] = CombatContact.Observe(starts[i], participants[i].Class, ArenaRadius);
+                    assignments.Observe(contacts[i]);
+                }
             }
 
             float phase = (float)(step * MovementSimulation.StepSeconds * 0.55);
@@ -409,15 +430,17 @@ namespace FleetSurvival.Combat
             long started = MeasureSubsystems ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
             var ai = participant.Ai;
             var tracked = FindContact(ai.Target);
+            int perSide = contacts.Length / 2;
+            var opponents = contacts.AsSpan(own.Side == ShipSide.Player ? perSide : 0, perSide);
             CombatContact primary;
             if (piloted)
             {
                 participant.Motor.Command = pilotFlight.Consume(source.Stats.Motion);
-                primary = ai.RefreshTarget(step, own, contacts, tracked, obstacle.center);
+                primary = ai.RefreshTarget(step, own, opponents, tracked, obstacle.center, piloted: true);
             }
             else
             {
-                participant.Motor.Command = ai.Update(step, source, own, contacts, tracked, obstacle);
+                participant.Motor.Command = ai.Update(step, source, own, contacts, tracked, obstacle, opponents);
                 primary = FindContact(ai.Target);
             }
 
@@ -500,6 +523,12 @@ namespace FleetSurvival.Combat
         private void OnDestroyed(CombatDamage damage)
         {
             var participant = byId[damage.After.Id];
+            if (participant.Ai != null)
+            {
+                assignments.Release(participant.Ai, FindContact(participant.Ai.Target));
+                assignments.RemoveTarget(participant.Id, damage.After.Side);
+                participant.Ai.ForgetTarget();
+            }
             participant.PendingShot = null;
             if (participant == Piloted)
                 ReleasePilot();
@@ -521,26 +550,31 @@ namespace FleetSurvival.Combat
                 var side = retired.Motor.Snapshot.Side;
                 var profile = retired.Class == ShipContactClass.Small
                     ? MixedShipProfile.LaserFighter : MixedShipProfile.LaserFrigate;
-                var original = spawnSlots[slot];
                 var hull = profile.Configuration.Hull.Motion;
-                var position = original.Position;
-                // The overlap query must see each replacement already placed in this step.
-                Physics.SyncTransforms();
-                if (!Combat.Movement.IsSpawnFree(position, original.Orientation, hull, overlapResult))
-                    position = FindFreeSpawn(original, hull);
+                var pose = spawnZones != null
+                    ? spawnZones.FindFree(Combat.Movement, side, hull, retired.Motor.Snapshot.Kinematics.Position)
+                    : FindSlotSpawn(spawnSlots[slot], hull);
                 byId.Remove(retired.Id);
                 Combat.ForgetDestroyedShip(retired.Id);
-                var pose = new ShipKinematics(position, original.Orientation, Vector3.zero, Vector3.zero);
                 var replacement = Add(profile, side, pose, slot);
                 participants[slot] = replacement;
                 LiveShips++;
                 LiveMounts += replacement.Battery.InstallationCount;
                 Replacements++;
             }
-            Array.Clear(overlapResult, 0, overlapResult.Length);
+            if (overlapResult != null)
+                Array.Clear(overlapResult, 0, overlapResult.Length);
             vacantSlots.Clear();
             if (MeasureSubsystems)
                 ReplenishTicks = System.Diagnostics.Stopwatch.GetTimestamp() - started;
+        }
+
+        private ShipKinematics FindSlotSpawn(ShipKinematics original, HullMotion hull)
+        {
+            Physics.SyncTransforms();
+            var position = Combat.Movement.IsSpawnFree(original.Position, original.Orientation, hull, overlapResult)
+                ? original.Position : FindFreeSpawn(original, hull);
+            return new ShipKinematics(position, original.Orientation, Vector3.zero, Vector3.zero);
         }
 
         private Vector3 FindFreeSpawn(ShipKinematics original, HullMotion hull)

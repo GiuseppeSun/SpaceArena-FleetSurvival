@@ -153,19 +153,15 @@ namespace FleetSurvival.Tests
                 Assert.That(run.Flights.Created, Is.EqualTo(2));
                 Assert.That(run.Flights.At(0), Is.EqualTo(flight));
 
-                var readout = new FleetHud.Readout();
-                readout.Update(start.Resources);
-                Assert.That(readout.Shield.text, Is.EqualTo("75 MJ"));
-                Assert.That(readout.Hull.text, Is.EqualTo("12000"));
+                Assert.That(FleetHud.ResourceFractions(start), Is.EqualTo(Vector2.one));
                 Assert.That(run.Combat.QueueDiagnosticHit(lead.Id, 15f, 0f), Is.True);
                 arena.Advance(Step);
-                readout.Update(lead.Motor.Snapshot.Resources);
-                Assert.That(readout.Shield.text, Is.EqualTo("60 MJ"));
+                Assert.That(FleetHud.ResourceFractions(lead.Motor.Snapshot).x, Is.EqualTo(0.8f).Within(1e-5f));
                 Assert.That(run.Combat.QueueDiagnosticHit(lead.Id, 120f, 100f), Is.True);
                 arena.Advance(Step);
-                readout.Update(lead.Motor.Snapshot.Resources);
-                Assert.That(readout.Shield.text, Is.EqualTo("0 MJ"));
-                Assert.That(readout.Hull.text, Is.EqualTo("11950"));
+                var fractions = FleetHud.ResourceFractions(lead.Motor.Snapshot);
+                Assert.That(fractions.x, Is.Zero);
+                Assert.That(fractions.y, Is.EqualTo(11950f / 12000f).Within(1e-5f));
                 Assert.That(run.Combat.QueueDiagnosticHit(lead.Id, 0f, 12000f), Is.True);
                 arena.Advance(Step);
                 Assert.That(FleetHud.TryProject(camera, bounds, lead.Motor.Snapshot, out _), Is.False);

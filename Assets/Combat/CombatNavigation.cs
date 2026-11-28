@@ -10,12 +10,14 @@ namespace FleetSurvival.Combat
         private Vector3 bypassDirection;
         private Vector3 progressOrigin;
         private int recoveryUntil, progressStep = -1;
+        internal bool RequiresCaution { get; private set; }
 
         internal void Reset()
         {
             bypass = null;
             recoveryUntil = 0;
             progressStep = -1;
+            RequiresCaution = false;
         }
 
         internal Vector3 Route(int step, CombatContact own, Vector3 desiredVelocity, Bounds obstacle,
@@ -57,6 +59,7 @@ namespace FleetSurvival.Combat
 
             if (step < recoveryUntil)
             {
+                RequiresCaution = true;
                 var away = own.Position - obstacle.center;
                 if (away.sqrMagnitude < 4f * clearance * clearance && away != Vector3.zero)
                     return (away.normalized + side * 0.6f).normalized * Mathf.Min(speed, 90f);
@@ -64,6 +67,7 @@ namespace FleetSurvival.Combat
             }
             if (bypass.HasValue)
                 direction = (bypass.Value - own.Position).normalized;
+            RequiresCaution = bypass.HasValue;
 
             // Predict near-term hull crossings; the local physics scene still owns contacts.
             float closestTime = 1.25f;
@@ -84,6 +88,7 @@ namespace FleetSurvival.Combat
                     lateral = -lateral;
                 steer = (direction * 0.35f + lateral).normalized;
                 closestTime = time;
+                RequiresCaution = true;
             }
             return steer * speed;
         }

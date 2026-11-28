@@ -9,10 +9,14 @@ namespace FleetSurvival.Combat
         internal const float ArenaRadius = 50000f;
         internal readonly int Ships;
         internal readonly bool Dense, Replenish, MixedWeapons;
-        internal static FleetLoadProfile B04 => new(200, replenish: true, mixedWeapons: true);
+        internal readonly bool RandomSpawn;
+        internal readonly int? SpawnSeed;
+        internal static FleetLoadProfile B04(int? seed = null) => new(200, replenish: true, mixedWeapons: true,
+            randomSpawn: true, spawnSeed: seed);
         internal FleetComposition PerSide => new(Ships / 5 * 2, Ships / 10);
 
-        internal FleetLoadProfile(int ships, bool dense = false, bool replenish = false, bool mixedWeapons = false)
+        internal FleetLoadProfile(int ships, bool dense = false, bool replenish = false, bool mixedWeapons = false,
+            bool randomSpawn = false, int? spawnSeed = null)
         {
             if (ships < 100 || ships % 100 != 0)
                 throw new ArgumentOutOfRangeException(nameof(ships), "Use a positive multiple of 100 ships.");
@@ -20,6 +24,8 @@ namespace FleetSurvival.Combat
             Dense = dense;
             Replenish = replenish;
             MixedWeapons = mixedWeapons;
+            RandomSpawn = randomSpawn;
+            SpawnSeed = spawnSeed;
         }
 
         internal Vector3 SpawnPosition(ShipSide side, bool fighter, int index)
@@ -45,7 +51,7 @@ namespace FleetSurvival.Combat
 
         internal static FleetLoadOptions FromArguments(string[] arguments, bool defaultLoad, bool continuousByDefault = false)
         {
-            int? ships = null;
+            int? ships = null, spawnSeed = null;
             bool dense = false, replenish = false, visible = true;
             string scenario = null, output = null;
             for (int i = 0; i < arguments.Length; i++)
@@ -60,10 +66,19 @@ namespace FleetSurvival.Combat
                     case "-fleet-dense": dense = true; break;
                     case "-fleet-replenish": replenish = true; break;
                     case "-fleet-no-view": visible = false; break;
+                    case "-fleet-seed":
+                        if (!int.TryParse(Value(arguments, ref i), out int seed) || seed < 0)
+                            throw new ArgumentException("Invalid -fleet-seed.");
+                        spawnSeed = seed;
+                        break;
                     case "-fleet-benchmark": scenario = Value(arguments, ref i); break;
                     case "-fleet-results": output = Value(arguments, ref i); break;
                 }
             }
+
+            bool defaultB04 = continuousByDefault && !ships.HasValue && !dense && !replenish;
+            if (spawnSeed.HasValue && !(scenario == "B04" || (scenario == null && defaultB04)))
+                throw new ArgumentException("-fleet-seed requires B04.");
 
             if (scenario != null)
             {
@@ -80,15 +95,16 @@ namespace FleetSurvival.Combat
                     throw new ArgumentException("Ship count does not match this benchmark.");
                 return new FleetLoadOptions
                 {
-                    Profile = scenario == "B04" ? FleetLoadProfile.B04 : new FleetLoadProfile(required, scenario == "B03"),
+                    Profile = scenario == "B04" ? FleetLoadProfile.B04(spawnSeed)
+                        : new FleetLoadProfile(required, scenario == "B03"),
                     Visible = visible, Scenario = scenario, Output = output
                 };
             }
 
             if (output != null)
                 throw new ArgumentException("-fleet-results requires -fleet-benchmark.");
-            if (continuousByDefault && !ships.HasValue && !dense && !replenish)
-                return new FleetLoadOptions { Profile = FleetLoadProfile.B04, Visible = visible };
+            if (defaultB04)
+                return new FleetLoadOptions { Profile = FleetLoadProfile.B04(spawnSeed), Visible = visible };
             if (defaultLoad || ships.HasValue || dense || replenish || !visible)
                 return new FleetLoadOptions
                 {

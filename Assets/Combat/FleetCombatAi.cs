@@ -21,6 +21,7 @@ namespace FleetSurvival.Combat
         private readonly WeaponMountSpec[] mounts;
         private readonly RetreatPolicy retreatPolicy;
         private readonly float arenaRadius;
+        private readonly PrimaryTargetAssignments assignments;
         private readonly CombatNavigation navigation = new();
         private Vector3 desiredVelocity;
         private Vector3 escapeDirection, escapePoint;
@@ -37,12 +38,13 @@ namespace FleetSurvival.Combat
         internal float MainRange => main.Range;
 
         internal FleetCombatAi(CombatTask task, WeaponMountSpec[] mounts, RetreatPolicy retreatPolicy = default,
-            float arenaRadius = (float)ContinuousContact.Arena)
+            float arenaRadius = (float)ContinuousContact.Arena, PrimaryTargetAssignments assignments = null)
         {
             Task = task;
             this.mounts = mounts;
             this.retreatPolicy = retreatPolicy;
             this.arenaRadius = arenaRadius;
+            this.assignments = assignments;
             foreach (var spec in mounts)
                 if (spec.Gun.Tier > main.Tier || (spec.Gun.Tier == main.Tier && spec.Gun.Range > main.Range))
                     main = spec.Gun;
@@ -63,28 +65,39 @@ namespace FleetSurvival.Combat
         }
 
         internal CombatContact RefreshTarget(int step, in CombatContact own, ReadOnlySpan<CombatContact> contacts,
-            in CombatContact tracked, Vector3 defendedPoint)
+            in CombatContact tracked, Vector3 defendedPoint, bool piloted = false)
         {
-            if (step < nextTargetStep && (!Target.IsValid || tracked.Available))
+            if (step < nextTargetStep && own.Available && (!Target.IsValid || tracked.Available))
                 return tracked;
+            var ledger = piloted ? null : assignments;
             var target = own.Available
-                ? CombatTargeting.Select(own, Target, contacts, Task, defendedPoint)
+                ? ledger?.Choose(this, own, tracked, contacts, defendedPoint) ??
+                    CombatTargeting.Select(own, Target, contacts, Task, defendedPoint)
                 : default;
             if (target.Id != Target)
             {
-                Target = target.Id;
-                combatManeuver = CombatManeuver.Search;
-                nextTacticalStep = 0;
-                navigation.Reset();
+                ledger?.Release(this, tracked);
+                ForgetTarget();
             }
+            ledger?.Assign(this, target);
+            Target = target.Id;
             nextTargetStep = step + TacticalTicks;
             return target;
         }
 
-        internal MovementCommand Update(int step, in ShipSnapshot ship, in CombatContact own,
-            ReadOnlySpan<CombatContact> contacts, in CombatContact tracked, Bounds obstacle)
+        internal void ForgetTarget()
         {
-            var target = RefreshTarget(step, own, contacts, tracked, obstacle.center);
+            Target = default;
+            combatManeuver = CombatManeuver.Search;
+            nextTargetStep = nextTacticalStep = 0;
+            navigation.Reset();
+        }
+
+        internal MovementCommand Update(int step, in ShipSnapshot ship, in CombatContact own,
+            ReadOnlySpan<CombatContact> contacts, in CombatContact tracked, Bounds obstacle,
+            ReadOnlySpan<CombatContact> opponents = default)
+        {
+            var target = RefreshTarget(step, own, assignments == null ? contacts : opponents, tracked, obstacle.center);
             var pose = ship.Kinematics;
             var hull = ship.Stats.Motion;
             bool shouldRetreat = retreatPolicy.ShouldRetreat(ship, retreating);
@@ -97,11 +110,12 @@ namespace FleetSurvival.Combat
                 navigation.Reset();
             }
 
+            bool cruise = UsesCombatCruise(own, target);
             var forward = pose.Orientation * Vector3.forward;
             if (step >= nextTacticalStep)
             {
                 var velocity = retreating ? RetreatVelocity(step, own, contacts, forward, hull.NominalSpeed)
-                    : Decide(step, own, target, pose, hull);
+                    : Decide(step, own, target, pose, hull, cruise);
                 desiredVelocity = navigation.Route(step, own, velocity, obstacle, contacts);
                 if (own.Class == ShipContactClass.Large && target.Available && !retreating)
                     combatOrientation = SelectOrientation(own, pose, hull, target);
@@ -118,10 +132,16 @@ namespace FleetSurvival.Combat
             }
 
             if (!retreating && target.Available && main.TryAim(pose, hull, target, out var aim) &&
-                Vector3.Dot(facing, aim) >= 0.985f)
+                (!cruise || !navigation.RequiresCaution) && Vector3.Dot(facing, aim) >= 0.985f)
                 facing = aim;
+            if (UsesCombatCruise(own, target) && !navigation.RequiresCaution)
+                return new MovementCommand(Vector3.forward, Turn(pose, forward, facing));
             return PilotFighter(pose, hull, forward, facing);
         }
+
+        private bool UsesCombatCruise(in CombatContact own, in CombatContact target) =>
+            Task == CombatTask.Engage && own.Class == ShipContactClass.Small &&
+            own.Available && target.Available && !retreating && !moveOrder.HasValue;
 
         private Vector3 RetreatVelocity(int step, in CombatContact own, ReadOnlySpan<CombatContact> contacts,
             Vector3 forward, float speed)
@@ -192,7 +212,8 @@ namespace FleetSurvival.Combat
             return Mathf.Abs(angle) < 0.001f ? Vector3.zero : axis * Mathf.Clamp(angle * 2.5f, -1f, 1f);
         }
 
-        private Vector3 Decide(int step, CombatContact own, CombatContact target, ShipKinematics pose, HullMotion hull)
+        private Vector3 Decide(int step, CombatContact own, CombatContact target, ShipKinematics pose,
+            HullMotion hull, bool cruise)
         {
             // Contacts outside the arena cannot be acquired. Return before following a combat or move order.
             if (!own.Available)
@@ -236,7 +257,7 @@ namespace FleetSurvival.Combat
                     if (distance >= ReattackDistance)
                         combatManeuver = CombatManeuver.Reattack;
                     else
-                        return EscapeVelocity(own, target, hull);
+                        return EscapeVelocity(own, target, hull, cruise);
                     break;
                 case CombatManeuver.AttackPass:
                     float closing = Vector3.Dot(own.Velocity - target.Velocity, separation.normalized);
@@ -248,7 +269,7 @@ namespace FleetSurvival.Combat
                         var forward = pose.Orientation * Vector3.forward;
                         escapeDirection = (forward + 0.85f * CombatNavigation.Perpendicular(forward)).normalized;
                         escapePoint = target.Position + escapeDirection * EscapeWaypointDistance;
-                        return EscapeVelocity(own, target, hull);
+                        return EscapeVelocity(own, target, hull, cruise);
                     }
                     break;
             }
@@ -260,8 +281,8 @@ namespace FleetSurvival.Combat
                 passStarted = step;
             }
 
-            // The committed pass has a lower speed to leave time for the fixed gun and the break turn.
-            float speed = hull.NominalSpeed * (combatManeuver == CombatManeuver.AttackPass ? 0.52f : 0.78f);
+            float speed = hull.NominalSpeed * (cruise ? 1f :
+                combatManeuver == CombatManeuver.AttackPass ? 0.52f : 0.78f);
             float travelTime = Mathf.Min(2f, distance / Mathf.Max(1f, speed));
             var direction = (separation + (target.Velocity - own.Velocity) * travelTime).normalized;
             if (main.TryAim(pose, hull, target, out var aim))
@@ -269,11 +290,11 @@ namespace FleetSurvival.Combat
             return direction * speed;
         }
 
-        private Vector3 EscapeVelocity(CombatContact own, CombatContact target, HullMotion hull)
+        private Vector3 EscapeVelocity(CombatContact own, CombatContact target, HullMotion hull, bool cruise)
         {
             if ((escapePoint - own.Position).sqrMagnitude < 120f * 120f)
                 escapePoint = target.Position + escapeDirection * EscapeWaypointDistance;
-            return (escapePoint - own.Position).normalized * (hull.NominalSpeed * 0.78f);
+            return (escapePoint - own.Position).normalized * (hull.NominalSpeed * (cruise ? 1f : 0.78f));
         }
 
         private MovementCommand PilotFighter(ShipKinematics pose, HullMotion hull, Vector3 forward, Vector3 facing)

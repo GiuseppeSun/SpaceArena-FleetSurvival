@@ -7,54 +7,20 @@ namespace FleetSurvival.Combat
 {
     internal sealed class FleetHud
     {
-        private static readonly Color Ally = new(0.31f, 1f, 0.40f);
-        private static readonly Color Enemy = new(1f, 0.29f, 0.28f);
-        private static readonly Color Shield = new(0.39f, 0.83f, 1f);
-        private static readonly Color LabelBackground = new(0.015f, 0.025f, 0.045f, 0.86f);
+        private const float Opacity = 0.7f;
+        private static readonly Color Ally = new(0.31f, 1f, 0.40f, Opacity);
+        private static readonly Color Enemy = new(1f, 0.29f, 0.28f, Opacity);
+        private static readonly Color Shield = new(0.39f, 0.83f, 1f, Opacity);
+        private static readonly Color Hull = new(0.20f, 1f, 0.22f, Opacity);
+        private static readonly Color Track = new(0.04f, 0.07f, 0.11f, Opacity);
         private readonly CombatShipView[] views;
-        private readonly Readout[] readouts;
-        private GUIStyle numberStyle;
 
-        internal sealed class Readout
-        {
-            internal readonly GUIContent Shield = new(), Hull = new();
-            private int previousShield = -1, previousHull = -1;
-
-            internal void Update(ShipResources resources)
-            {
-                int shield = Mathf.RoundToInt(resources.Shield * 10f);
-                int hull = Mathf.RoundToInt(resources.Hull * 10f);
-                if (shield != previousShield)
-                {
-                    Shield.text = $"{shield * 0.1f:0.#} MJ";
-                    previousShield = shield;
-                }
-                if (hull != previousHull)
-                {
-                    Hull.text = $"{hull * 0.1f:0.#}";
-                    previousHull = hull;
-                }
-            }
-        }
-
-        internal FleetHud(CombatShipView[] views)
-        {
-            this.views = views;
-            readouts = new Readout[views.Length];
-            for (int i = 0; i < readouts.Length; i++)
-                readouts[i] = new Readout();
-        }
+        internal FleetHud(CombatShipView[] views) => this.views = views;
 
         internal void Draw(Camera camera, CameraTarget selected, ShipMotor hidden)
         {
             if (Event.current.type != EventType.Repaint)
                 return;
-            numberStyle ??= new GUIStyle(GUI.skin.label)
-            {
-                fontSize = 12,
-                fontStyle = FontStyle.Bold,
-                padding = new RectOffset()
-            };
             var color = GUI.color;
             int selectedIndex = -1;
             for (int i = 0; i < views.Length; i++)
@@ -76,10 +42,9 @@ namespace FleetSurvival.Combat
             if (view.Motor == hidden || !TryProject(camera, view.LocalBounds, ship, out var frame))
                 return;
 
-            Color team = ship.Side == ShipSide.Player ? Ally : Enemy;
             float thickness = selected ? 2f : 1f;
             float length = Mathf.Min(frame.width, frame.height) * (selected ? 0.39f : 0.27f);
-            GUI.color = new Color(team.r, team.g, team.b, selected ? 1f : 0.82f);
+            GUI.color = ship.Side == ShipSide.Player ? Ally : Enemy;
             for (int side = -1; side <= 1; side += 2)
             {
                 float x = side < 0 ? frame.xMin : frame.xMax - thickness;
@@ -90,20 +55,30 @@ namespace FleetSurvival.Combat
                 Fill(x, frame.yMax - length, thickness, length);
             }
 
-            var readout = readouts[index];
-            readout.Update(ship.Resources);
-            float shieldWidth = numberStyle.CalcSize(readout.Shield).x;
-            float hullWidth = numberStyle.CalcSize(readout.Hull).x;
-            float labelWidth = shieldWidth + hullWidth + 14f;
-            float labelX = Mathf.Clamp(frame.center.x - labelWidth * 0.5f, 0f, Screen.width - labelWidth);
-            float labelY = Mathf.Max(0f, frame.yMin - 20f);
-            GUI.color = LabelBackground;
-            Fill(labelX, labelY, labelWidth, 17f);
-            GUI.color = Color.white;
-            numberStyle.normal.textColor = Shield;
-            GUI.Label(new Rect(labelX + 4f, labelY + 1f, shieldWidth, 16f), readout.Shield, numberStyle);
-            numberStyle.normal.textColor = Ally;
-            GUI.Label(new Rect(labelX + shieldWidth + 10f, labelY + 1f, hullWidth, 16f), readout.Hull, numberStyle);
+            var fractions = ResourceFractions(ship);
+            float width = Mathf.Clamp(frame.width * 0.7f, 18f, 56f);
+            float xMin = frame.center.x - width * 0.5f;
+            DrawBar(xMin, frame.yMin - 10f, width, fractions.x, Shield);
+            DrawBar(xMin, frame.yMin - 6f, width, fractions.y, Hull);
+        }
+
+        internal static Vector2 ResourceFractions(in ShipSnapshot ship) =>
+            new(ship.Stats.MaxShield > 0f ? Mathf.Clamp01(ship.Resources.Shield / ship.Stats.MaxShield) : 0f,
+                Mathf.Clamp01(ship.Resources.Hull / ship.Stats.MaxHull));
+
+        private static void DrawBar(float x, float y, float width, float fraction, Color fill)
+        {
+            float filled = width * fraction;
+            if (filled > 0f)
+            {
+                GUI.color = fill;
+                Fill(x, y, filled, 3f);
+            }
+            if (filled < width)
+            {
+                GUI.color = Track;
+                Fill(x + filled, y, width - filled, 3f);
+            }
         }
 
         internal static bool TryProject(Camera camera, Bounds localBounds, ShipSnapshot ship, out Rect frame)
