@@ -88,7 +88,7 @@ namespace FleetSurvival.Combat
 
         private static readonly FleetComposition PlayerBudget = new(2, 1);
         private static readonly FleetComposition EnemyBudget = new(1, 1);
-        private static readonly FixedGun[] DiagnosticLoadout = { MixedGun.Mount };
+        private static readonly FixedGun[] DiagnosticLoadout = { MixedGun.AutonomousMount };
         private readonly Participant[] participants;
         private readonly Dictionary<InstanceId, Participant> byId = new();
         private readonly ShipSnapshot[] starts;
@@ -96,6 +96,7 @@ namespace FleetSurvival.Combat
         private readonly Body[] bodies;
         private readonly Body diagnosticBase;
         private readonly Bounds obstacle;
+        private readonly double projectileLifetime;
         private readonly MixedPilotFlight pilotFlight = new();
 
         internal MixedRun(MixedLane lane)
@@ -135,7 +136,9 @@ namespace FleetSurvival.Combat
                 (float3)(BaseCenter - BaseSize / 2), (float3)(BaseCenter + BaseSize / 2));
             Combat.Movement.AddObstacle(BaseCenter, BaseSize);
 
-            Capacity = new MixedCapacity(participants.Length + 1, participants.Length * MixedGun.SlotsPerMount);
+            projectileLifetime = lane == MixedLane.Autonomous ? MixedGun.AutonomousMount.Lifetime : MixedGun.Lifetime;
+            Capacity = new MixedCapacity(participants.Length + 1,
+                participants.Length * MixedGun.SlotsPerMount(projectileLifetime));
             starts = new ShipSnapshot[participants.Length];
             contacts = lane == MixedLane.Autonomous ? new CombatContact[participants.Length] : null;
             bodies = new Body[Capacity.BodySlots];
@@ -340,7 +343,7 @@ namespace FleetSurvival.Combat
                 return;
 
             Flights.Spawn(source.Id, source.Side, origin, (float3)muzzle, (float3)pose.LinearVelocity,
-                (float3)(forward * MixedGun.Speed), MixedGun.Lifetime, MixedGun.ShieldDamage, MixedGun.HullDamage);
+                (float3)(forward * MixedGun.Speed), projectileLifetime, MixedGun.ShieldDamage, MixedGun.HullDamage);
             // Keep the nominal cadence across quantization. Restart the cadence after a dry or idle interval.
             participant.NextShotMilliseconds = (now - due < MixedGun.StepMilliseconds ? due : now)
                 + MixedGun.IntervalMilliseconds;

@@ -13,7 +13,7 @@ namespace FleetSurvival.Tests
     {
         private const double Step = MovementSimulation.StepSeconds;
         private static readonly Bounds RemoteObstacle = new(Vector3.up * 10000f, Vector3.one);
-        private static readonly FixedGun[] Guns = { MixedGun.Mount };
+        private static readonly FixedGun[] Guns = { MixedGun.AutonomousMount };
 
         [Test]
         public void TargetingIsStableUsesTheTaskAndKeepsAnAvailableTarget()
@@ -84,7 +84,7 @@ namespace FleetSurvival.Tests
         {
             using var movement = new MovementSimulation();
             var fighter = movement.AddShip(MixedShipProfile.Fighter.Configuration, Pose(Vector3.zero));
-            var target = Contact(2, ShipSide.Enemy, Vector3.forward * 730f);
+            var target = Contact(2, ShipSide.Enemy, Vector3.forward * 1730f);
             var contacts = new[] { target };
             var ai = new FleetCombatAi(CombatTask.Engage, Guns);
             var states = new List<CombatManeuver> { ai.Maneuver };
@@ -119,7 +119,7 @@ namespace FleetSurvival.Tests
         [Test]
         public void FrigateUsesHighestTierTracksMovingTargetAndHonorsMoveOrder()
         {
-            var guns = new[] { new FixedGun(1, 800f, 1f), new FixedGun(2, 450f, 1f), MixedGun.Mount };
+            var guns = new[] { new FixedGun(1, 800f, 1f), new FixedGun(2, 450f, 1f), MixedGun.AutonomousMount };
             Assert.That(FixedGun.MainBattery(guns).Range, Is.EqualTo(450f));
             using var movement = new MovementSimulation();
             var frigate = movement.AddShip(MixedShipProfile.Frigate.Configuration, Pose(Vector3.zero));
@@ -128,7 +128,7 @@ namespace FleetSurvival.Tests
             var contacts = new CombatContact[1];
             void Tick(int step)
             {
-                var target = Contact(2, ShipSide.Enemy, Vector3.forward * 470f + velocity * (float)(step * Step), velocity);
+                var target = Contact(2, ShipSide.Enemy, Vector3.forward * 1550f + velocity * (float)(step * Step), velocity);
                 contacts[0] = target;
                 var ship = frigate.Snapshot;
                 var own = CombatContact.Observe(ship, ShipContactClass.Large);
@@ -140,7 +140,7 @@ namespace FleetSurvival.Tests
             float distance = Vector3.Distance(pose.Position, contacts[0].Position);
             TestContext.WriteLine($"Frigate range {distance:F1} m, speed {pose.LinearVelocity.magnitude:F1} m/s");
             Assert.That(ai.Maneuver, Is.EqualTo(CombatManeuver.Position));
-            Assert.That(distance, Is.InRange(243f, 297f));
+            Assert.That(distance, Is.InRange(1215f, 1485f));
             Assert.That(Vector3.Distance(pose.LinearVelocity, velocity), Is.LessThan(9f));
             Assert.That(Vector3.Angle(pose.Orientation * Vector3.forward, contacts[0].Position - pose.Position),
                 Is.LessThan(5f));
@@ -161,27 +161,31 @@ namespace FleetSurvival.Tests
             var moving = Contact(2, ShipSide.Enemy, Vector3.forward * 180f, Vector3.right * 40f);
             var pose = Pose(Vector3.zero, Vector3.left * 15f);
             var own = Contact(1, ShipSide.Player, Vector3.zero);
-            Assert.That(MixedGun.Mount.TryAim(pose, hull, moving, out var aim), Is.True);
+            var gun = MixedGun.AutonomousMount;
+            Assert.That(gun.TryAim(pose, hull, moving, out var aim), Is.True);
             Assert.That(aim.x, Is.GreaterThan(0.1f));
-            Assert.That(MixedGun.Mount.CanFire(pose, hull, own, moving, new[] { moving }, RemoteObstacle), Is.False);
+            Assert.That(gun.CanFire(pose, hull, own, moving, new[] { moving }, RemoteObstacle), Is.False);
 
             for (int i = 0; i < 4; i++)
             {
-                MixedGun.Mount.TryAim(pose, hull, moving, out aim);
+                gun.TryAim(pose, hull, moving, out aim);
                 pose = new ShipKinematics(pose.Position, Quaternion.LookRotation(aim), pose.LinearVelocity,
                     Vector3.zero);
             }
             var smallAlly = Contact(3, ShipSide.Player, new Vector3(9f, 0f, 90f));
             var bigAlly = Contact(3, ShipSide.Player, smallAlly.Position, hullClass: ShipContactClass.Large);
-            Assert.That(MixedGun.Mount.CanFire(pose, hull, own, moving, new[] { moving, smallAlly }, RemoteObstacle),
+            Assert.That(gun.CanFire(pose, hull, own, moving, new[] { moving, smallAlly }, RemoteObstacle),
                 Is.True);
-            Assert.That(MixedGun.Mount.CanFire(pose, hull, own, moving, new[] { moving, bigAlly }, RemoteObstacle),
+            Assert.That(gun.CanFire(pose, hull, own, moving, new[] { moving, bigAlly }, RemoteObstacle),
                 Is.False);
-            Assert.That(MixedGun.Mount.CanFire(pose, hull, own, moving, new[] { moving },
+            Assert.That(gun.CanFire(pose, hull, own, moving, new[] { moving },
                 new Bounds(smallAlly.Position, Vector3.one * 20f)), Is.False);
-            var far = Contact(2, ShipSide.Enemy, Vector3.forward * 350f, Vector3.back * 200f);
-            Assert.That(MixedGun.Mount.CanFire(Pose(Vector3.zero), hull, own, far, new[] { far }, RemoteObstacle),
-                Is.False);
+            var still = Pose(Vector3.zero);
+            var muzzle = FixedGun.Muzzle(still, hull);
+            var inRange = Contact(2, ShipSide.Enemy, muzzle + Vector3.forward * 1500f);
+            Assert.That(gun.CanFire(still, hull, own, inRange, new[] { inRange }, RemoteObstacle), Is.True);
+            var far = Contact(2, ShipSide.Enemy, muzzle + Vector3.forward * 1501f, Vector3.back * 200f);
+            Assert.That(gun.CanFire(still, hull, own, far, new[] { far }, RemoteObstacle), Is.False);
         }
 
         [Test]
@@ -227,8 +231,10 @@ namespace FleetSurvival.Tests
             run.SamplePilot(PilotButtons.Left, PilotButtons.Fire, new Vector2(100f, 0f), 1000f);
             run.Combat.AdvanceFrame(Step);
             Assert.That(lead.Motor.Command.Translation.x, Is.Negative);
-            Assert.That(run.Flights.Created, Is.EqualTo(1));
-            Assert.That(run.Flights.At(0).Origin, Is.EqualTo(ShotOrigin.Manual));
+            var shot = Enumerable.Range(0, run.Flights.Count).Select(i => run.Flights.At(i))
+                .Single(flight => flight.Source == lead.Id);
+            Assert.That(shot.Origin, Is.EqualTo(ShotOrigin.Manual));
+            Assert.That(shot.Lifetime + Step, Is.EqualTo(3d).Within(1e-10));
             Assert.That(lead.Ai.Target, Is.EqualTo(target));
 
             var frigate = run.Frigate;
@@ -240,7 +246,9 @@ namespace FleetSurvival.Tests
             Assert.That(lead.Motor.Command.Translation.x, Is.Zero);
             Assert.That(lead.Motor.Command.Translation.y, Is.Zero);
             Assert.That(lead.Ai.Target, Is.EqualTo(target));
-            Assert.That(run.Flights.At(0).Origin, Is.EqualTo(ShotOrigin.Manual));
+            var inFlight = Enumerable.Range(0, run.Flights.Count).Select(i => run.Flights.At(i))
+                .Single(flight => flight.Id == shot.Id);
+            Assert.That(inFlight.Origin, Is.EqualTo(ShotOrigin.Manual));
             Assert.That(frigate.Ai.Maneuver, Is.EqualTo(CombatManeuver.MoveOrder));
             Assert.That(run.SetMoveOrder(frigate.Id, null), Is.True);
             run.Combat.AdvanceFrame(Step);

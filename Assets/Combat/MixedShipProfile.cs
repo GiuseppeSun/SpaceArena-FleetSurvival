@@ -47,9 +47,10 @@ namespace FleetSurvival.Combat
         internal const float Cost = DiagnosticGun.Cost / 10, Speed = DiagnosticGun.Speed;
         internal const float ShieldDamage = DiagnosticGun.ShieldDamage / 10, HullDamage = DiagnosticGun.HullDamage / 10;
         internal const double Lifetime = DiagnosticGun.Lifetime;
-        internal static readonly FixedGun Mount = new(1, Speed, (float)Lifetime);
+        internal static readonly FixedGun AutonomousMount = new(1, Speed, 1500f / Speed);
 
         // Reserve a slot for a launch before the flight phase retires the oldest shot.
-        internal static readonly int SlotsPerMount = (int)Math.Ceiling(Lifetime * 1000 / IntervalMilliseconds) + 1;
+        internal static int SlotsPerMount(double lifetime) =>
+            (int)Math.Ceiling(lifetime * 1000 / IntervalMilliseconds) + 1;
     }
 }
