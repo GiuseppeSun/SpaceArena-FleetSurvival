@@ -69,3 +69,7 @@ FS-P0-04 принят владельцем 28 ноября 2026 года. Для
 ## Итоговая сборка P0
 
 Статус FS-P0-06 — ACCEPTED владельцем 28 ноября 2026 года. Владелец подтвердил ручную приёмку, этап P0 завершён. Запустите `./Builds/FS-P0-06/Windows-x64/FleetSurvival.exe`, сохранив файлы сборки рядом с EXE. Стартовая сцена — `GunTestArena`. Для воспроизведения сборки вызовите `FleetSurvival.Editor.GunWindowsBuild.BuildP0` в Unity с целью Win64. [Результаты G0](REPORTS/FS-P0-06.md)
+
+## Смешанная арена FS-P1-01
+
+Статус READY_FOR_REVIEW. Откройте `Assets/Scenes/MixedFleetArena.unity` в редакторе или запустите `./Builds/FS-P1-01/Windows-x64/FleetSurvival.exe`. Player стартует в смешанной арене. Для сборки вызовите `FleetSurvival.Editor.GunWindowsBuild.BuildP1` с целью Win64. Для пакетного прогона используйте `-runTests -testPlatform EditMode` и `-runTests -testPlatform PlayMode` без фильтра сборок. [Проверки, характеристики и ручная приёмка](REPORTS/FS-P1-01.md)
