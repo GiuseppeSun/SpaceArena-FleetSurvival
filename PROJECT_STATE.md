@@ -23,7 +23,8 @@
 | FS-QOL-02 — непрерывное сражение и смешанное вооружение | ACCEPTED владельцем в постановке FS-P2-01. 226 PASS, 0 FAIL, 0 Ignore. [Отчёт и сборка](REPORTS/FS-QOL-02.md) |
 | FS-P2-01 — база, арена и фазы минимального забега | ACCEPTED. Владелец подтвердил ручную приёмку в постановке FS-P2-02. 231 PASS, 0 FAIL, 0 Ignore. Windows x64 Mono собран и запущен в игровом режиме и B04. [Отчёт и сборка](REPORTS/FS-P2-01.md) |
 | FS-P2-02 — металлолом, фактическая BR и ремонт базы | ACCEPTED. Владелец подтвердил ручную приёмку в постановке FS-P2-03. 235 PASS, 0 FAIL, 0 Ignore в тестах проекта. Windows x64 Mono собран и запущен. [Отчёт и сборка](REPORTS/FS-P2-02.md) |
-| FS-P2-03 — права корпусов и желаемый состав флота | READY_FOR_REVIEW. 240 PASS, 0 FAIL, 0 Ignore. Windows x64 Mono собран и запущен. [Отчёт и сборка](REPORTS/FS-P2-03.md) |
+| FS-P2-03 — права корпусов и желаемый состав флота | ACCEPTED. Ручная приёмка подтверждена владельцем в постановке FS-P2-04. 240 PASS, 0 FAIL, 0 Ignore. Windows x64 Mono собран и запущен. [Отчёт и сборка](REPORTS/FS-P2-03.md) |
+| FS-P2-04 — известный каталог и изготовление оборудования | READY_FOR_REVIEW. 244 PASS, 0 FAIL, 0 Ignore. Windows x64 Mono собран и запущен. [Отчёт и сборка](REPORTS/FS-P2-04.md) |
 
 Unity 6000.3.28f1, URP 17.3.0, Input System 1.20.1, Unity Test Framework 1.6.0 и Windows x64 Mono. Сборка FS-CAM-001 запускает `CameraTestArena`. `TechnicalSmoke` используется инфраструктурными тестами. Сборка FS-P0-02 запускает `MovementTestArena` и включает обе прежние сцены.
 
