@@ -188,7 +188,7 @@ namespace FleetSurvival.MovementTestArena
             head.SetPosition(2, end - direction * size - side * (size / 2f));
         }
 
-        internal static Mesh CreateHull(HullMotion motion)
+        internal static Mesh CreateHull(HullMotion motion, bool blunt = false)
         {
             float length = motion.LengthMetres;
             float radius = motion.RadiusMetres;
@@ -197,7 +197,9 @@ namespace FleetSurvival.MovementTestArena
                 new Vector2(-0.34f, 0.65f), new Vector2(0.34f, 0.65f), new Vector2(1f, 0.05f),
                 new Vector2(0.52f, -0.60f), new Vector2(-0.52f, -0.60f), new Vector2(-1f, 0.05f)
             };
-            var stations = new[] { (-0.5f, 0.54f), (-0.27f, 1f), (0.11f, 0.90f), (0.36f, 0.43f) };
+            var stations = blunt
+                ? new[] { (-0.5f, 0.80f), (-0.39f, 1f), (0.32f, 1f), (0.5f, 0.77f) }
+                : new[] { (-0.5f, 0.54f), (-0.27f, 1f), (0.11f, 0.90f), (0.36f, 0.43f) };
             var vertices = new List<Vector3>();
             foreach (var (distance, scale) in stations)
                 foreach (var point in section)
@@ -223,7 +225,7 @@ namespace FleetSurvival.MovementTestArena
                 faces[4].AddRange(new[] { stern, i, next });
             }
 
-            var mesh = new Mesh { name = "Diagnostic light hull", subMeshCount = faces.Length };
+            var mesh = new Mesh { name = blunt ? "Diagnostic frigate hull" : "Diagnostic light hull", subMeshCount = faces.Length };
             mesh.SetVertices(vertices);
             for (int i = 0; i < faces.Length; i++)
                 mesh.SetTriangles(faces[i], i);

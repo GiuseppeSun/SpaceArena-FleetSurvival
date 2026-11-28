@@ -15,6 +15,8 @@ namespace FleetSurvival.Ballistics
 
     public sealed class ProjectileRun
     {
+        private enum ContactPolicy { EnemiesOnly, AllShips, Ordinary }
+
         readonly Projectile[] active;
         readonly int[] shortlist;
         readonly TrajectoryGrid grid;
@@ -59,6 +61,12 @@ namespace FleetSurvival.Ballistics
         }
 
         public void Advance(Body[] bodies,int bodyCount,bool enemiesOnly=true)
+            => Advance(bodies, bodyCount, enemiesOnly ? ContactPolicy.EnemiesOnly : ContactPolicy.AllShips);
+
+        public void AdvanceOrdinary(Body[] bodies, int bodyCount)
+            => Advance(bodies, bodyCount, ContactPolicy.Ordinary);
+
+        private void Advance(Body[] bodies, int bodyCount, ContactPolicy policy)
         {
             if(bodyCount<0 || bodyCount>shortlist.Length || bodyCount>bodies.Length)
                 throw new ArgumentOutOfRangeException(nameof(bodyCount));
@@ -93,7 +101,7 @@ namespace FleetSurvival.Ballistics
                     ref var b=ref bodies[index];
                     if(b.Min.x>max.x || b.Max.x<min.x || b.Min.y>max.y || b.Max.y<min.y ||
                        b.Min.z>max.z || b.Max.z<min.z || b.Id==shot.Source ||
-                       (!b.IsBox && enemiesOnly && b.Side==shot.Side)) continue;
+                       SkipsAlly(shot, b, policy)) continue;
                     shortlist[exact++]=index;
                 }
                 long narrowStart=Stopwatch.GetTimestamp();
@@ -113,7 +121,7 @@ namespace FleetSurvival.Ballistics
                 EndReason reason;
                 if(first>=0)
                 {
-                    reason=bodies[first].IsBox?EndReason.Obstacle:EndReason.Hit;
+                    reason=BlocksShot(shot, bodies[first], policy)?EndReason.Obstacle:EndReason.Hit;
                     if(reason==EndReason.Obstacle) m.Blocked++; else m.Hits++;
                 }
                 else
@@ -144,5 +152,18 @@ namespace FleetSurvival.Ballistics
         }
 
         static bool Before(in Body a,in Body b) => a.IsBox!=b.IsBox?a.IsBox:a.Id.Value<b.Id.Value;
+
+        private static bool SkipsAlly(in Projectile shot, in Body body, ContactPolicy policy)
+        {
+            if (body.IsBox || body.Side != shot.Side)
+                return false;
+            return policy == ContactPolicy.EnemiesOnly
+                || (policy == ContactPolicy.Ordinary && shot.Origin != ShotOrigin.Manual
+                    && (shot.Origin != ShotOrigin.Automatic || body.ShipClass == ShipContactClass.Small));
+        }
+
+        private static bool BlocksShot(in Projectile shot, in Body body, ContactPolicy policy)
+            => body.IsBox || (policy == ContactPolicy.Ordinary && shot.Origin == ShotOrigin.Automatic
+                && body.Side == shot.Side && body.ShipClass == ShipContactClass.Large);
     }
 }

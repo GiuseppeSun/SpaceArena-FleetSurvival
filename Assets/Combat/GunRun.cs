@@ -120,7 +120,7 @@ namespace FleetSurvival.Combat
                 switch (end.Reason)
                 {
                     case EndReason.Hit:
-                        Combat.QueueHit(end.Target, end.Shot.Shield, end.Shot.Hull, end.Shot.Source, DamageCause.Projectile);
+                        Combat.QueueProjectileHit(end);
                         Hits++;
                         break;
                     case EndReason.Obstacle: Blocks++; break;

@@ -1,4 +1,5 @@
 using System;
+using FleetSurvival.Ballistics;
 using FleetSurvival.Core;
 
 namespace FleetSurvival.Combat
@@ -10,12 +11,27 @@ namespace FleetSurvival.Combat
         Projectile
     }
 
+    internal readonly struct ProjectileAttribution
+    {
+        public InstanceId Id { get; }
+        public ShipSide Side { get; }
+        public ShotOrigin Origin { get; }
+
+        public ProjectileAttribution(InstanceId id, ShipSide side, ShotOrigin origin)
+        {
+            Id = id;
+            Side = side;
+            Origin = origin;
+        }
+    }
+
     internal readonly struct CombatDamage
     {
         public ShipSnapshot Before { get; }
         public ShipSnapshot After { get; }
         public InstanceId? Source { get; }
         public DamageCause Cause { get; }
+        public ProjectileAttribution? Projectile { get; }
         public int Step { get; }
         public float PotentialShield { get; }
         public float PotentialHull { get; }
@@ -26,12 +42,14 @@ namespace FleetSurvival.Combat
         public bool Destroyed => After.Resources.LifeStatus == ShipLifeStatus.Destroyed;
 
         public CombatDamage(ShipSnapshot before, ShipSnapshot after, InstanceId? source, DamageCause cause, int step,
-            float potentialShield, float potentialHull, double recoveryDelay, RamMeasurement ram)
+            float potentialShield, float potentialHull, double recoveryDelay, RamMeasurement ram,
+            ProjectileAttribution? projectile)
         {
             Before = before;
             After = after;
             Source = source;
             Cause = cause;
+            Projectile = projectile;
             Step = step;
             PotentialShield = potentialShield;
             PotentialHull = potentialHull;

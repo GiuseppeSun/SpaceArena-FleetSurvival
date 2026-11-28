@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.IO;
 using UnityEditor;
 using UnityEditor.Build;
@@ -11,12 +12,15 @@ namespace FleetSurvival.Editor
     internal static class GunWindowsBuild
     {
         private const string ArenaScene = "Assets/Scenes/GunTestArena.unity";
+        private const string MixedScene = "Assets/Scenes/MixedFleetArena.unity";
 
-        public static void Build() => BuildAt("FS-P0-05");
+        public static void Build() => BuildAt("FS-P0-05", ArenaScene);
 
-        public static void BuildP0() => BuildAt("FS-P0-06");
+        public static void BuildP0() => BuildAt("FS-P0-06", ArenaScene);
 
-        private static void BuildAt(string stage)
+        public static void BuildP1() => BuildAt("FS-P1-01", MixedScene);
+
+        private static void BuildAt(string stage, string startupScene)
         {
             if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.StandaloneWindows64 ||
                 PlayerSettings.GetScriptingBackend(NamedBuildTarget.Standalone) != ScriptingImplementation.Mono2x ||
@@ -25,10 +29,14 @@ namespace FleetSurvival.Editor
 
             var output = Path.GetFullPath($"Builds/{stage}/Windows-x64/FleetSurvival.exe");
             Directory.CreateDirectory(Path.GetDirectoryName(output));
+            var scenes = new List<string> { startupScene };
+            if (startupScene != ArenaScene)
+                scenes.Add(ArenaScene);
+            scenes.AddRange(new[] { "Assets/Scenes/CombatResourceTestArena.unity", MovementWindowsBuild.ArenaScene,
+                WindowsSmokeBuild.CameraScene, WindowsSmokeBuild.TechnicalScene });
             var summary = BuildPipeline.BuildPlayer(new BuildPlayerOptions
             {
-                scenes = new[] { ArenaScene, "Assets/Scenes/CombatResourceTestArena.unity", MovementWindowsBuild.ArenaScene, WindowsSmokeBuild.CameraScene,
-                    WindowsSmokeBuild.TechnicalScene },
+                scenes = scenes.ToArray(),
                 locationPathName = output,
                 target = BuildTarget.StandaloneWindows64,
                 options = BuildOptions.StrictMode
@@ -37,7 +45,7 @@ namespace FleetSurvival.Editor
             if (summary.result != BuildResult.Succeeded || summary.totalErrors != 0)
                 throw new BuildFailedException($"Build result: {summary.result}, errors: {summary.totalErrors}.");
 
-            Debug.Log($"{stage} build: {summary.result}, {summary.platform}, Mono, startup {ArenaScene}, " +
+            Debug.Log($"{stage} build: {summary.result}, {summary.platform}, Mono, startup {startupScene}, " +
                 $"{summary.totalSize} bytes, warnings: {summary.totalWarnings}, {summary.outputPath}");
         }
     }

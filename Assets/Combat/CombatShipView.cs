@@ -24,7 +24,8 @@ namespace FleetSurvival.Combat
         public CameraTarget Target { get; }
         public Color SideColor { get; }
 
-        public CombatShipView(Transform parent, Material unlit, ShipMotor motor, Color sideColor)
+        public CombatShipView(Transform parent, Material unlit, ShipMotor motor, Color sideColor,
+            bool bluntHull = false)
         {
             Motor = motor;
             SideColor = sideColor;
@@ -32,7 +33,7 @@ namespace FleetSurvival.Combat
             var profile = snapshot.Stats.Motion;
             root = new GameObject($"{snapshot.Side} hull");
             root.transform.SetParent(parent, false);
-            mesh = MovementArenaView.CreateHull(profile);
+            mesh = MovementArenaView.CreateHull(profile, bluntHull);
             root.AddComponent<MeshFilter>().sharedMesh = mesh;
 
             palette = new[]

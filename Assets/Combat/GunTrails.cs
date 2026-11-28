@@ -13,7 +13,8 @@ namespace FleetSurvival.Combat
         private readonly Queue<(int tick, Vector3 start, Vector3 end)> history = new();
         private readonly List<Vector3> vertices = new();
         private readonly List<int> indices = new();
-        private readonly GunRun run;
+        private readonly ProjectileRun flight;
+        private readonly GunRun gunRun;
         private readonly GameObject root;
         private readonly Mesh mesh = new();
         private readonly Material material;
@@ -21,8 +22,15 @@ namespace FleetSurvival.Combat
         internal Mesh Mesh => mesh;
 
         internal GunTrails(Transform parent, Material unlit, GunRun run)
+            : this(parent, unlit, run.Flights)
         {
-            this.run = run;
+            gunRun = run;
+            gunRun.FlightAdvanced += Capture;
+        }
+
+        internal GunTrails(Transform parent, Material unlit, ProjectileRun flight)
+        {
+            this.flight = flight;
             root = new GameObject("Flight segments");
             root.transform.SetParent(parent, false);
             mesh.MarkDynamic();
@@ -30,7 +38,6 @@ namespace FleetSurvival.Combat
             material = new Material(unlit);
             material.SetColor("_BaseColor", new Color(1f, 0.87f, 0.33f));
             root.AddComponent<MeshRenderer>().sharedMaterial = material;
-            run.FlightAdvanced += Capture;
         }
 
         internal void SetVisible(bool enabled)
@@ -40,11 +47,10 @@ namespace FleetSurvival.Combat
             mesh.Clear();
         }
 
-        private void Capture()
+        internal void Capture()
         {
             if (!Visible)
                 return;
-            var flight = run.Flights;
             while (history.Count > 0 && flight.Tick - history.Peek().tick >= HistoryTicks)
                 history.Dequeue();
             for (int i = 0; i < flight.Count; i++)
@@ -55,7 +61,7 @@ namespace FleetSurvival.Combat
 
         private void Segment(in Projectile shot, double duration)
         {
-            history.Enqueue((run.Flights.Tick, (Vector3)(float3)(shot.Position - shot.Velocity * duration),
+            history.Enqueue((flight.Tick, (Vector3)(float3)(shot.Position - shot.Velocity * duration),
                 (Vector3)(float3)shot.Position));
         }
 
@@ -81,7 +87,8 @@ namespace FleetSurvival.Combat
 
         public void Dispose()
         {
-            run.FlightAdvanced -= Capture;
+            if (gunRun != null)
+                gunRun.FlightAdvanced -= Capture;
             root.SetActive(false);
             Object.Destroy(root);
             Object.Destroy(material);

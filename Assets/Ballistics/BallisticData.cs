@@ -8,6 +8,7 @@ namespace FleetSurvival.Ballistics
     public enum Algorithm { Exhaustive, Grid }
     public enum EndReason { Hit, Obstacle, Lifetime, Boundary }
     public enum ShotOrigin { Diagnostic, Manual, Automatic }
+    public enum ShipContactClass { Small, Large }
 
     public struct Projectile
     {
@@ -38,25 +39,30 @@ namespace FleetSurvival.Ballistics
         public InstanceId Id { get; private set; }
         public ShipSide Side { get; private set; }
         public bool IsBox { get; private set; }
+        public ShipContactClass ShipClass { get; private set; }
         public double3 Start, End, Min, Max;
         public double Radius, HalfSegment;
         internal double3 Axis, Spin;
         internal double Angle;
 
-        public static Body FromSnapshots(ShipSnapshot start, ShipSnapshot end)
+        public static Body FromSnapshots(ShipSnapshot start, ShipSnapshot end,
+            ShipContactClass shipClass = ShipContactClass.Small)
         {
             if (start.Id != end.Id || start.Resources.LifeStatus != ShipLifeStatus.Alive)
                 throw new ArgumentException("Expected snapshots of the same live participant at step start.");
             var hull = start.Stats.Motion;
             return Capsule(start.Id, start.Side, (float3)start.Kinematics.Position, (float3)end.Kinematics.Position,
-                start.Kinematics.Orientation, end.Kinematics.Orientation, hull.LengthMetres, hull.RadiusMetres);
+                start.Kinematics.Orientation, end.Kinematics.Orientation, hull.LengthMetres, hull.RadiusMetres,
+                shipClass);
         }
 
         public static Body Capsule(InstanceId id, ShipSide side, double3 start, double3 end,
-            Quaternion q0, Quaternion q1, double length, double radius)
+            Quaternion q0, Quaternion q1, double length, double radius,
+            ShipContactClass shipClass = ShipContactClass.Small)
         {
             if (!id.IsValid || !ValidSide(side) || !(radius > 0 && length >= 2 * radius)
-                || !double.IsFinite(length) || !Finite(start) || !Finite(end))
+                || !double.IsFinite(length) || !Finite(start) || !Finite(end)
+                || shipClass is not (ShipContactClass.Small or ShipContactClass.Large))
                 throw new ArgumentException("Invalid capsule.");
             double4 a = Unit(q0), b = Unit(q1);
             if (math.dot(a,b) < 0) b = -b;
@@ -65,17 +71,27 @@ namespace FleetSurvival.Ballistics
             double sine = math.length(spin);
             var forward = new double3(0,0,1);
             var axis = forward + 2*math.cross(a.xyz, math.cross(a.xyz,forward) + a.w*forward);
-            return new Body { Id=id, Side=side, Start=start, End=end, Radius=radius,
+            return new Body { Id=id, Side=side, ShipClass=shipClass, Start=start, End=end, Radius=radius,
                 HalfSegment=length/2-radius, Axis=math.normalize(axis),
                 Spin=sine>0 ? spin/sine : forward, Angle=2*Math.Atan2(sine, math.dot(a,b)),
                 Min=math.min(start,end)-length/2, Max=math.max(start,end)+length/2 };
         }
 
         public static Body Box(InstanceId id, double3 min, double3 max)
+            => CreateBox(id, min, max, default);
+
+        public static Body DiagnosticBase(InstanceId id, ShipSide side, double3 min, double3 max)
+        {
+            if (!ValidSide(side))
+                throw new ArgumentException("Invalid base side.", nameof(side));
+            return CreateBox(id, min, max, side);
+        }
+
+        private static Body CreateBox(InstanceId id, double3 min, double3 max, ShipSide side)
         {
             if (!id.IsValid || !Finite(min) || !Finite(max) || !math.all(max>min))
                 throw new ArgumentException("Invalid box.");
-            return new Body { Id=id, IsBox=true, Min=min, Max=max, Start=(min+max)/2, End=(min+max)/2 };
+            return new Body { Id=id, Side=side, IsBox=true, Min=min, Max=max, Start=(min+max)/2, End=(min+max)/2 };
         }
 
         static double4 Unit(Quaternion q)

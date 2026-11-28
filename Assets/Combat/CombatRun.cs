@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using FleetSurvival.Ballistics;
 using FleetSurvival.Core;
 using FleetSurvival.Movement;
 
@@ -32,9 +33,10 @@ namespace FleetSurvival.Combat
             public readonly float Hull;
             public readonly RamMeasurement Ram;
             public readonly int Sequence;
+            public readonly ProjectileAttribution? Projectile;
 
             public Hit(InstanceId target, InstanceId? source, DamageCause cause, float shield, float hull,
-                int sequence, RamMeasurement ram = default)
+                int sequence, RamMeasurement ram = default, ProjectileAttribution? projectile = null)
             {
                 Target = target;
                 Source = source;
@@ -42,6 +44,7 @@ namespace FleetSurvival.Combat
                 Shield = shield;
                 Hull = hull;
                 Sequence = sequence;
+                Projectile = projectile;
                 Ram = ram;
             }
         }
@@ -73,12 +76,21 @@ namespace FleetSurvival.Combat
             return QueueHit(target, ds, dh, source, DamageCause.Diagnostic);
         }
 
-        internal bool QueueHit(InstanceId target, float ds, float dh, InstanceId? source, DamageCause cause)
+        internal bool QueueProjectileHit(in FlightEnd end)
+        {
+            var shot = end.Shot;
+            return end.Reason == EndReason.Hit &&
+                QueueHit(end.Target, shot.Shield, shot.Hull, shot.Source, DamageCause.Projectile,
+                    new ProjectileAttribution(shot.Id, shot.Side, shot.Origin));
+        }
+
+        private bool QueueHit(InstanceId target, float ds, float dh, InstanceId? source, DamageCause cause,
+            ProjectileAttribution? projectile = null)
         {
             if (!Nonnegative(ds) || !Nonnegative(dh) || !HasLivingTarget(target) ||
                 (source.HasValue && !ships.ContainsKey(source.Value.Value)))
                 return false;
-            hits.Add(new Hit(target, source, cause, ds, dh, hits.Count));
+            hits.Add(new Hit(target, source, cause, ds, dh, hits.Count, projectile: projectile));
             return true;
         }
 
@@ -211,7 +223,7 @@ namespace FleetSurvival.Combat
             ship.LastDamageStep = step;
             ship.ShieldAfterDamage = shield;
             resolvedHits.Add(new CombatDamage(before, ship.Motor.Snapshot, hit.Source, hit.Cause, step,
-                hit.Shield, hit.Hull, DelayRemaining(ship, step), hit.Ram));
+                hit.Shield, hit.Hull, DelayRemaining(ship, step), hit.Ram, hit.Projectile));
         }
 
         private static void Recover(Participant ship, int step)
