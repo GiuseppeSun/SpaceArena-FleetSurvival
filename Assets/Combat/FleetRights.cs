@@ -54,7 +54,6 @@ namespace FleetSurvival.Combat
         [Serializable]
         private sealed class Data
         {
-            public int confirmationThreshold;
             public OfferData[] hulls;
         }
 
@@ -101,8 +100,8 @@ namespace FleetSurvival.Combat
         {
             var asset = Resources.Load<TextAsset>("SurvivalFleetRights");
             var data = asset == null ? null : JsonUtility.FromJson<Data>(asset.text);
-            if (data?.hulls == null || data.confirmationThreshold <= 0)
-                throw new InvalidOperationException("SurvivalFleetRights requires hull offers and a confirmation threshold.");
+            if (data?.hulls == null)
+                throw new InvalidOperationException("SurvivalFleetRights requires hull offers.");
 
             var stock = new HashSet<DefinitionId> { MixedShipProfile.LaserFighter.Configuration.Hull.Id,
                 MixedShipProfile.LaserFrigate.Configuration.Hull.Id };
@@ -173,7 +172,7 @@ namespace FleetSurvival.Combat
                 !unlock && !state.Unlocked ? HullPurchaseAvailability.Locked :
                 run.Economy.Balance < cost ? HullPurchaseAvailability.InsufficientScrap :
                 HullPurchaseAvailability.Available;
-            return new HullPurchaseQuote(hull, kind, cost, availability, cost >= settings.Value.confirmationThreshold);
+            return new HullPurchaseQuote(hull, kind, cost, availability, RunEconomy.RequiresConfirmation(cost));
         }
 
         internal HullPurchaseResult RequestPurchase(Guid command, DefinitionId hull, HullPurchaseKind kind)

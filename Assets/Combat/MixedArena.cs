@@ -22,6 +22,8 @@ namespace FleetSurvival.Combat
         private LaserTracers laserTracers;
         private FleetHud fleetHud;
         private FleetRightsHud fleetRightsHud;
+        private EquipmentStockHud equipmentHud;
+        private bool showEquipment;
         private ArenaSkybox skybox;
         private ArenaBoundaryView boundaryView;
         private CombatShipView[] views;
@@ -125,6 +127,8 @@ namespace FleetSurvival.Combat
             ClearLane();
             run = new MixedRun(lane, lane == MixedLane.Autonomous ? load?.Profile : null);
             fleetRightsHud = run.FleetRights == null ? null : new FleetRightsHud();
+            equipmentHud = run.Equipment == null ? null : new EquipmentStockHud();
+            showEquipment = false;
             simulationTime = run.Survival?.Time ?? new SimulationTime();
             repairFraction = 1f;
             advanceStep = run.Combat.AdvanceStep;
@@ -666,7 +670,7 @@ namespace FleetSurvival.Combat
             };
             const int inset = 12;
             int width = Mathf.Min(465, Screen.width - 2 * inset);
-            int height = showPanel ? 290 : 222;
+            int height = showPanel ? 305 : 237;
             GUILayout.BeginArea(new Rect(inset, inset, width, height), GUI.skin.box);
             GUILayout.Label($"{phase}   |   {run.Combat.Movement.TimeSeconds:F1} с   |   Металлолом {economy.Balance:N0}");
             GUILayout.Label($"База   |   Щит {resources.Shield:N0} / {station.Stats.MaxShield:N0} МДж   " +
@@ -706,10 +710,22 @@ namespace FleetSurvival.Combat
             }
             GUILayout.EndArea();
 
-            int fleetTop = height + inset + 4;
-            int fleetHeight = Mathf.Min(275, Screen.height - fleetTop - inset);
-            if (fleetHeight > 30)
-                fleetRightsHud.Draw(run.FleetRights, new Rect(inset, fleetTop, width, fleetHeight), !pilotInput.Enabled);
+            int panelTop = height + inset + 4;
+            int panelHeight = Mathf.Min(340, Screen.height - panelTop - inset);
+            bool equipmentSelected = showEquipment;
+            if (panelHeight > 55)
+            {
+                GUI.enabled = enabled && !pilotInput.Enabled;
+                if (GUI.Button(new Rect(inset, panelTop, width, 23),
+                    equipmentSelected ? "Права флота" : "Каталог и склад"))
+                    showEquipment = !equipmentSelected;
+                GUI.enabled = enabled;
+                var area = new Rect(inset, panelTop + 26, width, panelHeight - 26);
+                if (equipmentSelected)
+                    equipmentHud.Draw(run.Equipment, area, !pilotInput.Enabled);
+                else
+                    fleetRightsHud.Draw(run.FleetRights, area, !pilotInput.Enabled);
+            }
 
             if (start && run.StartBattle())
                 RefreshSpawnViews();

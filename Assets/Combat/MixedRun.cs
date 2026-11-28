@@ -79,6 +79,7 @@ namespace FleetSurvival.Combat
         internal readonly CombatRun Combat = new();
         internal SurvivalRun Survival { get; }
         internal FleetRights FleetRights { get; }
+        internal EquipmentStock Equipment { get; }
         internal Participant DreadnoughtUnit => Survival == null ? null : participants[1];
         internal int EnemiesRemaining => Survival?.EnemiesRemaining ?? 0;
         internal BattleRating DiagnosticHeavyRating { get; }
@@ -154,6 +155,7 @@ namespace FleetSurvival.Combat
                 participants = new Participant[SurvivalRun.SlotCount];
                 participants[0] = Add(MixedShipProfile.LaserFighter, ShipSide.Player, 0, -SurvivalRun.FighterDistance);
                 FleetRights = new FleetRights(Survival, CountLivingAllies);
+                Equipment = new EquipmentStock(Survival);
                 var basePose = new ShipKinematics(Vector3.zero, Quaternion.identity, Vector3.zero, Vector3.zero);
                 var motor = Combat.AddShip(Dreadnought.Configuration, basePose, ShipSide.Player, Dreadnought.Size);
                 var rating = BattleRatingCalculator.Stock.Calculate(motor.Snapshot.Stats, Dreadnought.Mounts,

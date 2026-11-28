@@ -1,0 +1,203 @@
+using System;
+using System.Collections.Generic;
+using FleetSurvival.Core;
+using UnityEngine;
+
+namespace FleetSurvival.Combat
+{
+    internal enum EquipmentCategory { Weapon, Module }
+    internal enum EquipmentEffect { WeaponDamage, ShieldCapacity }
+    internal enum EquipmentEffectScope { Global }
+    internal enum EquipmentLocation { Stock, Installed }
+    internal enum CraftAvailability { Available, UnknownItem, RunEnded, InsufficientScrap }
+    internal enum CraftResult { Rejected, Crafted, AwaitingConfirmation }
+
+    internal sealed class EquipmentItemDefinition
+    {
+        internal readonly DefinitionId Id;
+        internal readonly string Name;
+        internal readonly int Price;
+        internal readonly FixedGun? Weapon;
+        internal readonly (int Width, int Height, EquipmentEffect Effect, EquipmentEffectScope Scope, double BonusFraction)? Module;
+        internal EquipmentCategory Category => Weapon.HasValue ? EquipmentCategory.Weapon : EquipmentCategory.Module;
+
+        internal EquipmentItemDefinition(DefinitionId id, string name, int price, FixedGun? weapon,
+            (int Width, int Height, EquipmentEffect Effect, EquipmentEffectScope Scope, double BonusFraction)? module)
+        {
+            Id = id;
+            Name = name;
+            Price = price;
+            Weapon = weapon;
+            Module = module;
+        }
+    }
+
+    internal readonly struct EquipmentPlacement
+    {
+        internal readonly DefinitionId Preset, Position;
+
+        internal EquipmentPlacement(DefinitionId preset, DefinitionId position)
+        {
+            if (!preset.IsValid || !position.IsValid)
+                throw new ArgumentException("Equipment placement requires a preset and a position.");
+            Preset = preset;
+            Position = position;
+        }
+    }
+
+    internal sealed class EquipmentInstance
+    {
+        internal readonly Guid Id = Guid.NewGuid();
+        internal readonly Guid OwnerRun;
+        internal readonly EquipmentItemDefinition Definition;
+        internal readonly EquipmentPlacement? Placement;
+        internal EquipmentLocation Location => Placement.HasValue ? EquipmentLocation.Installed : EquipmentLocation.Stock;
+
+        internal EquipmentInstance(Guid ownerRun, EquipmentItemDefinition definition, EquipmentPlacement? placement = null)
+        {
+            OwnerRun = ownerRun;
+            Definition = definition;
+            Placement = placement;
+        }
+    }
+
+    internal sealed class EquipmentStock
+    {
+        [Serializable]
+        private sealed class Data
+        {
+            public ItemData[] items;
+            public string starterItem, starterPreset, starterPosition;
+        }
+
+        [Serializable]
+        private sealed class ItemData
+        {
+            public string id, name, weaponProfile, effect, scope;
+            public int price, width, height;
+            public double bonusFraction;
+        }
+
+        private static readonly Lazy<(IReadOnlyList<EquipmentItemDefinition> Items, DefinitionId Starter,
+            EquipmentPlacement Placement)> catalog = new(LoadCatalog);
+        private readonly SurvivalRun run;
+        private readonly Guid owner = Guid.NewGuid();
+        private readonly List<EquipmentInstance> stock = new();
+        private readonly HashSet<Guid> requests = new();
+        internal IReadOnlyList<EquipmentItemDefinition> Catalog => catalog.Value.Items;
+        internal IReadOnlyList<EquipmentInstance> Stock { get; }
+        internal EquipmentInstance StarterWeapon { get; }
+        internal (Guid Command, EquipmentItemDefinition Item, int Price)? PendingCraft { get; private set; }
+
+        internal EquipmentStock(SurvivalRun run)
+        {
+            this.run = run;
+            Stock = stock.AsReadOnly();
+            var data = catalog.Value;
+            StarterWeapon = new EquipmentInstance(owner, Find(data.Starter), data.Placement);
+        }
+
+        internal CraftAvailability Availability(DefinitionId id)
+        {
+            var item = Find(id);
+            if (item == null)
+                return CraftAvailability.UnknownItem;
+            if (run.Phase == RunPhase.Terminal)
+                return CraftAvailability.RunEnded;
+            return run.Economy.Balance < item.Price ? CraftAvailability.InsufficientScrap : CraftAvailability.Available;
+        }
+
+        internal int Count(DefinitionId id)
+        {
+            int count = 0;
+            foreach (var instance in stock)
+                if (instance.Definition.Id == id)
+                    count++;
+            return count;
+        }
+
+        internal CraftResult RequestCraft(Guid command, DefinitionId id)
+        {
+            if (command == Guid.Empty || !requests.Add(command) || Availability(id) != CraftAvailability.Available)
+                return CraftResult.Rejected;
+            var item = Find(id);
+            if (!RunEconomy.RequiresConfirmation(item.Price))
+                return Craft(command, item) ? CraftResult.Crafted : CraftResult.Rejected;
+            if (PendingCraft.HasValue)
+                return CraftResult.Rejected;
+            PendingCraft = (command, item, item.Price);
+            return CraftResult.AwaitingConfirmation;
+        }
+
+        internal bool ConfirmCraft(Guid command)
+        {
+            if (PendingCraft is not { } pending || pending.Command != command)
+                return false;
+            PendingCraft = null;
+            var current = Find(pending.Item.Id);
+            return current != null && current.Price == pending.Price &&
+                Availability(current.Id) == CraftAvailability.Available && Craft(command, current);
+        }
+
+        internal void CancelCraft(Guid command)
+        {
+            if (PendingCraft?.Command == command)
+                PendingCraft = null;
+        }
+
+        private bool Craft(Guid command, EquipmentItemDefinition item) =>
+            run.Economy.TrySpend(command, item.Price, () => stock.Add(new EquipmentInstance(owner, item)));
+
+        private EquipmentItemDefinition Find(DefinitionId id)
+        {
+            foreach (var item in Catalog)
+                if (item.Id == id)
+                    return item;
+            return null;
+        }
+
+        private static (IReadOnlyList<EquipmentItemDefinition>, DefinitionId, EquipmentPlacement) LoadCatalog()
+        {
+            var asset = Resources.Load<TextAsset>("SurvivalEquipment");
+            var data = asset == null ? null : JsonUtility.FromJson<Data>(asset.text);
+            if (data?.items == null)
+                throw new InvalidOperationException("SurvivalEquipment requires catalog items.");
+            var items = new List<EquipmentItemDefinition>();
+            var ids = new HashSet<DefinitionId>();
+            foreach (var item in data.items)
+            {
+                var id = new DefinitionId(item.id);
+                if (!ids.Add(id) || string.IsNullOrWhiteSpace(item.name) || item.price <= 0)
+                    throw new InvalidOperationException($"Invalid equipment definition {id}.");
+
+                if (!string.IsNullOrEmpty(item.weaponProfile))
+                {
+                    FixedGun weapon = item.weaponProfile switch
+                    {
+                        "autocannon" => Autocannon.Mount,
+                        "laser" => Laser.Mount,
+                        "cannon" => Cannon.Mount,
+                        _ => throw new InvalidOperationException($"Unknown weapon profile {item.weaponProfile}.")
+                    };
+                    items.Add(new EquipmentItemDefinition(id, item.name, item.price, weapon, null));
+                }
+                else
+                {
+                    if (!Enum.TryParse<EquipmentEffect>(item.effect, out var effect) ||
+                        !Enum.IsDefined(typeof(EquipmentEffect), effect) || item.scope != nameof(EquipmentEffectScope.Global) ||
+                        item.width <= 0 || item.height <= 0 ||
+                        !double.IsFinite(item.bonusFraction) || item.bonusFraction <= 0)
+                        throw new InvalidOperationException($"Invalid module {id}.");
+                    items.Add(new EquipmentItemDefinition(id, item.name, item.price, null,
+                        (item.width, item.height, effect, EquipmentEffectScope.Global, item.bonusFraction)));
+                }
+            }
+            var starter = new DefinitionId(data.starterItem);
+            if (items.Find(item => item.Id == starter)?.Weapon is not FixedGun gun ||
+                !gun.Equals(FleetMounts.AutocannonLight[0].Gun))
+                throw new InvalidOperationException("The starter inventory must match the fighter's stock Autocannon.");
+            return (items.AsReadOnly(), starter,
+                new EquipmentPlacement(new DefinitionId(data.starterPreset), new DefinitionId(data.starterPosition)));
+        }
+    }
+}

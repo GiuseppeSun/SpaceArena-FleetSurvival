@@ -1,5 +1,6 @@
 {
   "startingScrap": 1000,
+  "confirmationThreshold": 15000,
   "killMultiplier": 1,
   "completionMultiplier": 0.20,
   "repairScrapPerPercent": 100

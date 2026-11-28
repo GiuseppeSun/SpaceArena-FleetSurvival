@@ -1,5 +1,4 @@
 {
-  "confirmationThreshold": 15000,
   "hulls": [
     {
       "hullId": "hull.test.laser.fighter",

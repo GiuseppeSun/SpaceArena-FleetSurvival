@@ -55,7 +55,7 @@ namespace FleetSurvival.Combat
         [Serializable]
         private sealed class Data
         {
-            public int startingScrap, repairScrapPerPercent;
+            public int startingScrap, repairScrapPerPercent, confirmationThreshold;
             public double killMultiplier, completionMultiplier;
         }
 
@@ -63,7 +63,7 @@ namespace FleetSurvival.Combat
         {
             var asset = Resources.Load<TextAsset>("SurvivalEconomy");
             var data = asset == null ? null : JsonUtility.FromJson<Data>(asset.text);
-            if (data == null || data.startingScrap < 0 || data.repairScrapPerPercent <= 0 ||
+            if (data == null || data.startingScrap < 0 || data.repairScrapPerPercent <= 0 || data.confirmationThreshold <= 0 ||
                 !double.IsFinite(data.killMultiplier) || data.killMultiplier < 0d ||
                 !double.IsFinite(data.completionMultiplier) || data.completionMultiplier < 0d)
                 throw new InvalidOperationException("SurvivalEconomy requires valid prices and reward multipliers.");
@@ -143,6 +143,8 @@ namespace FleetSurvival.Combat
             return TrySpend(command, cost, () => station.State.SetResources(ship.Resources.Shield, quote.TargetHull,
                 ship.Resources.WeaponEnergyJoules, ship.Resources.LifeStatus));
         }
+
+        internal static bool RequiresConfirmation(BigInteger cost) => cost >= settings.Value.confirmationThreshold;
 
         internal bool TrySpend(Guid command, BigInteger cost, Action apply)
         {

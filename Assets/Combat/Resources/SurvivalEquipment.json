@@ -1,0 +1,12 @@
+{
+  "starterItem": "equipment.weapon.autocannon",
+  "starterPreset": "preset.survival.starter-fighter",
+  "starterPosition": "weapon-slot.nose",
+  "items": [
+    { "id": "equipment.weapon.autocannon", "name": "Autocannon", "price": 500, "weaponProfile": "autocannon" },
+    { "id": "equipment.weapon.laser", "name": "Laser", "price": 1000, "weaponProfile": "laser" },
+    { "id": "equipment.weapon.cannon", "name": "Cannon", "price": 2500, "weaponProfile": "cannon" },
+    { "id": "equipment.module.weapon-amplifier", "name": "Усилитель вооружения", "price": 1500, "width": 1, "height": 1, "effect": "WeaponDamage", "scope": "Global", "bonusFraction": 0.20 },
+    { "id": "equipment.module.shield-amplifier", "name": "Усилитель щитов", "price": 1500, "width": 1, "height": 1, "effect": "ShieldCapacity", "scope": "Global", "bonusFraction": 0.20 }
+  ]
+}
