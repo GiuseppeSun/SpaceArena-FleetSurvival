@@ -13,6 +13,7 @@ namespace FleetSurvival.Editor
     {
         private const string ArenaScene = "Assets/Scenes/GunTestArena.unity";
         private const string MixedScene = "Assets/Scenes/MixedFleetArena.unity";
+        private const string AutonomousScene = "Assets/Scenes/AutonomousFleetArena.unity";
 
         public static void Build() => BuildAt("FS-P0-05", ArenaScene);
 
@@ -21,6 +22,8 @@ namespace FleetSurvival.Editor
         public static void BuildP1() => BuildAt("FS-P1-01", MixedScene);
 
         public static void BuildP1Pilot() => BuildAt("FS-P1-02", MixedScene);
+
+        public static void BuildP1Ai() => BuildAt("FS-P1-03", AutonomousScene);
 
         private static void BuildAt(string stage, string startupScene)
         {

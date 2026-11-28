@@ -6,4 +6,4 @@
 
 Пустая [TechnicalSmoke](Assets/Scenes/TechnicalSmoke.unity) включена второй и используется инфраструктурными тестами. [Состояние проекта](PROJECT_STATE.md) · [Запуск тестов и сборка](START_CODEX.md) · [Отчёт FS-CAM-001](REPORTS/FS-CAM-001.md)
 
-Для ручной приёмки FS-P1-02 используйте `Builds/FS-P1-02/Windows-x64/FleetSurvival.exe`. Player открывает смешанную арену с ручным пилотированием, FP/TP и наблюдением. [Управление, сборка и сценарии приёмки](REPORTS/FS-P1-02.md)
+Для ручной приёмки FS-P1-03 используйте `Builds/FS-P1-03/Windows-x64/FleetSurvival.exe`. Player открывает [автономную арену](Assets/Scenes/AutonomousFleetArena.unity) с боем шести кораблей. Из Observer можно взять живого союзника под ручное управление. [Управление, сборка и сценарии приёмки](REPORTS/FS-P1-03.md)

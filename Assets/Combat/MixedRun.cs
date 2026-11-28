@@ -8,7 +8,7 @@ using UnityEngine;
 
 namespace FleetSurvival.Combat
 {
-    internal enum MixedLane { Battle, SmallAlly, LargeAlly, AlliedBase }
+    internal enum MixedLane { Battle, SmallAlly, LargeAlly, AlliedBase, Autonomous }
 
     internal readonly struct FleetComposition
     {
@@ -52,15 +52,19 @@ namespace FleetSurvival.Combat
         {
             internal readonly ShipMotor Motor;
             internal readonly ShipContactClass Class;
+            internal readonly int Index;
+            internal readonly FleetCombatAi Ai;
             internal InstanceId Id => Motor.Snapshot.Id;
             internal bool Alive => Motor.Snapshot.Resources.LifeStatus == ShipLifeStatus.Alive;
             internal ShotOrigin? PendingShot;
             internal long NextShotMilliseconds;
 
-            internal Participant(ShipMotor motor, ShipContactClass hullClass)
+            internal Participant(ShipMotor motor, ShipContactClass hullClass, int index, FleetCombatAi ai)
             {
                 Motor = motor;
                 Class = hullClass;
+                Index = index;
+                Ai = ai;
             }
         }
 
@@ -84,29 +88,47 @@ namespace FleetSurvival.Combat
 
         private static readonly FleetComposition PlayerBudget = new(2, 1);
         private static readonly FleetComposition EnemyBudget = new(1, 1);
+        private static readonly FixedGun[] DiagnosticLoadout = { MixedGun.Mount };
         private readonly Participant[] participants;
         private readonly Dictionary<InstanceId, Participant> byId = new();
         private readonly ShipSnapshot[] starts;
+        private readonly CombatContact[] contacts;
         private readonly Body[] bodies;
         private readonly Body diagnosticBase;
+        private readonly Bounds obstacle;
         private readonly MixedPilotFlight pilotFlight = new();
 
         internal MixedRun(MixedLane lane)
         {
             Lane = lane;
-            Lead = Add(MixedShipProfile.Fighter, ShipSide.Player, -25, 0);
-            Wing = Add(MixedShipProfile.Fighter, ShipSide.Player, lane switch
+            if (lane == MixedLane.Autonomous)
             {
-                MixedLane.Battle or MixedLane.SmallAlly => -25,
-                _ => -52
-            }, lane == MixedLane.Battle ? -28 : 46);
-            Frigate = Add(MixedShipProfile.Frigate, ShipSide.Player,
-                lane == MixedLane.LargeAlly ? -25 : 25, lane == MixedLane.LargeAlly ? 58 : 0);
-            EnemyFrigate = Add(MixedShipProfile.Frigate, ShipSide.Enemy, -25, 135);
-            EnemyFighter = Add(MixedShipProfile.Fighter, ShipSide.Enemy, 25, 135);
-            participants = new[] { Lead, Wing, Frigate, EnemyFrigate, EnemyFighter };
+                Lead = Add(MixedShipProfile.Fighter, ShipSide.Player, -160, -455, 34);
+                Wing = Add(MixedShipProfile.Fighter, ShipSide.Player, 78, -470, -28);
+                Frigate = Add(MixedShipProfile.Frigate, ShipSide.Player, 20, -170);
+                EnemyFrigate = Add(MixedShipProfile.Frigate, ShipSide.Enemy, 40, 180);
+                EnemyFighter = Add(MixedShipProfile.Fighter, ShipSide.Enemy, -285, 430, 28);
+                var escort = Add(MixedShipProfile.Fighter, ShipSide.Enemy, 235, 460, -44);
+                participants = new[] { Lead, Wing, Frigate, EnemyFrigate, EnemyFighter, escort };
+            }
+            else
+            {
+                Lead = Add(MixedShipProfile.Fighter, ShipSide.Player, -25, 0);
+                Wing = Add(MixedShipProfile.Fighter, ShipSide.Player, lane switch
+                {
+                    MixedLane.Battle or MixedLane.SmallAlly => -25,
+                    _ => -52
+                }, lane == MixedLane.Battle ? -28 : 46);
+                Frigate = Add(MixedShipProfile.Frigate, ShipSide.Player,
+                    lane == MixedLane.LargeAlly ? -25 : 25, lane == MixedLane.LargeAlly ? 58 : 0);
+                EnemyFrigate = Add(MixedShipProfile.Frigate, ShipSide.Enemy, -25, 135);
+                EnemyFighter = Add(MixedShipProfile.Fighter, ShipSide.Enemy, 25, 135);
+                participants = new[] { Lead, Wing, Frigate, EnemyFrigate, EnemyFighter };
+            }
 
-            BaseCenter = new Vector3(lane == MixedLane.AlliedBase ? -25 : 64, 0, 72);
+            BaseCenter = lane == MixedLane.Autonomous ? new Vector3(-125, 0, -35)
+                : new Vector3(lane == MixedLane.AlliedBase ? -25 : 64, 0, 72);
+            obstacle = new Bounds(BaseCenter, BaseSize);
             var ids = Combat.Movement.RunIds;
             BaseId = ids.Issue();
             diagnosticBase = Body.DiagnosticBase(BaseId, ShipSide.Player,
@@ -115,6 +137,7 @@ namespace FleetSurvival.Combat
 
             Capacity = new MixedCapacity(participants.Length + 1, participants.Length * MixedGun.SlotsPerMount);
             starts = new ShipSnapshot[participants.Length];
+            contacts = lane == MixedLane.Autonomous ? new CombatContact[participants.Length] : null;
             bodies = new Body[Capacity.BodySlots];
             Flights = new ProjectileRun(Capacity.ProjectileSlots, Capacity.BodySlots, ids, Algorithm.Grid, 128);
             Combat.StepStarting += BeforeMovement;
@@ -122,7 +145,17 @@ namespace FleetSurvival.Combat
             Combat.Destroyed += OnDestroyed;
         }
 
-        internal FleetComposition NominalBudget(ShipSide side) => side == ShipSide.Player ? PlayerBudget : EnemyBudget;
+        internal FleetComposition NominalBudget(ShipSide side) =>
+            side == ShipSide.Player || Lane == MixedLane.Autonomous ? PlayerBudget : EnemyBudget;
+
+        internal bool SetMoveOrder(InstanceId id, Vector3? position)
+        {
+            if (!TryGetLiving(id, out var participant) || participant.Ai == null ||
+                (position.HasValue && !(position.Value.sqrMagnitude <= ContinuousContact.Arena * ContinuousContact.Arena)))
+                return false;
+            participant.Ai.OrderMove(position);
+            return true;
+        }
 
         internal LiveFleetStrength LiveStrength(ShipSide side)
         {
@@ -167,6 +200,7 @@ namespace FleetSurvival.Combat
                 return false;
             if (Piloted != participant)
             {
+                Piloted?.Ai?.Resume();
                 Piloted = participant;
                 pilotFlight.Adopt(participant.Motor.Snapshot);
             }
@@ -190,6 +224,7 @@ namespace FleetSurvival.Combat
 
         internal void ReleasePilot()
         {
+            Piloted?.Ai?.Resume();
             Piloted = null;
             ClearPilotInput();
         }
@@ -207,61 +242,87 @@ namespace FleetSurvival.Combat
 
         internal bool RequestShot(InstanceId id)
         {
-            if (Combat.Movement.Paused || !TryGetLiving(id, out var participant) || participant.PendingShot.HasValue)
+            if (Combat.Movement.Paused || !TryGetLiving(id, out var participant) || participant.PendingShot.HasValue ||
+                (participant.Ai != null && participant != Piloted))
                 return false;
             participant.PendingShot = participant == Piloted ? ShotOrigin.Manual : ShotOrigin.Automatic;
             return true;
         }
 
-        private Participant Add(MixedShipProfile profile, ShipSide side, float x, float z)
+        private Participant Add(MixedShipProfile profile, ShipSide side, float x, float z, float y = 0)
         {
             var orientation = side == ShipSide.Player ? Quaternion.identity : Quaternion.Euler(0, 180, 0);
             var velocity = Lane == MixedLane.Battle ? Vector3.right * 5f : Vector3.zero;
-            var pose = new ShipKinematics(new Vector3(x, 0, z), orientation, velocity, Vector3.zero);
-            var participant = new Participant(Combat.AddShip(profile.Configuration, pose, side), profile.ContactClass);
+            var pose = new ShipKinematics(new Vector3(x, y, z), orientation, velocity, Vector3.zero);
+            var ai = Lane == MixedLane.Autonomous
+                ? new FleetCombatAi(side == ShipSide.Player ? CombatTask.DefendArea : CombatTask.Engage,
+                    DiagnosticLoadout)
+                : null;
+            var participant = new Participant(Combat.AddShip(profile.Configuration, pose, side), profile.ContactClass,
+                byId.Count, ai);
             byId.Add(participant.Id, participant);
             return participant;
         }
 
         private void BeforeMovement(int step)
         {
+            for (int i = 0; i < participants.Length; i++)
+            {
+                starts[i] = participants[i].Motor.Snapshot;
+                if (contacts != null)
+                    contacts[i] = CombatContact.Observe(starts[i], participants[i].Class);
+            }
+
             float phase = (float)(step * MovementSimulation.StepSeconds * 0.55);
             for (int i = 0; i < participants.Length; i++)
             {
                 var participant = participants[i];
-                var snapshot = starts[i] = participant.Motor.Snapshot;
-                if (!participant.Alive)
+                var snapshot = starts[i];
+                if (snapshot.Resources.LifeStatus != ShipLifeStatus.Alive)
                     continue;
 
                 var requested = participant.PendingShot;
                 participant.PendingShot = null;
+                ShipIntent intent;
+                ShotOrigin origin;
                 if (participant == Piloted)
                 {
-                    participant.Motor.Command = pilotFlight.Consume(snapshot.Stats.Motion);
-                    if (pilotFlight.TriggerHeld)
-                        requested ??= ShotOrigin.Manual;
+                    intent = new ShipIntent(pilotFlight.Consume(snapshot.Stats.Motion), pilotFlight.TriggerHeld);
+                    origin = ShotOrigin.Manual;
                 }
                 else
                 {
-                    if (Lane == MixedLane.Battle)
-                        MoveLaterally(participant.Motor, snapshot, phase);
-                    else
-                        participant.Motor.Command = default;
-                    if (Lane == MixedLane.Battle || (participant == Lead && LeadTriggerHeld))
-                        requested ??= ShotOrigin.Automatic;
+                    intent = participant.Ai == null
+                        ? new ShipIntent(Lane == MixedLane.Battle ? MoveLaterally(snapshot, phase) : default,
+                            Lane == MixedLane.Battle || (participant == Lead && LeadTriggerHeld))
+                        : AutomaticIntent(participant.Ai, snapshot, contacts[i], step);
+                    origin = ShotOrigin.Automatic;
                 }
-                if (requested is ShotOrigin origin)
-                    TryFire(participant, snapshot, origin, step);
+                ApplyIntent(participant, snapshot, intent, requested ?? (intent.Fire ? origin : null), step);
             }
         }
 
-        private static void MoveLaterally(ShipMotor motor, ShipSnapshot snapshot, float phase)
+        private ShipIntent AutomaticIntent(FleetCombatAi ai, ShipSnapshot source, CombatContact own, int step)
+        {
+            var tracked = byId.TryGetValue(ai.Target, out var target) ? contacts[target.Index] : default;
+            return ai.Update(step, own, source.Kinematics, source.Stats.Motion, contacts, tracked, obstacle);
+        }
+
+        private void ApplyIntent(Participant participant, ShipSnapshot snapshot, ShipIntent intent,
+            ShotOrigin? requested, int step)
+        {
+            participant.Motor.Command = intent.Movement;
+            if (requested.HasValue)
+                TryFire(participant, snapshot, requested.Value, step);
+        }
+
+        private static MovementCommand MoveLaterally(ShipSnapshot snapshot, float phase)
         {
             var motion = snapshot.Stats.Motion;
             float acceleration = 5f * motion.DragRate * Mathf.Cos(phase) - 2.75f * Mathf.Sin(phase);
             var force = Vector3.right * (acceleration * motion.MassKilograms);
             var localAxes = Quaternion.Inverse(snapshot.Kinematics.Orientation) * force / motion.LateralThrust;
-            motor.Command = new MovementCommand(localAxes, Vector3.zero);
+            return new MovementCommand(localAxes, Vector3.zero);
         }
 
         private void TryFire(Participant participant, ShipSnapshot source, ShotOrigin origin, int step)
@@ -273,7 +334,7 @@ namespace FleetSurvival.Combat
 
             var pose = source.Kinematics;
             var forward = pose.Orientation * Vector3.forward;
-            var muzzle = pose.Position + forward * (source.Stats.Motion.LengthMetres / 2 + 0.5f);
+            var muzzle = FixedGun.Muzzle(pose, source.Stats.Motion);
             if (muzzle.sqrMagnitude > ContinuousContact.Arena * ContinuousContact.Arena ||
                 !Combat.TrySpend(source.Id, MixedGun.Cost, step))
                 return;

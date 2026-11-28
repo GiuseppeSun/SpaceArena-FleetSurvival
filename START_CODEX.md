@@ -76,4 +76,8 @@ FS-P0-04 принят владельцем 28 ноября 2026 года. Для
 
 ## Ручное пилотирование FS-P1-02
 
-Статус READY_FOR_REVIEW. Запустите `./Builds/FS-P1-02/Windows-x64/FleetSurvival.exe` или откройте `Assets/Scenes/MixedFleetArena.unity` в редакторе. В Observer выберите живого союзника через Tab или ЛКМ и нажмите J. F4 меняет вид, Page Up / Page Down перебирают живых союзников, Space ставит симуляцию на паузу. Для сборки вызовите `FleetSurvival.Editor.GunWindowsBuild.BuildP1Pilot` в Unity с целью Win64. [Полное управление и протокол ручной приёмки](REPORTS/FS-P1-02.md)
+Статус ACCEPTED. Владелец подтвердил ручную приёмку 28 ноября 2026 года. Запустите `./Builds/FS-P1-02/Windows-x64/FleetSurvival.exe` или откройте `Assets/Scenes/MixedFleetArena.unity` в редакторе. В Observer выберите живого союзника через Tab или ЛКМ и нажмите J. F4 меняет вид, Page Up / Page Down перебирают живых союзников, Space ставит симуляцию на паузу. Для сборки вызовите `FleetSurvival.Editor.GunWindowsBuild.BuildP1Pilot` в Unity с целью Win64. [Полное управление и протокол ручной приёмки](REPORTS/FS-P1-02.md)
+
+## Автономный бой FS-P1-03
+
+Статус READY_FOR_REVIEW. Запустите `./Builds/FS-P1-03/Windows-x64/FleetSurvival.exe` или откройте `Assets/Scenes/AutonomousFleetArena.unity` в редакторе. Player начинает бой 3 на 3 в Observer. Tab или ЛКМ выбирают корабль, F включает сопровождение, J передаёт ручное управление выбранным союзником и освобождает его из FP или TP. Для сборки вызовите `FleetSurvival.Editor.GunWindowsBuild.BuildP1Ai` с целью Win64. [Тактика, результаты и порядок приёмки](REPORTS/FS-P1-03.md)
