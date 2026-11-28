@@ -78,6 +78,7 @@ namespace FleetSurvival.Combat
         internal static readonly Vector3 BaseSize = new(28, 16, 12);
         internal readonly CombatRun Combat = new();
         internal SurvivalRun Survival { get; }
+        internal FleetRights FleetRights { get; }
         internal Participant DreadnoughtUnit => Survival == null ? null : participants[1];
         internal int EnemiesRemaining => Survival?.EnemiesRemaining ?? 0;
         internal BattleRating DiagnosticHeavyRating { get; }
@@ -152,6 +153,7 @@ namespace FleetSurvival.Combat
                 assignments = new PrimaryTargetAssignments();
                 participants = new Participant[SurvivalRun.SlotCount];
                 participants[0] = Add(MixedShipProfile.LaserFighter, ShipSide.Player, 0, -SurvivalRun.FighterDistance);
+                FleetRights = new FleetRights(Survival, CountLivingAllies);
                 var basePose = new ShipKinematics(Vector3.zero, Quaternion.identity, Vector3.zero, Vector3.zero);
                 var motor = Combat.AddShip(Dreadnought.Configuration, basePose, ShipSide.Player, Dreadnought.Size);
                 var rating = BattleRatingCalculator.Stock.Calculate(motor.Snapshot.Stats, Dreadnought.Mounts,
@@ -367,6 +369,21 @@ namespace FleetSurvival.Combat
                 return false;
             participant.Ai.OrderMove(position);
             return true;
+        }
+
+        private int CountLivingAllies(DefinitionId hull)
+        {
+            int alive = 0;
+            foreach (var participant in participants)
+            {
+                if (participant == null || participant.Stationary)
+                    continue;
+                var ship = participant.Motor.Snapshot;
+                if (ship.Side == ShipSide.Player && ship.Resources.LifeStatus == ShipLifeStatus.Alive &&
+                    ship.Configuration.Hull.Id == hull)
+                    alive++;
+            }
+            return alive;
         }
 
         internal LiveFleetStrength LiveStrength(ShipSide side)

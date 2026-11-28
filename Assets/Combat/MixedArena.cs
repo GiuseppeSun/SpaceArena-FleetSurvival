@@ -21,6 +21,7 @@ namespace FleetSurvival.Combat
         private GunTrails trails;
         private LaserTracers laserTracers;
         private FleetHud fleetHud;
+        private FleetRightsHud fleetRightsHud;
         private ArenaSkybox skybox;
         private ArenaBoundaryView boundaryView;
         private CombatShipView[] views;
@@ -123,6 +124,7 @@ namespace FleetSurvival.Combat
             SetView(MixedView.Observer);
             ClearLane();
             run = new MixedRun(lane, lane == MixedLane.Autonomous ? load?.Profile : null);
+            fleetRightsHud = run.FleetRights == null ? null : new FleetRightsHud();
             simulationTime = run.Survival?.Time ?? new SimulationTime();
             repairFraction = 1f;
             advanceStep = run.Combat.AdvanceStep;
@@ -662,7 +664,10 @@ namespace FleetSurvival.Combat
                 RunPhase.Terminal => "Завершение",
                 _ => "Подготовка"
             };
-            GUILayout.BeginArea(new Rect(12, 12, Mathf.Min(465, Screen.width - 24), showPanel ? 290 : 222), GUI.skin.box);
+            const int inset = 12;
+            int width = Mathf.Min(465, Screen.width - 2 * inset);
+            int height = showPanel ? 290 : 222;
+            GUILayout.BeginArea(new Rect(inset, inset, width, height), GUI.skin.box);
             GUILayout.Label($"{phase}   |   {run.Combat.Movement.TimeSeconds:F1} с   |   Металлолом {economy.Balance:N0}");
             GUILayout.Label($"База   |   Щит {resources.Shield:N0} / {station.Stats.MaxShield:N0} МДж   " +
                 $"Корпус {resources.Hull:N0} / {station.Stats.MaxHull:N0} HP");
@@ -700,6 +705,11 @@ namespace FleetSurvival.Combat
                 GUILayout.Label("F4 камера    Space пауза    ↑ / ↓ скорость    F3 подсказки");
             }
             GUILayout.EndArea();
+
+            int fleetTop = height + inset + 4;
+            int fleetHeight = Mathf.Min(275, Screen.height - fleetTop - inset);
+            if (fleetHeight > 30)
+                fleetRightsHud.Draw(run.FleetRights, new Rect(inset, fleetTop, width, fleetHeight), !pilotInput.Enabled);
 
             if (start && run.StartBattle())
                 RefreshSpawnViews();

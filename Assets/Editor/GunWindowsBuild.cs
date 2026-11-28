@@ -39,6 +39,8 @@ namespace FleetSurvival.Editor
 
         public static void BuildP2Economy() => BuildAt("FS-P2-02", "Assets/Scenes/SurvivalArena.unity");
 
+        public static void BuildP2FleetRights() => BuildAt("FS-P2-03", "Assets/Scenes/SurvivalArena.unity");
+
         private static void BuildAt(string stage, string startupScene, string define = null)
         {
             if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.StandaloneWindows64 ||

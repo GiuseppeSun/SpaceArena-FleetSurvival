@@ -1,0 +1,23 @@
+{
+  "confirmationThreshold": 15000,
+  "hulls": [
+    {
+      "hullId": "hull.test.laser.fighter",
+      "displayName": "Истребитель",
+      "initiallyUnlocked": true,
+      "startingSlots": 1,
+      "startingDesired": 1,
+      "unlockCost": 0,
+      "additionalSlotCost": 500
+    },
+    {
+      "hullId": "hull.test.laser.frigate",
+      "displayName": "Фрегат",
+      "initiallyUnlocked": false,
+      "startingSlots": 0,
+      "startingDesired": 0,
+      "unlockCost": 20000,
+      "additionalSlotCost": 15000
+    }
+  ]
+}

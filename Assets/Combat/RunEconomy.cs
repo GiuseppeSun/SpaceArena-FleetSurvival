@@ -144,7 +144,7 @@ namespace FleetSurvival.Combat
                 ship.Resources.WeaponEnergyJoules, ship.Resources.LifeStatus));
         }
 
-        private bool TrySpend(Guid command, BigInteger cost, Action apply)
+        internal bool TrySpend(Guid command, BigInteger cost, Action apply)
         {
             if (run.Phase == RunPhase.Terminal || command == Guid.Empty || !spendingCommands.Add(command) ||
                 cost <= BigInteger.Zero || cost > Balance)
