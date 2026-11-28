@@ -84,4 +84,8 @@ FS-P0-04 принят владельцем 28 ноября 2026 года. Для
 
 ## Автономный бой FS-QOL-01
 
-Статус READY_FOR_REVIEW. Запустите `./Builds/FS-QOL-01/Windows-x64/FleetSurvival.exe` или откройте `Assets/Scenes/AutonomousFleetArena.unity` в редакторе. В Observer начинается бой 13 на 13. Tab или ЛКМ выбирают корабль, F включает сопровождение, J передаёт ручное управление выбранным союзником и освобождает его из FP или TP. T переключает трассеры, F3 скрывает или показывает компактный блок управления. Для сборки вызовите `FleetSurvival.Editor.GunWindowsBuild.BuildQol` с целью Win64. [Характеристики, проверки и порядок ручной приёмки](REPORTS/FS-QOL-01.md)
+Статус ACCEPTED. Владелец подтвердил ручную приёмку. Историческая сборка находится в `./Builds/FS-QOL-01/Windows-x64/FleetSurvival.exe`. [Отчёт](REPORTS/FS-QOL-01.md)
+
+## Автономные установки и самосохранение FS-P1-04
+
+Статус READY_FOR_REVIEW. Запустите `./Builds/FS-P1-04/Windows-x64/FleetSurvival.exe` или откройте `Assets/Scenes/AutonomousFleetArena.unity` в редакторе. В Observer начинается бой 13 на 13 с 70 независимыми установками. Лёгкий корабль под ручным управлением стреляет по ЛКМ при готовности установки. Тяжёлый продолжает стрелять автоматически. Переход в Observer возвращает движение под управление ИИ. Для сборки вызовите `FleetSurvival.Editor.GunWindowsBuild.BuildP1Mounts` с целью Win64. [Проверки и порядок ручной приёмки](REPORTS/FS-P1-04.md)
