@@ -23,6 +23,7 @@ namespace FleetSurvival.Movement
         private readonly HashSet<(int, int)> endedContacts = new();
         private readonly List<(int, int)> startedContacts = new();
         private RunInstanceIds ids = new();
+        internal RunInstanceIds RunIds => ids;
         private double queuedSeconds;
 
         public event Action<(int, int)> ContactStarted;

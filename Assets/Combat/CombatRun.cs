@@ -53,6 +53,8 @@ namespace FleetSurvival.Combat
         private readonly List<(InstanceId id, float cost, bool accepted)> resolvedSpends = new();
 
         public MovementSimulation Movement { get; } = new();
+        internal event Action<int> StepStarting;
+        internal event Action FlightPhase;
         public event Action<CombatDamage> Damaged;
         public event Action<CombatDamage> Destroyed;
         public event Action<InstanceId, float, bool> EnergySpendResolved;
@@ -68,10 +70,15 @@ namespace FleetSurvival.Combat
 
         public bool QueueDiagnosticHit(InstanceId target, float ds, float dh, InstanceId? source = null)
         {
+            return QueueHit(target, ds, dh, source, DamageCause.Diagnostic);
+        }
+
+        internal bool QueueHit(InstanceId target, float ds, float dh, InstanceId? source, DamageCause cause)
+        {
             if (!Nonnegative(ds) || !Nonnegative(dh) || !HasLivingTarget(target) ||
                 (source.HasValue && !ships.ContainsKey(source.Value.Value)))
                 return false;
-            hits.Add(new Hit(target, source, DamageCause.Diagnostic, ds, dh, hits.Count));
+            hits.Add(new Hit(target, source, cause, ds, dh, hits.Count));
             return true;
         }
 
@@ -131,23 +138,35 @@ namespace FleetSurvival.Combat
         {
             foreach (var (id, cost) in spending)
             {
-                var ship = ships[id.Value];
-                var resources = ship.Motor.Snapshot.Resources;
-                bool accepted = ship.Alive && resources.WeaponEnergyJoules >= cost;
-                if (accepted && cost > 0f)
-                {
-                    float energy = resources.WeaponEnergyJoules - cost;
-                    ship.Motor.State.SetResources(resources.Shield, resources.Hull, energy, resources.LifeStatus);
-                    ship.EnergyAfterSpend = energy;
-                    ship.LastSpendStep = previousStep;
-                }
+                bool accepted = TrySpend(id, cost, previousStep);
                 resolvedSpends.Add((id, cost, accepted));
             }
             spending.Clear();
+            StepStarting?.Invoke(previousStep);
+        }
+
+        internal bool TrySpend(InstanceId id, float cost, int previousStep, Action onAccepted = null)
+        {
+            if (!Nonnegative(cost) || !HasLivingTarget(id))
+                return false;
+            var ship = ships[id.Value];
+            var resources = ship.Motor.Snapshot.Resources;
+            if (resources.WeaponEnergyJoules < cost)
+                return false;
+            onAccepted?.Invoke();
+            if (cost > 0f)
+            {
+                float energy = resources.WeaponEnergyJoules - cost;
+                ship.Motor.State.SetResources(resources.Shield, resources.Hull, energy, resources.LifeStatus);
+                ship.EnergyAfterSpend = energy;
+                ship.LastSpendStep = previousStep;
+            }
+            return true;
         }
 
         private void ResolveStep(int step)
         {
+            FlightPhase?.Invoke();
             hits.Sort(CompareHits);
             foreach (var hit in hits)
                 ApplyHit(hit, step);

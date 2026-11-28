@@ -1,4 +1,4 @@
 {
   "name": "FleetSurvival.Combat",
-  "references": ["FleetSurvival.Core", "FleetSurvival.Movement", "FleetSurvival.MovementTestArena", "FleetSurvival.Presentation", "Unity.InputSystem"]
+  "references": ["FleetSurvival.Core", "FleetSurvival.Movement", "FleetSurvival.MovementTestArena", "FleetSurvival.Presentation", "Unity.InputSystem", "FleetSurvival.Ballistics", "Unity.Mathematics"]
 }

@@ -6,7 +6,8 @@ namespace FleetSurvival.Combat
     internal enum DamageCause
     {
         Diagnostic,
-        Ram
+        Ram,
+        Projectile
     }
 
     internal readonly struct CombatDamage
