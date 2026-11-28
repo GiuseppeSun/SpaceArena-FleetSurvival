@@ -29,7 +29,7 @@ namespace FleetSurvival.Combat
         internal Bounds LocalBounds => mesh.bounds;
 
         public CombatShipView(Transform parent, Material unlit, ShipMotor motor, Color sideColor,
-            bool bluntHull = false, WeaponMount[] mounts = null, Mesh weaponMesh = null)
+            bool bluntHull = false, WeaponMount[] mounts = null, Mesh weaponMesh = null, Vector3? box = null)
         {
             Motor = motor;
             SideColor = sideColor;
@@ -37,7 +37,18 @@ namespace FleetSurvival.Combat
             var profile = snapshot.Stats.Motion;
             root = new GameObject($"{snapshot.Side} hull");
             root.transform.SetParent(parent, false);
-            mesh = MovementArenaView.CreateHull(profile, bluntHull);
+            if (box is Vector3 size)
+            {
+                mesh = CreateWeaponMesh();
+                mesh.name = "Dreadnought hull";
+                var vertices = mesh.vertices;
+                for (int i = 0; i < vertices.Length; i++)
+                    vertices[i] = Vector3.Scale(vertices[i], size);
+                mesh.vertices = vertices;
+                mesh.RecalculateBounds();
+            }
+            else
+                mesh = MovementArenaView.CreateHull(profile, bluntHull);
             root.AddComponent<MeshFilter>().sharedMesh = mesh;
 
             palette = new[]
@@ -49,11 +60,14 @@ namespace FleetSurvival.Combat
                 Paint(unlit, sideColor * 0.65f)
             };
             renderer = root.AddComponent<MeshRenderer>();
-            renderer.sharedMaterials = palette;
+            if (box.HasValue)
+                renderer.sharedMaterial = palette[1];
+            else
+                renderer.sharedMaterials = palette;
             renderer.shadowCastingMode = ShadowCastingMode.Off;
             var target = new GameObject($"{snapshot.Side} #{snapshot.Id.Value}");
             target.transform.SetParent(root.transform, false);
-            target.transform.localScale = new Vector3(profile.RadiusMetres * 2f, profile.RadiusMetres * 2f,
+            target.transform.localScale = box ?? new Vector3(profile.RadiusMetres * 2f, profile.RadiusMetres * 2f,
                 profile.LengthMetres);
             Target = target.AddComponent<CameraTarget>();
 
@@ -72,10 +86,14 @@ namespace FleetSurvival.Combat
                 {
                     var baseSize = turret ? new Vector3(3.5f, 2.7f, 3.5f)
                         : Vector3.one * (bluntHull ? 2f : 1.05f);
-                    var basePosition = spec.Pivot - (turret ? Vector3.up * 1.25f : Vector3.zero);
+                    if (box.HasValue)
+                        baseSize = new Vector3(45f, 20f, 34f);
+                    var basePosition = box.HasValue
+                        ? spec.Pivot + Vector3.right * 8f
+                        : spec.Pivot - (turret ? Vector3.up * 1.25f : Vector3.zero);
                     AddWeaponPart(turret ? "Turret base" : "Gimbal base", basePosition, baseSize, weaponMesh, palette[2]);
                 }
-                float width = turret ? 0.85f : bluntHull ? 0.65f : 0.42f;
+                float width = box.HasValue ? 6f : turret ? 0.85f : bluntHull ? 0.65f : 0.42f;
                 barrels[i] = AddWeaponPart("Barrel", spec.Pivot, new Vector3(width, width, spec.BarrelLength),
                     weaponMesh, palette[0]);
             }
@@ -135,7 +153,7 @@ namespace FleetSurvival.Combat
                         var mount = mounts[i];
                         var direction = mount.HullDirection;
                         barrels[i].SetLocalPositionAndRotation(mount.Spec.Pivot +
-                            direction * (mount.Spec.BarrelLength * 0.5f), Quaternion.LookRotation(direction));
+                            direction * (mount.Spec.BarrelLength * 0.5f), Quaternion.LookRotation(direction, mount.Spec.Frame * Vector3.up));
                     }
             }
             bool alive = snapshot.Resources.LifeStatus == ShipLifeStatus.Alive;

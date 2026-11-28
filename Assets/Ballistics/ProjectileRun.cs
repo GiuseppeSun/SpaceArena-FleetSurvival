@@ -22,7 +22,7 @@ namespace FleetSurvival.Ballistics
         readonly TrajectoryGrid grid;
         readonly RunInstanceIds ids;
         readonly bool useGrid;
-        readonly bool elasticCapacity;
+        readonly bool elasticCapacity, protectOutsideEnemies;
         FlightEnd[] events;
         public FlightEnd[] Events => events;
         public double ArenaRadius { get; }
@@ -36,13 +36,15 @@ namespace FleetSurvival.Ballistics
         public ref readonly Projectile At(int i) => ref active[i];
 
         public ProjectileRun(int capacity,int bodyCapacity,RunInstanceIds ids,Algorithm algorithm,int cellSize,
-            double arenaRadius = ContinuousContact.Arena, bool elasticCapacity = false)
+            double arenaRadius = ContinuousContact.Arena, bool elasticCapacity = false,
+            bool protectOutsideEnemies = false)
         {
             if(capacity<=0 || bodyCapacity<=0) throw new ArgumentOutOfRangeException(nameof(capacity));
             if (!double.IsFinite(arenaRadius) || arenaRadius <= 0)
                 throw new ArgumentOutOfRangeException(nameof(arenaRadius));
             this.ids=ids ?? throw new ArgumentNullException(nameof(ids));
             this.elasticCapacity = elasticCapacity;
+            this.protectOutsideEnemies = protectOutsideEnemies;
             ArenaRadius = arenaRadius;
             active=new Projectile[capacity];
             events=new FlightEnd[capacity];
@@ -135,7 +137,9 @@ namespace FleetSurvival.Ballistics
                 {
                     int index=shortlist[j];
                     ref var b=ref bodies[index];
-                    double t=ContinuousContact.First(shot,b,limit);
+                    double t=protectOutsideEnemies && b.Side==ShipSide.Enemy
+                        ? ContinuousContact.FirstInsideArena(shot,b,limit,ArenaRadius)
+                        : ContinuousContact.First(shot,b,limit);
                     if(double.IsPositiveInfinity(t)) continue;
                     if(t<time || (t==time && Before(b,bodies[first]))) {first=index;time=t;}
                 }
@@ -185,7 +189,7 @@ namespace FleetSurvival.Ballistics
         }
 
         private static bool BlocksShot(in Projectile shot, in Body body, ContactPolicy policy)
-            => body.IsBox || (policy == ContactPolicy.Ordinary && shot.Origin == ShotOrigin.Automatic
+            => (body.IsBox && (!body.IsArmedBase || shot.Side == body.Side)) || (policy == ContactPolicy.Ordinary && shot.Origin == ShotOrigin.Automatic
                 && body.Side == shot.Side && body.ShipClass == ShipContactClass.Large);
     }
 }

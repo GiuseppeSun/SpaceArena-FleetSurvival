@@ -15,16 +15,19 @@ namespace FleetSurvival.Combat
         internal readonly WeaponTraverse Traverse;
         internal readonly Vector3 Pivot;
         internal readonly Quaternion Frame;
-        internal readonly float BarrelLength, Rate, AimCosine;
+        internal readonly float BarrelLength, Rate, AimCosine, MinElevation, MaxElevation;
         internal readonly FixedGun Gun;
         internal readonly bool AdditionalBarrel;
 
         internal WeaponMountSpec(WeaponTraverse traverse, Vector3 pivot, float yaw, float barrelLength, FixedGun gun,
-            float aimTolerance = AimToleranceDegrees, bool additionalBarrel = false)
+            float aimTolerance = AimToleranceDegrees, bool additionalBarrel = false,
+            Quaternion? frame = null, bool fullElevation = false)
         {
             Traverse = traverse;
             Pivot = pivot;
-            Frame = Quaternion.Euler(0f, yaw, 0f);
+            Frame = frame ?? Quaternion.Euler(0f, yaw, 0f);
+            MinElevation = fullElevation ? -90f : MinimumElevation;
+            MaxElevation = fullElevation ? 90f : MaximumElevation;
             BarrelLength = barrelLength;
             Gun = gun;
             AdditionalBarrel = additionalBarrel;
@@ -37,8 +40,8 @@ namespace FleetSurvival.Combat
             const float edgeEpsilon = 0.000001f;
             if (Traverse == WeaponTraverse.Gimbal)
                 return direction.z >= Mathf.Cos(GimbalHalfAngle * Mathf.Deg2Rad) - edgeEpsilon;
-            return direction.y >= Mathf.Sin(MinimumElevation * Mathf.Deg2Rad) - edgeEpsilon &&
-                direction.y <= Mathf.Sin(MaximumElevation * Mathf.Deg2Rad) + edgeEpsilon;
+            return direction.y >= Mathf.Sin(MinElevation * Mathf.Deg2Rad) - edgeEpsilon &&
+                direction.y <= Mathf.Sin(MaxElevation * Mathf.Deg2Rad) + edgeEpsilon;
         }
     }
 
@@ -97,10 +100,11 @@ namespace FleetSurvival.Combat
                 return;
             }
 
-            float aimYaw = Mathf.Atan2(aim.x, aim.z) * Mathf.Rad2Deg;
+            float aimYaw = aim.x * aim.x + aim.z * aim.z < 1e-8f && Spec.MaxElevation == 90f
+                ? yaw : Mathf.Atan2(aim.x, aim.z) * Mathf.Rad2Deg;
             float aimElevation = Mathf.Asin(Mathf.Clamp(aim.y, -1f, 1f)) * Mathf.Rad2Deg;
             var axes = Vector2.ClampMagnitude(new Vector2(Mathf.DeltaAngle(yaw, aimYaw),
-                Mathf.Clamp(aimElevation, WeaponMountSpec.MinimumElevation, WeaponMountSpec.MaximumElevation) -
+                Mathf.Clamp(aimElevation, Spec.MinElevation, Spec.MaxElevation) -
                 elevation), maxStep);
             yaw = Mathf.Repeat(yaw + axes.x + 180f, 360f) - 180f;
             elevation += axes.y;

@@ -10,7 +10,7 @@ namespace FleetSurvival.Ballistics
     public enum ShotOrigin { Diagnostic, Manual, Automatic }
     public enum ShipContactClass { Small, Large }
 
-    public enum ProjectileStyle { Laser, Cannon, Autocannon }
+    public enum ProjectileStyle { Laser, Cannon, Autocannon, CannonDreadnought }
 
     public struct Projectile
     {
@@ -42,6 +42,7 @@ namespace FleetSurvival.Ballistics
         public InstanceId Id { get; private set; }
         public ShipSide Side { get; private set; }
         public bool IsBox { get; private set; }
+        public bool IsArmedBase { get; private set; }
         public ShipContactClass ShipClass { get; private set; }
         public double3 Start, End, Min, Max;
         public double Radius, HalfSegment;
@@ -88,6 +89,13 @@ namespace FleetSurvival.Ballistics
             if (!ValidSide(side))
                 throw new ArgumentException("Invalid base side.", nameof(side));
             return CreateBox(id, min, max, side);
+        }
+
+        public static Body ArmedBase(InstanceId id, ShipSide side, double3 min, double3 max)
+        {
+            var body = DiagnosticBase(id, side, min, max);
+            body.IsArmedBase = true;
+            return body;
         }
 
         private static Body CreateBox(InstanceId id, double3 min, double3 max, ShipSide side)

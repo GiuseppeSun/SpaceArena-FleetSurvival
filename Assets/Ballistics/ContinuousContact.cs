@@ -21,6 +21,37 @@ namespace FleetSurvival.Ballistics
             return (root-along)/speed2;
         }
 
+        internal static double FirstInsideArena(in Projectile shot, in Body body, double limit, double radius)
+        {
+            double radiusSquared = radius * radius;
+            var velocity = (body.End - body.Start) / Step;
+            double startOffset = math.lengthsq(body.Start) - radiusSquared;
+            if (startOffset <= 0)
+            {
+                if (math.lengthsq(body.Start + velocity * limit) > radiusSquared)
+                    limit = Math.Min(limit, ArenaExit(body.Start, velocity, radius));
+                return First(shot, body, limit);
+            }
+
+            double speedSquared = math.lengthsq(velocity);
+            double approach = -math.dot(body.Start, velocity);
+            double discriminant = approach * approach - speedSquared * startOffset;
+            if (approach <= 0 || discriminant < 0)
+                return Miss;
+            double root = Math.Sqrt(discriminant);
+            double entry = startOffset / (approach + root);
+            if (entry > limit)
+                return Miss;
+            double exit = (approach + root) / speedSquared;
+            var shiftedShot = shot;
+            shiftedShot.Position += shot.Velocity * entry;
+            var shiftedBody = body;
+            shiftedBody.Start += velocity * entry;
+            shiftedBody.End += velocity * entry;
+            shiftedBody.Axis = AxisAt(body, entry);
+            return entry + First(shiftedShot, shiftedBody, Math.Min(limit, exit) - entry);
+        }
+
         public static double First(in Projectile shot, in Body body, double limit)
         {
             if (body.IsBox)

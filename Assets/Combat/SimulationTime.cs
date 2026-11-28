@@ -31,11 +31,20 @@ namespace FleetSurvival.Combat
         internal bool CpuLimited => Limit < Requested;
         internal bool TacticalPause { get; private set; }
         internal bool MemoryPause { get; private set; }
-        internal bool Paused => TacticalPause || MemoryPause;
+        internal bool Stopped { get; private set; }
+        internal bool Paused => TacticalPause || MemoryPause || Stopped;
         internal double PendingGameSeconds => credit;
+
+        internal void Stop()
+        {
+            Stopped = true;
+            ResetForPause();
+        }
 
         internal void ChangeSpeed(int direction)
         {
+            if (Stopped)
+                return;
             int next = Math.Clamp(speedIndex + direction, 0, Speeds.Length - 1);
             if (speedIndex == next)
                 return;
@@ -46,7 +55,7 @@ namespace FleetSurvival.Combat
 
         internal void EnterMemoryPause()
         {
-            if (MemoryPause)
+            if (Stopped || MemoryPause)
                 return;
             MemoryPause = true;
             ResetForPause();
@@ -54,6 +63,8 @@ namespace FleetSurvival.Combat
 
         internal void TogglePause(bool memorySafe)
         {
+            if (Stopped)
+                return;
             if (MemoryPause)
             {
                 if (!memorySafe)
@@ -106,7 +117,7 @@ namespace FleetSurvival.Combat
 
             long started = Clock.GetTimestamp();
             int steps = 0;
-            while (credit >= Step && steps < stepsRemaining)
+            while (!Paused && credit >= Step && steps < stepsRemaining)
             {
                 AddCredit(-Step);
                 tick();
@@ -114,6 +125,9 @@ namespace FleetSurvival.Combat
                 if (Clock.GetTimestamp() - started >= MaxWorkSeconds * Clock.Frequency)
                     break;
             }
+
+            if (Stopped)
+                return steps;
 
             tempoWall += seconds;
             tempoGame += steps * Step;
@@ -127,7 +141,7 @@ namespace FleetSurvival.Combat
 
         internal void RecordCost(double milliseconds)
         {
-            if (!double.IsFinite(milliseconds) || milliseconds <= 0)
+            if (Stopped || !double.IsFinite(milliseconds) || milliseconds <= 0)
                 return;
 
             while (samples.Count > 0 && (wallTime - samples.Peek().time >= 1 || samples.Count == 512))

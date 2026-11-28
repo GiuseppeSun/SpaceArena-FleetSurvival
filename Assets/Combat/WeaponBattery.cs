@@ -83,7 +83,7 @@ namespace FleetSurvival.Combat
         {
             if (step >= nextSearch)
             {
-                RefreshCandidates(own, contacts, task, obstacle.center);
+                RefreshCandidates(own, contacts, task, obstacle);
                 nextSearch = step + FleetCombatAi.TacticalTicks;
             }
 
@@ -93,7 +93,7 @@ namespace FleetSurvival.Combat
                 // Large allies can block automatic fire. Use their current positions for permission on this tick.
                 foreach (ref readonly var contact in contacts)
                     if (contact.Available && contact.Id != own.Id && contact.Side == own.Side &&
-                        contact.Class == ShipContactClass.Large)
+                        contact.Class == ShipContactClass.Large && !contact.StationaryBase)
                         blockers[blockerCount++] = contact;
             }
 
@@ -109,7 +109,7 @@ namespace FleetSurvival.Combat
                 CombatContact target = default;
                 if (own.Available)
                 {
-                    if (TryAim(spec, pose, pivot, frame, own.Side, primary, alliedBlockers, obstacle, arenaRadius, out aim))
+                    if (TryAim(spec, pose, pivot, frame, own, primary, alliedBlockers, obstacle, arenaRadius, out aim))
                         target = primary;
                     else
                     {
@@ -117,7 +117,7 @@ namespace FleetSurvival.Combat
                         {
                             ref readonly var option = ref contacts[candidates[j].Index];
                             if (option.Id == primary.Id || option.Id.Value != candidates[j].Id ||
-                                !TryAim(spec, pose, pivot, frame, own.Side, option, alliedBlockers, obstacle, arenaRadius, out aim))
+                                !TryAim(spec, pose, pivot, frame, own, option, alliedBlockers, obstacle, arenaRadius, out aim))
                                 continue;
                             target = option;
                             break;
@@ -130,7 +130,8 @@ namespace FleetSurvival.Combat
                     continue;
 
                 var actual = frame * mount.LocalDirection;
-                mount.CheckActualLine(CombatTargeting.HasFiringLine(pivot + actual * spec.BarrelLength,
+                mount.CheckActualLine(ClearsBarrel(own, pivot, actual, spec.BarrelLength, obstacle) &&
+                    CombatTargeting.HasFiringLine(pivot + actual * spec.BarrelLength,
                     pose.LinearVelocity + actual * spec.Gun.Speed, target, spec.Gun, alliedBlockers, obstacle, arenaRadius));
                 if (mount.ReadySince >= 0)
                 {
@@ -160,7 +161,7 @@ namespace FleetSurvival.Combat
         }
 
         private void RefreshCandidates(in CombatContact own, ReadOnlySpan<CombatContact> contacts,
-            CombatTask task, Vector3 defendedPoint)
+            CombatTask task, Bounds obstacle)
         {
             candidateCount = 0;
             // Include the maximum relative travel before the next refresh, so a new in-range contact can be used.
@@ -169,27 +170,32 @@ namespace FleetSurvival.Combat
             {
                 ref readonly var contact = ref contacts[i];
                 if (contact.Available && contact.Side != own.Side &&
-                    (contact.Position - own.Position).sqrMagnitude <= range * range)
-                    candidates[candidateCount++] = new Candidate(i, CombatTargeting.Cost(own, contact, task, defendedPoint),
+                    (contact.ForAim(own.Position, obstacle).Position - own.Position).sqrMagnitude <= range * range)
+                    candidates[candidateCount++] = new Candidate(i, CombatTargeting.Cost(own, contact, task, obstacle.center),
                         contact.Id.Value);
             }
             Array.Sort(candidates, 0, candidateCount);
         }
 
+        private static bool ClearsBarrel(in CombatContact own, Vector3 pivot, Vector3 direction, float length,
+            Bounds obstacle) => !own.StationaryBase ||
+            !obstacle.IntersectRay(new Ray(pivot, direction), out float distance) || distance > length;
+
         private static bool TryAim(in WeaponMountSpec spec, in ShipKinematics pose, Vector3 pivot, Quaternion frame,
-            ShipSide side, in CombatContact target, ReadOnlySpan<CombatContact> blockers, Bounds obstacle,
+            in CombatContact own, in CombatContact target, ReadOnlySpan<CombatContact> blockers, Bounds obstacle,
             double arenaRadius, out Vector3 aim)
         {
             aim = default;
-            var offset = target.Position - pivot;
+            var offset = target.ForAim(pivot, obstacle).Position - pivot;
             float outerRange = spec.Gun.Range + spec.BarrelLength;
-            if (!target.Available || target.Side == side || offset.sqrMagnitude > outerRange * outerRange ||
+            if (!target.Available || target.Side == own.Side || offset.sqrMagnitude > outerRange * outerRange ||
                 !InterceptSolver.TrySolve(offset, target.Velocity - pose.LinearVelocity, spec.Gun.Speed,
                     spec.Gun.Lifetime, spec.BarrelLength, out var solution))
                 return false;
 
             aim = Quaternion.Inverse(frame) * solution.Direction;
-            return spec.Contains(aim) && CombatTargeting.HasFiringLine(pivot + solution.Direction * spec.BarrelLength,
+            return spec.Contains(aim) && ClearsBarrel(own, pivot, solution.Direction, spec.BarrelLength, obstacle) &&
+                CombatTargeting.HasFiringLine(pivot + solution.Direction * spec.BarrelLength,
                 pose.LinearVelocity + solution.Direction * spec.Gun.Speed, target, spec.Gun, blockers, obstacle, arenaRadius);
         }
     }

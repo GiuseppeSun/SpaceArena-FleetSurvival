@@ -8,7 +8,7 @@ using UnityEngine;
 
 namespace FleetSurvival.Combat
 {
-    internal enum MixedLane { Battle, SmallAlly, LargeAlly, AlliedBase, Autonomous }
+    internal enum MixedLane { Battle, SmallAlly, LargeAlly, AlliedBase, Autonomous, Survival }
 
     internal readonly struct FleetComposition
     {
@@ -56,6 +56,8 @@ namespace FleetSurvival.Combat
             internal readonly FleetCombatAi Ai;
             internal readonly WeaponBattery Battery;
             internal InstanceId Id => Motor.Snapshot.Id;
+            internal bool Returning;
+            internal bool Stationary => Motor.Stationary;
             internal bool Alive => Motor.Snapshot.Resources.LifeStatus == ShipLifeStatus.Alive;
             internal ShotOrigin? PendingShot;
             internal long NextShotMilliseconds;
@@ -73,6 +75,12 @@ namespace FleetSurvival.Combat
 
         internal static readonly Vector3 BaseSize = new(28, 16, 12);
         internal readonly CombatRun Combat = new();
+        internal SurvivalRun Survival { get; }
+        internal Participant DreadnoughtUnit => Survival == null ? null : participants[1];
+        internal int EnemiesRemaining { get; private set; }
+        internal bool PilotAutopilot => Piloted?.Returning == true;
+        internal bool PilotBoundaryWarning => Survival != null && Piloted != null &&
+            Piloted.Motor.Snapshot.Kinematics.Position.magnitude >= ArenaRadius - SurvivalRun.WarningDistance;
         internal readonly ProjectileRun Flights;
         internal readonly MixedLane Lane;
         internal readonly Vector3 BaseCenter;
@@ -84,8 +92,8 @@ namespace FleetSurvival.Combat
         internal Participant EnemyFrigate => participants[usesLaser ? participants.Length / 2 + autonomousBudget.Fighters : 3];
         internal Participant EnemyFighter => participants[usesLaser ? participants.Length / 2 : 4];
         internal IReadOnlyList<Participant> Participants => participants;
-        internal int MountCount { get; }
-        internal int GunCount { get; }
+        internal int MountCount { get; private set; }
+        internal int GunCount { get; private set; }
         internal int LiveShips { get; private set; }
         internal int LiveMounts { get; private set; }
         internal int Replacements { get; private set; }
@@ -124,16 +132,33 @@ namespace FleetSurvival.Combat
         private readonly bool usesLaser, mixedWeapons;
         private readonly MixedPilotFlight pilotFlight = new();
 
-        internal MixedRun(MixedLane lane, FleetLoadProfile? load = null)
+        internal MixedRun(MixedLane lane, FleetLoadProfile? load = null, int? survivalSeed = null)
         {
             Lane = lane;
-            usesLaser = lane == MixedLane.Autonomous;
-            mixedWeapons = load?.MixedWeapons == true;
-            if (load.HasValue && !usesLaser)
+            if (lane == MixedLane.Survival)
+                Survival = new SurvivalRun(survivalSeed);
+            usesLaser = lane is MixedLane.Autonomous or MixedLane.Survival;
+            mixedWeapons = Survival != null || load?.MixedWeapons == true;
+            if (load.HasValue && lane != MixedLane.Autonomous)
                 throw new ArgumentException("A load profile requires the autonomous lane.", nameof(load));
-            ArenaRadius = load.HasValue ? FleetLoadProfile.ArenaRadius : (float)ContinuousContact.Arena;
+            ArenaRadius = Survival != null ? SurvivalRun.ArenaRadius :
+                load.HasValue ? FleetLoadProfile.ArenaRadius : (float)ContinuousContact.Arena;
             autonomousBudget = load?.PerSide ?? new FleetComposition(10, 3);
-            if (usesLaser)
+            if (Survival != null)
+            {
+                assignments = new PrimaryTargetAssignments();
+                participants = new Participant[SurvivalRun.SlotCount];
+                participants[0] = Add(MixedShipProfile.LaserFighter, ShipSide.Player, 0, -SurvivalRun.FighterDistance);
+                var basePose = new ShipKinematics(Vector3.zero, Quaternion.identity, Vector3.zero, Vector3.zero);
+                var motor = Combat.AddShip(Dreadnought.Configuration, basePose, ShipSide.Player, Dreadnought.Size);
+                participants[1] = new Participant(motor, ShipContactClass.Large, 1, null,
+                    new WeaponBattery(Dreadnought.Mounts, participants.Length));
+                byId.Add(participants[1].Id, participants[1]);
+                Combat.ProtectedBase = participants[1].Id;
+                Combat.EnemyDamageRadius = ArenaRadius;
+                Combat.StepCompleted += CompleteSurvivalStep;
+            }
+            else if (usesLaser)
             {
                 assignments = new PrimaryTargetAssignments();
                 if (load?.RandomSpawn == true)
@@ -176,33 +201,149 @@ namespace FleetSurvival.Combat
                 participants = new[] { lead, wing, frigate, enemyFrigate, enemyFighter };
             }
 
-            BaseCenter = lane == MixedLane.Autonomous ? new Vector3(-125, 0, -35)
+            BaseCenter = Survival != null ? Vector3.zero : lane == MixedLane.Autonomous ? new Vector3(-125, 0, -35)
                 : new Vector3(lane == MixedLane.AlliedBase ? -25 : 64, 0, 72);
-            obstacle = new Bounds(BaseCenter, BaseSize);
+            obstacle = new Bounds(BaseCenter, Survival != null ? Dreadnought.Size : BaseSize);
             var ids = Combat.Movement.RunIds;
-            BaseId = ids.Issue();
-            diagnosticBase = Body.DiagnosticBase(BaseId, ShipSide.Player,
-                (float3)(BaseCenter - BaseSize / 2), (float3)(BaseCenter + BaseSize / 2));
-            Combat.Movement.AddObstacle(BaseCenter, BaseSize);
+            if (Survival != null)
+            {
+                BaseId = DreadnoughtUnit.Id;
+                diagnosticBase = Body.ArmedBase(BaseId, ShipSide.Player, (float3)obstacle.min, (float3)obstacle.max);
+            }
+            else
+            {
+                BaseId = ids.Issue();
+                diagnosticBase = Body.DiagnosticBase(BaseId, ShipSide.Player, (float3)obstacle.min, (float3)obstacle.max);
+                Combat.Movement.AddObstacle(BaseCenter, BaseSize);
+            }
 
             int projectileSlots = 0;
             foreach (var participant in participants)
             {
+                if (participant == null)
+                    continue;
                 MountCount += participant.Battery?.InstallationCount ?? 1;
                 GunCount += participant.Battery?.Mounts.Length ?? 1;
                 projectileSlots += participant.Battery?.ProjectileSlots ?? MixedGun.SlotsPerMount(MixedGun.Lifetime);
             }
-            Capacity = new MixedCapacity(participants.Length + 1, projectileSlots);
+            if (Survival != null)
+                projectileSlots += SurvivalRun.LightEnemies * Lead.Battery.ProjectileSlots +
+                    SurvivalRun.HeavyEnemies * new WeaponBattery(FleetMounts.MixedHeavy, participants.Length).ProjectileSlots;
+            Capacity = new MixedCapacity(participants.Length + (Survival == null ? 1 : 0), projectileSlots);
             starts = new ShipSnapshot[participants.Length];
-            contacts = lane == MixedLane.Autonomous ? new CombatContact[participants.Length] : null;
+            contacts = usesLaser ? new CombatContact[participants.Length] : null;
             bodies = new Body[Capacity.BodySlots];
-            LiveShips = participants.Length;
+            LiveShips = byId.Count;
             LiveMounts = MountCount;
             Flights = new ProjectileRun(Capacity.ProjectileSlots, Capacity.BodySlots, ids, Algorithm.Grid, 128,
-                ArenaRadius, elasticCapacity: load.HasValue);
+                ArenaRadius, elasticCapacity: load.HasValue, protectOutsideEnemies: Survival != null);
             Combat.StepStarting += BeforeMovement;
             Combat.FlightPhase += ResolveFlights;
             Combat.Destroyed += OnDestroyed;
+        }
+
+        internal bool Allows(RunAction action) => Survival?.Allows(action) ?? true;
+
+        internal bool StartBattle()
+        {
+            if (Survival == null || !Allows(RunAction.StartBattle))
+                return false;
+
+            var direction = Survival.NextEnemyDirection();
+            var right = CombatNavigation.Perpendicular(direction);
+            var up = Vector3.Cross(direction, right);
+            var center = direction * SurvivalRun.EnemyDistance;
+            var spawns = new ShipKinematics[SurvivalRun.SlotCount - SurvivalRun.FirstEnemy];
+            var overlap = new Collider[1];
+            Physics.SyncTransforms();
+            for (int i = 0; i < spawns.Length; i++)
+            {
+                var motion = EnemyProfile(i).Configuration.Hull.Motion;
+                // Fixed spacing in the tangent plane keeps new hulls disjoint, including after
+                // a radial adjustment around a surviving ship.
+                var position = center + right * ((i % 5 - 2) * 440f) + up * ((i / 5 - 1.5f) * 440f);
+                var orientation = Quaternion.LookRotation(-position.normalized, up);
+                while (!Combat.Movement.IsSpawnFree(position, orientation, motion, overlap))
+                {
+                    position += direction * 100f;
+                    orientation = Quaternion.LookRotation(-position.normalized, up);
+                }
+                spawns[i] = new ShipKinematics(position, orientation, Vector3.zero, Vector3.zero);
+            }
+
+            for (int i = 0; i < spawns.Length; i++)
+            {
+                int slot = SurvivalRun.FirstEnemy + i;
+                var previous = participants[slot];
+                if (previous != null)
+                {
+                    byId.Remove(previous.Id);
+                    Combat.ForgetDestroyedShip(previous.Id);
+                    MountCount -= previous.Battery.InstallationCount;
+                    GunCount -= previous.Battery.Mounts.Length;
+                }
+                var enemy = Add(EnemyProfile(i), ShipSide.Enemy, spawns[i], slot);
+                participants[slot] = enemy;
+                LiveMounts += enemy.Battery.InstallationCount;
+                MountCount += enemy.Battery.InstallationCount;
+                GunCount += enemy.Battery.Mounts.Length;
+            }
+            LiveShips += spawns.Length;
+            EnemiesRemaining = spawns.Length;
+            Survival.BattleStarted();
+            return true;
+        }
+
+        private static MixedShipProfile EnemyProfile(int index) =>
+            index < SurvivalRun.LightEnemies ? MixedShipProfile.LaserFighter : MixedShipProfile.LaserFrigate;
+
+        internal bool EndRun()
+        {
+            if (Survival?.Finish(RunEnd.Voluntary) != true)
+                return false;
+            FreezeRun();
+            return true;
+        }
+
+        private void CompleteSurvivalStep()
+        {
+            if (Piloted != null)
+                UpdateBoundaryControl(Piloted, Piloted.Motor.Snapshot);
+            Survival.CompleteStep(DreadnoughtUnit.Alive, EnemiesRemaining);
+            if (Survival.Phase == RunPhase.Terminal)
+                FreezeRun();
+        }
+
+        private void FreezeRun()
+        {
+            ReleasePilot();
+            Survival.Time.Stop();
+            Combat.Movement.Paused = true;
+        }
+
+        private void UpdateBoundaryControl(Participant participant, in ShipSnapshot snapshot)
+        {
+            if (Survival == null || participant.Stationary)
+                return;
+            float radius = participant.Returning && snapshot.Side == ShipSide.Player
+                ? ArenaRadius - SurvivalRun.ReturnMargin : ArenaRadius;
+            bool returning = snapshot.Kinematics.Position.sqrMagnitude > radius * radius;
+            if (returning == participant.Returning)
+                return;
+            participant.Returning = returning;
+            if (returning)
+            {
+                assignments.Release(participant.Ai, FindContact(participant.Ai.Target));
+                participant.PendingShot = null;
+                if (participant == Piloted)
+                    ClearPilotInput();
+            }
+            else
+            {
+                participant.Ai.Resume();
+                if (participant == Piloted)
+                    pilotFlight.Adopt(snapshot);
+            }
         }
 
         internal FleetComposition NominalBudget(ShipSide side) =>
@@ -210,7 +351,7 @@ namespace FleetSurvival.Combat
 
         internal bool SetMoveOrder(InstanceId id, Vector3? position)
         {
-            if (!TryGetLiving(id, out var participant) || participant.Ai == null ||
+            if (!Allows(RunAction.ControlShips) || !TryGetLiving(id, out var participant) || participant.Ai == null ||
                 (position.HasValue && !(position.Value.sqrMagnitude <= ArenaRadius * ArenaRadius)))
                 return false;
             participant.Ai.OrderMove(position);
@@ -223,6 +364,8 @@ namespace FleetSurvival.Combat
             float shield = 0, hull = 0, energy = 0;
             foreach (var participant in participants)
             {
+                if (participant == null || participant.Stationary)
+                    continue;
                 var snapshot = participant.Motor.Snapshot;
                 if (snapshot.Side != side || snapshot.Resources.LifeStatus != ShipLifeStatus.Alive)
                     continue;
@@ -247,7 +390,8 @@ namespace FleetSurvival.Combat
 
         internal bool SetControl(InstanceId id, ShotOrigin origin)
         {
-            if (origin is not (ShotOrigin.Manual or ShotOrigin.Automatic) || !TryGetLiving(id, out var participant))
+            if (!Allows(RunAction.ControlShips) || origin is not (ShotOrigin.Manual or ShotOrigin.Automatic) ||
+                !TryGetLiving(id, out var participant) || participant.Stationary)
                 return false;
             if (origin == ShotOrigin.Automatic)
             {
@@ -278,7 +422,7 @@ namespace FleetSurvival.Combat
                 var candidate = participants[index];
                 if (candidate == Piloted)
                     return false;
-                if (SetControl(candidate.Id, ShotOrigin.Manual))
+                if (candidate != null && SetControl(candidate.Id, ShotOrigin.Manual))
                     return true;
             }
             return false;
@@ -300,7 +444,7 @@ namespace FleetSurvival.Combat
 
         internal void SamplePilot(PilotButtons held, PilotButtons pressed, Vector2 look, float screenHeight)
         {
-            if (Piloted == null || Combat.Movement.Paused)
+            if (!Allows(RunAction.ControlShips) || Piloted == null || PilotAutopilot || Combat.Movement.Paused)
                 return;
             pilotFlight.Sample(held, pressed, look, screenHeight);
             if ((pressed & PilotButtons.Fire) != 0)
@@ -309,7 +453,8 @@ namespace FleetSurvival.Combat
 
         internal bool RequestShot(InstanceId id)
         {
-            if (Combat.Movement.Paused || !TryGetLiving(id, out var participant) || participant.PendingShot.HasValue ||
+            if (!Allows(RunAction.ControlShips) || Combat.Movement.Paused || !TryGetLiving(id, out var participant) ||
+                participant.Returning || participant.PendingShot.HasValue ||
                 (usesLaser && (participant != Piloted || participant.Class != ShipContactClass.Small)))
                 return false;
             participant.PendingShot = participant == Piloted ? ShotOrigin.Manual : ShotOrigin.Automatic;
@@ -376,6 +521,8 @@ namespace FleetSurvival.Combat
                 bool allied = side == ShipSide.Player;
                 ai = new FleetCombatAi(allied ? CombatTask.DefendArea : CombatTask.Engage, specs,
                     allied ? RetreatPolicy.Allied : default, ArenaRadius, assignments);
+                if (Survival != null && !allied)
+                    ai.PreferredTarget = BaseId;
                 battery = new WeaponBattery(specs, participants.Length);
             }
             var participant = new Participant(Combat.AddShip(profile.Configuration, pose, side), profile.ContactClass,
@@ -390,10 +537,13 @@ namespace FleetSurvival.Combat
             assignments?.BeginStep();
             for (int i = 0; i < participants.Length; i++)
             {
-                starts[i] = participants[i].Motor.Snapshot;
+                var participant = participants[i];
+                if (participant == null)
+                    continue;
+                starts[i] = participant.Motor.Snapshot;
                 if (contacts != null)
                 {
-                    contacts[i] = CombatContact.Observe(starts[i], participants[i].Class, ArenaRadius);
+                    contacts[i] = CombatContact.Observe(starts[i], participant.Class, ArenaRadius, participant.Stationary);
                     assignments.Observe(contacts[i]);
                 }
             }
@@ -403,7 +553,7 @@ namespace FleetSurvival.Combat
             {
                 var participant = participants[i];
                 var snapshot = starts[i];
-                if (snapshot.Resources.LifeStatus != ShipLifeStatus.Alive)
+                if (participant == null || snapshot.Resources.LifeStatus != ShipLifeStatus.Alive)
                     continue;
 
                 var requested = participant.PendingShot;
@@ -429,10 +579,25 @@ namespace FleetSurvival.Combat
             bool piloted, bool requested, int step)
         {
             long started = MeasureSubsystems ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+            if (participant.Stationary)
+            {
+                var target = CombatTargeting.Select(own, default, contacts, CombatTask.DefendArea, obstacle.center);
+                participant.Battery.Track(step, source.Kinematics, own, target, contacts, CombatTask.DefendArea,
+                    obstacle, ShotOrigin.Automatic, true, ArenaRadius);
+                participant.Battery.Resolve(Combat, Flights, source, ShotOrigin.Automatic, step);
+                return;
+            }
+
             var ai = participant.Ai;
+            UpdateBoundaryControl(participant, source);
+            if (participant.Returning)
+            {
+                participant.Motor.Command = ai.ReturnInside(source, participant.Class);
+                return;
+            }
             var tracked = FindContact(ai.Target);
-            int perSide = contacts.Length / 2;
-            var opponents = contacts.AsSpan(own.Side == ShipSide.Player ? perSide : 0, perSide);
+            int firstEnemy = Survival != null ? SurvivalRun.FirstEnemy : contacts.Length / 2;
+            var opponents = own.Side == ShipSide.Player ? contacts.AsSpan(firstEnemy) : contacts.AsSpan(0, firstEnemy);
             CombatContact primary;
             if (piloted)
             {
@@ -498,8 +663,10 @@ namespace FleetSurvival.Combat
             int count = 0;
             for (int i = 0; i < participants.Length; i++)
                 if (starts[i].Resources.LifeStatus == ShipLifeStatus.Alive)
-                    bodies[count++] = Body.FromSnapshots(starts[i], participants[i].Motor.Snapshot, participants[i].Class);
-            bodies[count++] = diagnosticBase;
+                    bodies[count++] = participants[i].Stationary ? diagnosticBase :
+                        Body.FromSnapshots(starts[i], participants[i].Motor.Snapshot, participants[i].Class);
+            if (Survival == null)
+                bodies[count++] = diagnosticBase;
             Flights.AdvanceOrdinary(bodies, count);
 
             for (int i = 0; i < Flights.EventCount; i++)
@@ -525,11 +692,12 @@ namespace FleetSurvival.Combat
         {
             var participant = byId[damage.After.Id];
             if (participant.Ai != null)
-            {
                 assignments.Release(participant.Ai, FindContact(participant.Ai.Target));
+            if (usesLaser)
                 assignments.RemoveTarget(participant.Id, damage.After.Side);
-                participant.Ai.ForgetTarget();
-            }
+            participant.Ai?.ForgetTarget();
+            if (Survival != null && damage.After.Side == ShipSide.Enemy)
+                EnemiesRemaining--;
             participant.PendingShot = null;
             if (participant == Piloted)
                 ReleasePilot();

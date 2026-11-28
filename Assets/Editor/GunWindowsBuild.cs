@@ -35,6 +35,8 @@ namespace FleetSurvival.Editor
 
         public static void BuildQol2() => BuildAt("FS-QOL-02", AutonomousScene, "FS_QOL_02_PLAYER");
 
+        public static void BuildP2() => BuildAt("FS-P2-01", "Assets/Scenes/SurvivalArena.unity");
+
         private static void BuildAt(string stage, string startupScene, string define = null)
         {
             if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.StandaloneWindows64 ||

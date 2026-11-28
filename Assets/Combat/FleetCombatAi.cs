@@ -33,6 +33,7 @@ namespace FleetSurvival.Combat
         private Vector3? moveOrder;
 
         internal InstanceId Target { get; private set; }
+        internal InstanceId PreferredTarget { get; set; }
         internal CombatManeuver Maneuver => retreating ? CombatManeuver.Retreat :
             moveOrder.HasValue ? CombatManeuver.MoveOrder : combatManeuver;
         internal float MainRange => main.Range;
@@ -71,8 +72,7 @@ namespace FleetSurvival.Combat
                 return tracked;
             var ledger = piloted ? null : assignments;
             var target = own.Available
-                ? ledger?.Choose(this, own, tracked, contacts, defendedPoint) ??
-                    CombatTargeting.Select(own, Target, contacts, Task, defendedPoint)
+                ? SelectTarget(own, tracked, contacts, defendedPoint, ledger)
                 : default;
             if (target.Id != Target)
             {
@@ -83,6 +83,29 @@ namespace FleetSurvival.Combat
             Target = target.Id;
             nextTargetStep = step + TacticalTicks;
             return target;
+        }
+
+        private CombatContact SelectTarget(in CombatContact own, in CombatContact tracked,
+            ReadOnlySpan<CombatContact> contacts, Vector3 defendedPoint, PrimaryTargetAssignments ledger)
+        {
+            if (PreferredTarget.IsValid)
+                foreach (ref readonly var contact in contacts)
+                    if (contact.Id == PreferredTarget && contact.Available)
+                        return contact;
+            return ledger?.Choose(this, own, tracked, contacts, defendedPoint) ??
+                CombatTargeting.Select(own, Target, contacts, Task, defendedPoint);
+        }
+
+        internal MovementCommand ReturnInside(in ShipSnapshot ship, ShipContactClass hullClass)
+        {
+            var pose = ship.Kinematics;
+            var hull = ship.Stats.Motion;
+            var inward = -pose.Position.normalized;
+            desiredVelocity = inward * (hull.NominalSpeed * 0.78f);
+            var forward = pose.Orientation * Vector3.forward;
+            return hullClass == ShipContactClass.Large
+                ? PilotLargeShip(pose, hull, Turn(pose, forward, inward))
+                : PilotFighter(pose, hull, forward, inward);
         }
 
         internal void ForgetTarget()
@@ -97,7 +120,8 @@ namespace FleetSurvival.Combat
             ReadOnlySpan<CombatContact> contacts, in CombatContact tracked, Bounds obstacle,
             ReadOnlySpan<CombatContact> opponents = default)
         {
-            var target = RefreshTarget(step, own, assignments == null ? contacts : opponents, tracked, obstacle.center);
+            var target = RefreshTarget(step, own, assignments == null ? contacts : opponents, tracked, obstacle.center)
+                .ForAim(own.Position, obstacle);
             var pose = ship.Kinematics;
             var hull = ship.Stats.Motion;
             bool shouldRetreat = retreatPolicy.ShouldRetreat(ship, retreating);

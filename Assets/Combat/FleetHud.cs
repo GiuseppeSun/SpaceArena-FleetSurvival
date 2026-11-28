@@ -25,6 +25,8 @@ namespace FleetSurvival.Combat
             int selectedIndex = -1;
             for (int i = 0; i < views.Length; i++)
             {
+                if (views[i] == null)
+                    continue;
                 if (views[i].Target == selected)
                     selectedIndex = i;
                 else

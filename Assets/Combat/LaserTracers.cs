@@ -75,11 +75,12 @@ namespace FleetSurvival.Combat
                 if (depth <= camera.nearClipPlane || depth >= camera.farClipPlane)
                     continue;
 
-                bool cannon = shot.Style == ProjectileStyle.Cannon;
+                bool dreadnought = shot.Style == ProjectileStyle.CannonDreadnought;
+                bool cannon = dreadnought || shot.Style == ProjectileStyle.Cannon;
                 bool autocannon = shot.Style == ProjectileStyle.Autocannon;
                 var headIndices = shot.Style switch
                 {
-                    ProjectileStyle.Cannon => cannonHeads,
+                    ProjectileStyle.Cannon or ProjectileStyle.CannonDreadnought => cannonHeads,
                     ProjectileStyle.Autocannon => autocannonHeads,
                     _ => heads
                 };
@@ -87,6 +88,7 @@ namespace FleetSurvival.Combat
                 float pixel = depth * pixelScale;
                 float radius = (autocannon ? Mathf.Clamp(0.23f / pixel, 1f, 2f)
                     : Mathf.Clamp(0.45f / pixel, 1.65f, 4f)) * pixel;
+                if (dreadnought) radius *= 2f;
                 var direction = ((Vector3)(float3)shot.Velocity).normalized;
                 var ray = position - eye.position;
                 // Remove the component along the view ray before shaping the projected streak.
@@ -100,10 +102,10 @@ namespace FleetSurvival.Combat
                     // Keep the streak short on screen. This geometry never enters the projectile run.
                     float streak = (shot.Style switch
                     {
-                        ProjectileStyle.Cannon => Mathf.Clamp(6f * length / pixel, 3f, 8f),
+                        ProjectileStyle.Cannon or ProjectileStyle.CannonDreadnought => Mathf.Clamp(6f * length / pixel, 3f, 8f),
                         ProjectileStyle.Autocannon => Mathf.Clamp(4f * length / pixel, 2f, 6f),
                         _ => Mathf.Clamp(12f * length / pixel, 4f, 14f)
-                    }) * pixel;
+                    }) * pixel * (dreadnought ? 2f : 1f);
                     int start = vertices.Count;
                     vertices.Add(worldToLocal.MultiplyPoint3x4(position - cross));
                     vertices.Add(worldToLocal.MultiplyPoint3x4(position + cross));

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using FleetSurvival.Ballistics;
 using FleetSurvival.Core;
 using FleetSurvival.Movement;
+using UnityEngine;
 
 namespace FleetSurvival.Combat
 {
@@ -72,9 +73,13 @@ namespace FleetSurvival.Combat
             afterStep = ResolveStep;
         }
 
-        public ShipMotor AddShip(ShipConfiguration configuration, ShipKinematics initial, ShipSide side)
+        internal float? EnemyDamageRadius { get; set; }
+        internal InstanceId ProtectedBase { get; set; }
+
+        public ShipMotor AddShip(ShipConfiguration configuration, ShipKinematics initial, ShipSide side,
+            Vector3? stationaryBox = null)
         {
-            var motor = Movement.AddShip(configuration, initial, side);
+            var motor = Movement.AddShip(configuration, initial, side, stationaryBox);
             ships.Add(motor.Snapshot.Id.Value, new Participant(motor));
             return motor;
         }
@@ -95,6 +100,7 @@ namespace FleetSurvival.Combat
         {
             var shot = end.Shot;
             return end.Reason == EndReason.Hit &&
+                !(end.Target == ProtectedBase && shot.Side == ShipSide.Player) &&
                 QueueHit(end.Target, shot.Shield, shot.Hull, shot.Source, DamageCause.Projectile,
                     new ProjectileAttribution(shot.Id, shot.Side, shot.Origin));
         }
@@ -102,7 +108,8 @@ namespace FleetSurvival.Combat
         private bool QueueHit(InstanceId target, float ds, float dh, InstanceId? source, DamageCause cause,
             ProjectileAttribution? projectile = null)
         {
-            if (!Nonnegative(ds) || !Nonnegative(dh) || !HasLivingTarget(target) ||
+            if ((EnemyDamageRadius.HasValue && Movement.Paused) ||
+                !Nonnegative(ds) || !Nonnegative(dh) || !HasLivingTarget(target) ||
                 (source.HasValue && cause != DamageCause.Projectile && !ships.ContainsKey(source.Value.Value)))
                 return false;
             hits.Add(new Hit(target, source, cause, ds, dh, hits.Count, projectile: projectile));
@@ -111,7 +118,7 @@ namespace FleetSurvival.Combat
 
         public bool QueueEnergySpend(InstanceId target, float cost)
         {
-            if (!Nonnegative(cost) || !HasLivingTarget(target))
+            if ((EnemyDamageRadius.HasValue && Movement.Paused) || !Nonnegative(cost) || !HasLivingTarget(target))
                 return false;
             spending.Add((target, cost));
             return true;
@@ -125,7 +132,11 @@ namespace FleetSurvival.Combat
 
         public void AdvanceFrame(double seconds) => Movement.AdvanceFrame(seconds, beforeStep, afterStep);
 
-        internal void AdvanceStep() => Movement.AdvanceStep(beforeStep, afterStep);
+        internal void AdvanceStep()
+        {
+            if (!Movement.Paused)
+                Movement.AdvanceStep(beforeStep, afterStep);
+        }
 
         public void BeginNewRun()
         {
@@ -176,7 +187,7 @@ namespace FleetSurvival.Combat
 
         internal bool TrySpend(InstanceId id, float cost, int previousStep, Action onAccepted = null)
         {
-            if (!Nonnegative(cost) || !HasLivingTarget(id))
+            if ((EnemyDamageRadius.HasValue && Movement.Paused) || !Nonnegative(cost) || !HasLivingTarget(id))
                 return false;
             var ship = ships[id.Value];
             var resources = ship.Motor.Snapshot.Resources;
@@ -228,6 +239,9 @@ namespace FleetSurvival.Combat
                 return;
 
             var before = ship.Motor.Snapshot;
+            if (hit.Cause != DamageCause.Projectile && EnemyDamageRadius is float radius &&
+                before.Side == ShipSide.Enemy && before.Kinematics.Position.sqrMagnitude > radius * radius)
+                return;
             var res = before.Resources;
             float shield = Math.Max(0f, res.Shield - hit.Shield);
             float hullDamage = res.Shield <= 0f ? hit.Hull

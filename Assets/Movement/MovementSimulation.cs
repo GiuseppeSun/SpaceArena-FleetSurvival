@@ -44,10 +44,11 @@ namespace FleetSurvival.Movement
             physics = scene.GetPhysicsScene();
         }
 
-        public ShipMotor AddShip(ShipConfiguration configuration, ShipKinematics initial, ShipSide side = ShipSide.Player)
+        public ShipMotor AddShip(ShipConfiguration configuration, ShipKinematics initial, ShipSide side = ShipSide.Player,
+            Vector3? stationaryBox = null)
         {
             var hull = CreateActor(configuration.Hull.DisplayName);
-            var ship = new ShipMotor(hull, ids, configuration, side, initial);
+            var ship = new ShipMotor(hull, ids, configuration, side, initial, stationaryBox);
             hull.AddComponent<ContactRelay>().Simulation = this;
             ships.Add(ship);
             actors.Add(hull.GetInstanceID(), ship);
@@ -69,7 +70,7 @@ namespace FleetSurvival.Movement
                 return;
 
             queuedSeconds += seconds;
-            while (queuedSeconds + 1e-10 >= StepSeconds)
+            while (!Paused && queuedSeconds + 1e-10 >= StepSeconds)
             {
                 queuedSeconds -= StepSeconds;
                 AdvanceStep(beforeStep, afterStep);

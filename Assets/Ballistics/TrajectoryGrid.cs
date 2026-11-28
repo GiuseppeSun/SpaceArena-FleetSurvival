@@ -7,9 +7,9 @@ namespace FleetSurvival.Ballistics
     internal sealed class TrajectoryGrid
     {
         readonly Dictionary<int3,int> heads = new();
-        readonly int[] stamp, candidates;
+        readonly int[] stamp, candidates, largeBodies;
         int[] next, bodyIndex;
-        int entries, generation;
+        int entries, generation, largeCount;
         readonly int size;
 
         public TrajectoryGrid(int size,int capacity)
@@ -18,18 +18,26 @@ namespace FleetSurvival.Ballistics
             this.size=size;
             candidates=new int[capacity];
             stamp=new int[capacity];
+            largeBodies=new int[capacity];
             next=new int[capacity*16];
             bodyIndex=new int[next.Length];
         }
 
         int3 Cell(double3 point) => (int3)math.floor(point/size);
-        public long BufferBytes => 4L*(next.Length+bodyIndex.Length+candidates.Length+stamp.Length);
+        public long BufferBytes => 4L*(next.Length+bodyIndex.Length+candidates.Length+stamp.Length+largeBodies.Length);
         public void Build(Body[] bodies,int count)
         {
             heads.Clear();
             entries=0;
+            largeCount=0;
             for (int i=0;i<count;i++)
             {
+                // The stationary dreadnought spans thousands of cells. Query its swept AABB directly.
+                if (bodies[i].IsArmedBase)
+                {
+                    largeBodies[largeCount++]=i;
+                    continue;
+                }
                 int3 lo=Cell(bodies[i].Min), hi=Cell(bodies[i].Max);
                 for (int x=lo.x;x<=hi.x;x++)
                 for (int y=lo.y;y<=hi.y;y++)
@@ -54,7 +62,9 @@ namespace FleetSurvival.Ballistics
         {
             if (generation==int.MaxValue) { Array.Clear(stamp,0,stamp.Length); generation=0; }
             generation++;
-            int count=0;
+            int count=largeCount;
+            Array.Copy(largeBodies,candidates,largeCount);
+            raw+=largeCount;
             var cell=Cell(start);
             double3 delta=end-start;
             int3 step=(int3)math.sign(delta);

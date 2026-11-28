@@ -9,6 +9,7 @@ namespace FleetSurvival.Movement
         private readonly ShipState state;
         private readonly HullMotion motion;
         public Rigidbody Body { get; }
+        internal bool Stationary { get; }
         public ShipSnapshot Snapshot => state.Read();
         public Vector3 Acceleration { get; private set; }
         private MovementCommand command;
@@ -26,16 +27,22 @@ namespace FleetSurvival.Movement
         private bool IsAlive => Snapshot.Resources.LifeStatus == ShipLifeStatus.Alive;
 
         public ShipMotor(GameObject hull, RunInstanceIds ids, ShipConfiguration configuration, ShipSide side,
-            ShipKinematics initial)
+            ShipKinematics initial, Vector3? stationaryBox = null)
         {
             state = ShipState.Create(ids, configuration, side, initial);
             motion = Snapshot.Stats.Motion ?? throw new ArgumentException("A motion profile is required.", nameof(configuration));
 
             hull.transform.SetPositionAndRotation(initial.Position, initial.Orientation);
-            var capsule = hull.AddComponent<CapsuleCollider>();
-            capsule.direction = 2;
-            capsule.height = motion.LengthMetres;
-            capsule.radius = motion.RadiusMetres;
+            Stationary = stationaryBox.HasValue;
+            if (stationaryBox is Vector3 size)
+                hull.AddComponent<BoxCollider>().size = size;
+            else
+            {
+                var capsule = hull.AddComponent<CapsuleCollider>();
+                capsule.direction = 2;
+                capsule.height = motion.LengthMetres;
+                capsule.radius = motion.RadiusMetres;
+            }
 
             Body = hull.AddComponent<Rigidbody>();
             Body.mass = motion.MassKilograms;
@@ -47,10 +54,14 @@ namespace FleetSurvival.Movement
             Body.maxAngularVelocity = motion.MaxAngularSpeed;
             Body.linearVelocity = initial.LinearVelocity;
             Body.angularVelocity = initial.AngularVelocity;
+            if (Stationary)
+                Body.constraints = RigidbodyConstraints.FreezeAll;
         }
 
         public void ApplyForces(float seconds)
         {
+            if (Stationary)
+                return;
             var velocity = Body.linearVelocity;
             var drag = -Body.mass * motion.DragRate * velocity;
             Vector3 thrust;
