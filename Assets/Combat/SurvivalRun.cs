@@ -24,8 +24,15 @@ namespace FleetSurvival.Combat
         private readonly Random random;
         internal RunPhase Phase { get; private set; }
         internal RunEnd End { get; private set; }
+        internal RunEconomy Economy { get; }
+        internal int EnemiesRemaining => battle?.Remaining ?? 0;
+        private BattleGroup battle;
 
-        internal SurvivalRun(int? seed) => random = seed.HasValue ? new Random(seed.Value) : new Random();
+        internal SurvivalRun(int? seed)
+        {
+            random = seed.HasValue ? new Random(seed.Value) : new Random();
+            Economy = new RunEconomy(this);
+        }
 
         internal bool Allows(RunAction action) => action switch
         {
@@ -35,14 +42,29 @@ namespace FleetSurvival.Combat
             _ => false
         };
 
-        internal void BattleStarted() => Phase = RunPhase.Active;
+        internal void BattleStarted(ReadOnlySpan<(InstanceId id, double actualBr)> enemies)
+        {
+            if (!Allows(RunAction.StartBattle))
+                throw new InvalidOperationException("A new battle requires the preparation phase.");
+            battle = new BattleGroup(enemies);
+            Phase = RunPhase.Active;
+        }
 
-        internal void CompleteStep(bool baseAlive, int enemiesRemaining)
+        internal void EnemyDestroyed(InstanceId ship, double actualBr)
+        {
+            if (Phase == RunPhase.Active)
+                Economy.AwardKill(battle, ship, actualBr);
+        }
+
+        internal void CompleteStep(bool baseAlive)
         {
             if (!baseAlive)
                 Finish(RunEnd.BaseDestroyed);
-            else if (Phase == RunPhase.Active && enemiesRemaining == 0)
+            else if (Phase == RunPhase.Active && battle.Remaining == 0)
+            {
+                Economy.AwardCompletion(battle);
                 Phase = RunPhase.Preparation;
+            }
         }
 
         internal bool Finish(RunEnd reason)

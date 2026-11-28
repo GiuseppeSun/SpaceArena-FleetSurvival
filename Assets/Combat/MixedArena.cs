@@ -41,6 +41,7 @@ namespace FleetSurvival.Combat
         private Action advanceStep;
         private bool showTimeTests, simulatedMemory;
         private float workMilliseconds, simulatedMilliseconds;
+        private float repairFraction = 1f;
         private bool AdaptiveTime => benchmark == null || load.Scenario == "P1-06";
         internal SimulationTime TimeControl => simulationTime;
         private string loadReadout;
@@ -123,6 +124,7 @@ namespace FleetSurvival.Combat
             ClearLane();
             run = new MixedRun(lane, lane == MixedLane.Autonomous ? load?.Profile : null);
             simulationTime = run.Survival?.Time ?? new SimulationTime();
+            repairFraction = 1f;
             advanceStep = run.Combat.AdvanceStep;
             if (load?.IsBenchmark == true)
                 benchmark = new FleetBenchmark(run, load);
@@ -651,17 +653,21 @@ namespace FleetSurvival.Combat
                 GUI.color = color;
             }
 
-            var resources = run.DreadnoughtUnit.Motor.Snapshot.Resources;
+            var station = run.DreadnoughtUnit.Motor.Snapshot;
+            var resources = station.Resources;
+            var economy = state.Economy;
             string phase = state.Phase switch
             {
                 RunPhase.Active => "Активный бой",
                 RunPhase.Terminal => "Завершение",
                 _ => "Подготовка"
             };
-            GUILayout.BeginArea(new Rect(12, 12, 465, showPanel ? 158 : 115), GUI.skin.box);
-            GUILayout.Label($"{phase}   |   {run.Combat.Movement.TimeSeconds:F1} с");
-            GUILayout.Label($"База   |   Щит {resources.Shield:N0} / {Dreadnought.MaxShield:N0} МДж   " +
-                $"Корпус {resources.Hull:N0} / {Dreadnought.MaxHull:N0} HP");
+            GUILayout.BeginArea(new Rect(12, 12, Mathf.Min(465, Screen.width - 24), showPanel ? 290 : 222), GUI.skin.box);
+            GUILayout.Label($"{phase}   |   {run.Combat.Movement.TimeSeconds:F1} с   |   Металлолом {economy.Balance:N0}");
+            GUILayout.Label($"База   |   Щит {resources.Shield:N0} / {station.Stats.MaxShield:N0} МДж   " +
+                $"Корпус {resources.Hull:N0} / {station.Stats.MaxHull:N0} HP");
+            GUILayout.Label($"За последнего врага: {economy.LastKillReward?.ToString("N0") ?? "—"}   |   " +
+                $"Бонус последнего боя: {economy.LastCompletionReward?.ToString("N0") ?? "—"}");
             var allies = run.LiveStrength(ShipSide.Player).Composition;
             GUILayout.Label($"Союзники {allies.Fighters + allies.Frigates}   |   Противники {run.EnemiesRemaining}");
             bool enabled = GUI.enabled;
@@ -682,8 +688,12 @@ namespace FleetSurvival.Combat
             }
             GUI.enabled = enabled;
             GUILayout.EndHorizontal();
+            DrawBaseRepair(station);
             if (showPanel)
             {
+                var rating = BattleRatingCalculator.Stock;
+                GUILayout.Label($"BR (факт / ном.)  |  Лёгкий {run.Lead.Rating.Actual:N2} / {rating.NominalLight:N2}   " +
+                    $"Тяжёлый {run.DiagnosticHeavyRating.Actual:N2} / {rating.NominalHeavy:N2}");
                 GUILayout.Label(ViewMode == MixedView.Observer
                     ? "Tab / ЛКМ выбрать    F следить    ПКМ обзор    J пилот"
                     : "WASD / RF / QE полёт    X тормоз    ЛКМ огонь    Esc обзор");
@@ -697,6 +707,46 @@ namespace FleetSurvival.Combat
                 SetView(MixedView.Observer);
             if (restart && run.Allows(RunAction.NewRun))
                 ResetLane(MixedLane.Survival);
+        }
+
+        private void DrawBaseRepair(in ShipSnapshot station)
+        {
+            double missing = (double)station.Stats.MaxHull - station.Resources.Hull;
+            bool enabled = GUI.enabled;
+            bool canSelect = enabled && !pilotInput.Enabled && run.Survival.Phase == RunPhase.Preparation &&
+                station.Resources.LifeStatus == ShipLifeStatus.Alive && missing > 0d;
+
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("Доля повреждений");
+            GUI.enabled = canSelect;
+            repairFraction = GUILayout.HorizontalSlider(repairFraction, 0f, 1f, GUILayout.MinWidth(95f));
+            if (GUILayout.Button("Весь объём", GUILayout.ExpandWidth(false)))
+                repairFraction = 1f;
+            GUI.enabled = enabled;
+            GUILayout.EndHorizontal();
+
+            double requested = Math.Ceiling(missing * repairFraction);
+            var quote = run.Survival.Economy.QuoteRepair(station, requested);
+            GUILayout.BeginHorizontal();
+            GUILayout.Label($"Ремонт {quote.RestoredHull:N0} HP   |   Цена {quote.Cost:N0}");
+            GUI.enabled = canSelect && quote.Availability == RepairAvailability.Available;
+            if (GUILayout.Button("Оплатить ремонт", GUILayout.ExpandWidth(false)))
+                run.TryRepairBase(Guid.NewGuid(), requested);
+            GUI.enabled = enabled;
+            GUILayout.EndHorizontal();
+
+            var reason = quote.Availability switch
+            {
+                RepairAvailability.ActiveBattle => "Ремонт доступен после боя",
+                RepairAvailability.RunEnded => "Забег завершён",
+                RepairAvailability.BaseDestroyed => "База уничтожена",
+                RepairAvailability.FullHull => "Корпус полностью исправен",
+                RepairAvailability.NoAmount => "Выберите объём ремонта",
+                RepairAvailability.InsufficientScrap => "Недостаточно металлолома",
+                _ when pilotInput.Enabled => "Esc освобождает курсор",
+                _ => string.Empty
+            };
+            GUILayout.Label(reason);
         }
 
         private void RefreshSpawnViews()
