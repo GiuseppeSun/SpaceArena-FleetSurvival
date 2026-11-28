@@ -93,6 +93,19 @@ namespace FleetSurvival.Combat
             CostJoules, ShieldDamageMegajoules, HullDamage, ProjectileStyle.Cannon);
     }
 
+    internal static class Autocannon
+    {
+        internal const float Range = 4000f;
+        internal const float Speed = 1560f;
+        internal const int RoundsPerMinute = 638;
+        internal const double IntervalMilliseconds = 60000.0 / RoundsPerMinute;
+        internal const float CostJoules = 138f * Laser.JoulesPerMegajoule;
+        internal const float ShieldDamageMegajoules = 680f / 1000f;
+        internal const float HullDamage = 72f;
+        internal static readonly FixedGun Mount = new(1, Speed, Range / (double)Speed, IntervalMilliseconds,
+            CostJoules, ShieldDamageMegajoules, HullDamage, ProjectileStyle.Autocannon);
+    }
+
     internal static class Laser
     {
         internal const float JoulesPerMegajoule = 1_000_000f;

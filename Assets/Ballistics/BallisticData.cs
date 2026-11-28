@@ -10,7 +10,7 @@ namespace FleetSurvival.Ballistics
     public enum ShotOrigin { Diagnostic, Manual, Automatic }
     public enum ShipContactClass { Small, Large }
 
-    public enum ProjectileStyle { Laser, Cannon }
+    public enum ProjectileStyle { Laser, Cannon, Autocannon }
 
     public struct Projectile
     {

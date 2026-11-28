@@ -14,9 +14,9 @@ namespace FleetSurvival.Combat
         private readonly ProjectileRun flights;
         private readonly GameObject root;
         private readonly Mesh mesh = new() { name = "Projectile bolts" };
-        private readonly Material head, tail, cannonHead, cannonTail;
+        private readonly Material head, tail, cannonHead, whiteTail, autocannonHead;
         private readonly List<Vector3> vertices;
-        private readonly List<int> heads, tails, cannonHeads, cannonTails;
+        private readonly List<int> heads, tails, cannonHeads, whiteTails, autocannonHeads;
 
         internal LaserTracers(Transform parent, Material unlit, ProjectileRun flights, int capacity)
         {
@@ -25,7 +25,8 @@ namespace FleetSurvival.Combat
             heads = new List<int>(6 * capacity);
             tails = new List<int>(3 * capacity);
             cannonHeads = new List<int>();
-            cannonTails = new List<int>();
+            whiteTails = new List<int>();
+            autocannonHeads = new List<int>();
             root = new GameObject("Laser tracers");
             root.transform.SetParent(parent, false);
             if (7L * capacity > ushort.MaxValue)
@@ -38,10 +39,12 @@ namespace FleetSurvival.Combat
             tail.SetColor(BaseColor, new Color(0.08f, 0.68f, 0.21f));
             cannonHead = new Material(unlit);
             cannonHead.SetColor(BaseColor, new Color(1f, 0.035f, 0.025f));
-            cannonTail = new Material(unlit);
-            cannonTail.SetColor(BaseColor, Color.white);
+            whiteTail = new Material(unlit);
+            whiteTail.SetColor(BaseColor, Color.white);
+            autocannonHead = new Material(unlit);
+            autocannonHead.SetColor(BaseColor, new Color(0.24f, 0.76f, 1f));
             var renderer = root.AddComponent<MeshRenderer>();
-            renderer.sharedMaterials = new[] { tail, head, cannonTail, cannonHead };
+            renderer.sharedMaterials = new[] { tail, head, whiteTail, cannonHead, autocannonHead };
             renderer.shadowCastingMode = ShadowCastingMode.Off;
             renderer.receiveShadows = false;
         }
@@ -56,7 +59,8 @@ namespace FleetSurvival.Combat
             heads.Clear();
             tails.Clear();
             cannonHeads.Clear();
-            cannonTails.Clear();
+            whiteTails.Clear();
+            autocannonHeads.Clear();
             var eye = camera.transform;
             var right = eye.right;
             var up = eye.up;
@@ -72,10 +76,17 @@ namespace FleetSurvival.Combat
                     continue;
 
                 bool cannon = shot.Style == ProjectileStyle.Cannon;
-                var headIndices = cannon ? cannonHeads : heads;
-                var tailIndices = cannon ? cannonTails : tails;
+                bool autocannon = shot.Style == ProjectileStyle.Autocannon;
+                var headIndices = shot.Style switch
+                {
+                    ProjectileStyle.Cannon => cannonHeads,
+                    ProjectileStyle.Autocannon => autocannonHeads,
+                    _ => heads
+                };
+                var tailIndices = cannon || autocannon ? whiteTails : tails;
                 float pixel = depth * pixelScale;
-                float radius = Mathf.Clamp(0.45f / pixel, 1.65f, 4f) * pixel;
+                float radius = (autocannon ? Mathf.Clamp(0.23f / pixel, 1f, 2f)
+                    : Mathf.Clamp(0.45f / pixel, 1.65f, 4f)) * pixel;
                 var direction = ((Vector3)(float3)shot.Velocity).normalized;
                 var ray = position - eye.position;
                 // Remove the component along the view ray before shaping the projected streak.
@@ -87,8 +98,12 @@ namespace FleetSurvival.Combat
                     var axis = (right * projected.x + up * projected.y) / length;
                     var cross = Vector3.Cross(eye.forward, axis) * (radius * 0.7f);
                     // Keep the streak short on screen. This geometry never enters the projectile run.
-                    float streak = (cannon ? Mathf.Clamp(6f * length / pixel, 3f, 8f)
-                        : Mathf.Clamp(12f * length / pixel, 4f, 14f)) * pixel;
+                    float streak = (shot.Style switch
+                    {
+                        ProjectileStyle.Cannon => Mathf.Clamp(6f * length / pixel, 3f, 8f),
+                        ProjectileStyle.Autocannon => Mathf.Clamp(4f * length / pixel, 2f, 6f),
+                        _ => Mathf.Clamp(12f * length / pixel, 4f, 14f)
+                    }) * pixel;
                     int start = vertices.Count;
                     vertices.Add(worldToLocal.MultiplyPoint3x4(position - cross));
                     vertices.Add(worldToLocal.MultiplyPoint3x4(position + cross));
@@ -117,11 +132,12 @@ namespace FleetSurvival.Combat
             if (vertices.Count > ushort.MaxValue && mesh.indexFormat == IndexFormat.UInt16)
                 mesh.indexFormat = IndexFormat.UInt32;
             mesh.SetVertices(vertices);
-            mesh.subMeshCount = 4;
+            mesh.subMeshCount = 5;
             mesh.SetTriangles(tails, 0, false);
             mesh.SetTriangles(heads, 1, false);
-            mesh.SetTriangles(cannonTails, 2, false);
-            mesh.SetTriangles(cannonHeads, 3, true);
+            mesh.SetTriangles(whiteTails, 2, false);
+            mesh.SetTriangles(cannonHeads, 3, false);
+            mesh.SetTriangles(autocannonHeads, 4, true);
         }
 
         public void Dispose()
@@ -132,7 +148,8 @@ namespace FleetSurvival.Combat
             Object.Destroy(head);
             Object.Destroy(tail);
             Object.Destroy(cannonHead);
-            Object.Destroy(cannonTail);
+            Object.Destroy(whiteTail);
+            Object.Destroy(autocannonHead);
         }
     }
 }

@@ -370,8 +370,9 @@ namespace FleetSurvival.Combat
             WeaponBattery battery = null;
             if (usesLaser)
             {
-                var heavy = mixedWeapons ? FleetMounts.MixedHeavy : FleetMounts.Heavy;
-                var specs = profile.ContactClass == ShipContactClass.Small ? FleetMounts.Light : heavy;
+                var specs = profile.ContactClass == ShipContactClass.Small
+                    ? (mixedWeapons ? FleetMounts.MixedLight : FleetMounts.Light)
+                    : (mixedWeapons ? FleetMounts.MixedHeavy : FleetMounts.Heavy);
                 bool allied = side == ShipSide.Player;
                 ai = new FleetCombatAi(allied ? CombatTask.DefendArea : CombatTask.Engage, specs,
                     allied ? RetreatPolicy.Allied : default, ArenaRadius, assignments);

@@ -86,11 +86,15 @@ namespace FleetSurvival.Tests
             using var run = new MixedRun(MixedLane.Autonomous, options.Profile);
             Assert.That(run.LiveShips, Is.EqualTo(200));
             Assert.That(run.ArenaRadius, Is.EqualTo(50000f));
-            Assert.That(run.MountCount, Is.EqualTo(520));
-            Assert.That(run.GunCount, Is.EqualTo(640));
+            Assert.That(run.MountCount, Is.EqualTo(680));
+            Assert.That(run.GunCount, Is.EqualTo(800));
             var guns = run.Participants.SelectMany(ship => ship.Battery.Mounts).ToArray();
             Assert.That(guns.Count(gun => gun.Spec.Gun.Style == ProjectileStyle.Laser), Is.EqualTo(520));
             Assert.That(guns.Count(gun => gun.Spec.Gun.Style == ProjectileStyle.Cannon), Is.EqualTo(120));
+            Assert.That(guns.Count(gun => gun.Spec.Gun.Style == ProjectileStyle.Autocannon), Is.EqualTo(160));
+            foreach (var ship in run.Participants)
+                Assert.That(ship.Battery.Mounts.Count(mount => mount.Spec.Gun.Style == ProjectileStyle.Autocannon),
+                    Is.EqualTo(ship.Class == ShipContactClass.Small ? 1 : 0));
             Assert.That(run.Frigate.Ai.MainRange, Is.EqualTo(6376f));
             var blueZone = FleetSpawnZones.Zone(ShipSide.Player);
             var orangeZone = FleetSpawnZones.Zone(ShipSide.Enemy);
@@ -158,7 +162,7 @@ namespace FleetSurvival.Tests
                 Assert.That(run.Replacements, Is.GreaterThan(replacementsBeforeLoss));
                 Assert.That(run.Replacements, Is.EqualTo(run.Destroyed));
                 Assert.That(run.LiveShips, Is.EqualTo(200));
-                Assert.That(run.LiveMounts, Is.EqualTo(520));
+                Assert.That(run.LiveMounts, Is.EqualTo(680));
                 Assert.That(run.IndexedShips, Is.EqualTo(200));
                 Assert.That(run.Combat.Movement.ActorCount, Is.EqualTo(200));
                 Assert.That(run.Participants.Select(ship => ship.Id).Distinct().Count(), Is.EqualTo(200));

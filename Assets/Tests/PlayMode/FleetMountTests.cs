@@ -17,6 +17,57 @@ namespace FleetSurvival.Tests
         private static readonly Bounds RemoteObstacle = new(Vector3.up * 10000f, Vector3.one);
 
         [Test]
+        public void B04FighterFiresAutocannonBeyondLaserRangeAtItsOwnCadence()
+        {
+            using var run = new MixedRun(MixedLane.Autonomous, FleetLoadProfile.B04(4217));
+            var fighter = run.Lead;
+            var target = run.EnemyFighter;
+            var gun = fighter.Battery.Mounts.Single(mount => mount.Spec.Gun.Style == ProjectileStyle.Autocannon).Spec.Gun;
+            Assert.That(gun.Range, Is.EqualTo(4000f));
+            var position = new Vector3(1200f, 0f, -1200f);
+            FleetMountTests.Place(fighter, position);
+            FleetMountTests.Place(target, position + Vector3.forward * 4100f, Quaternion.Euler(0f, 180f, 0f));
+            Assert.That(run.SetControl(fighter.Id, ShotOrigin.Manual), Is.True);
+            run.SamplePilot(PilotButtons.Fire, PilotButtons.Fire, Vector2.zero, 1000f);
+            run.Combat.AdvanceFrame(Step);
+            Assert.That(SourceShots(run, fighter), Is.Empty);
+
+            FleetMountTests.Place(target, position + Vector3.forward * 3500f, Quaternion.Euler(0f, 180f, 0f));
+            var launchSteps = new List<int>();
+            for (int step = 0; step <= 50; step++)
+            {
+                run.Combat.AdvanceFrame(Step);
+                if (SourceShots(run, fighter).Count() > launchSteps.Count)
+                    launchSteps.Add(step);
+            }
+            Assert.That(launchSteps, Is.EqualTo(Enumerable.Range(0, 11)
+                .Select(shot => (int)Math.Ceiling(shot * (60.0 / 638.0) / Step))));
+            foreach (var shot in SourceShots(run, fighter))
+            {
+                Assert.That(shot.Style, Is.EqualTo(ProjectileStyle.Autocannon));
+                Assert.That(shot.Origin, Is.EqualTo(ShotOrigin.Manual));
+                Assert.That(math.length(shot.Velocity), Is.EqualTo(1560d).Within(0.001d));
+                Assert.That(shot.Shield, Is.EqualTo(0.68f));
+                Assert.That(shot.Hull, Is.EqualTo(72f));
+            }
+            var snapshot = fighter.Motor.Snapshot;
+            Assert.That(snapshot.Resources.WeaponEnergyJoules,
+                Is.EqualTo(snapshot.Stats.MaxWeaponEnergyJoules - 11 * 138_000_000f +
+                    51 * snapshot.Stats.WeaponEnergyRecoveryPerSecond * (float)Step).Within(4096f));
+
+            CombatDamage? impact = null;
+            run.Combat.Damaged += damage =>
+            {
+                if (damage.Cause == DamageCause.Projectile && damage.Source == fighter.Id && damage.After.Id == target.Id)
+                    impact ??= damage;
+            };
+            run.SamplePilot(0, 0, Vector2.zero, 1000f);
+            run.Combat.AdvanceFrame(1.6d);
+            Assert.That(impact.HasValue, Is.True);
+            Assert.That(impact.Value.ShieldLost, Is.EqualTo(0.68f).Within(1e-5f));
+        }
+
+        [Test]
         public void GimbalUsesOneSpatialConeAndSlewsInTheMountFrame()
         {
             var spec = FleetMounts.Light[0];

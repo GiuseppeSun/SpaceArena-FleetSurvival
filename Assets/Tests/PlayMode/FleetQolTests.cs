@@ -165,6 +165,17 @@ namespace FleetSurvival.Tests
                 Assert.That(run.Combat.QueueDiagnosticHit(lead.Id, 0f, 12000f), Is.True);
                 arena.Advance(Step);
                 Assert.That(FleetHud.TryProject(camera, bounds, lead.Motor.Snapshot, out _), Is.False);
+
+                var eye = camera.transform;
+                run.Flights.Spawn(lead.Id, ShipSide.Player, ShotOrigin.Automatic,
+                    (float3)(eye.position + eye.forward * 500f), default, (float3)(eye.right * 1560f),
+                    1d, 0.68f, 72f, ProjectileStyle.Autocannon);
+                yield return null;
+                Assert.That(mesh.GetIndexCount(2), Is.EqualTo(3));
+                Assert.That(mesh.GetIndexCount(4), Is.EqualTo(6));
+                var materials = host.GetComponent<MeshRenderer>().sharedMaterials;
+                Assert.That(materials[2].GetColor("_BaseColor"), Is.EqualTo(Color.white));
+                Assert.That(materials[4].GetColor("_BaseColor"), Is.EqualTo(new Color(0.24f, 0.76f, 1f)));
             }
             finally
             {
