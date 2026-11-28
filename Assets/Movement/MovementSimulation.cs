@@ -71,24 +71,30 @@ namespace FleetSurvival.Movement
             queuedSeconds += seconds;
             while (queuedSeconds + 1e-10 >= StepSeconds)
             {
-                long started = MeasureStep == null ? 0 : System.Diagnostics.Stopwatch.GetTimestamp();
                 queuedSeconds -= StepSeconds;
-                beforeStep?.Invoke(StepNumber);
-                foreach (var ship in ships)
-                    ship.ApplyForces(FixedStep);
-
-                if (ShipContactStarted != null)
-                    CaptureIncomingVelocities();
-
-                physics.Simulate(FixedStep);
-
-                foreach (var ship in ships)
-                    ship.CaptureAfterStep(FixedStep);
-                StepNumber++;
-                PublishContacts();
-                afterStep?.Invoke(StepNumber);
-                MeasureStep?.Invoke(System.Diagnostics.Stopwatch.GetTimestamp() - started);
+                AdvanceStep(beforeStep, afterStep);
             }
+        }
+
+        internal void AdvanceStep(Action<int> beforeStep, Action<int> afterStep)
+        {
+            var measure = MeasureStep;
+            long started = measure == null ? 0 : System.Diagnostics.Stopwatch.GetTimestamp();
+            beforeStep?.Invoke(StepNumber);
+            foreach (var ship in ships)
+                ship.ApplyForces(FixedStep);
+
+            if (ShipContactStarted != null)
+                CaptureIncomingVelocities();
+
+            physics.Simulate(FixedStep);
+
+            foreach (var ship in ships)
+                ship.CaptureAfterStep(FixedStep);
+            StepNumber++;
+            PublishContacts();
+            afterStep?.Invoke(StepNumber);
+            measure?.Invoke(System.Diagnostics.Stopwatch.GetTimestamp() - started);
         }
 
         internal bool IsSpawnFree(Vector3 position, Quaternion rotation, HullMotion hull, Collider[] result)

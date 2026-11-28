@@ -31,6 +31,8 @@ namespace FleetSurvival.Editor
 
         public static void BuildP1Benchmark() => BuildAt("FS-P1-05", AutonomousScene, "FS_P1_05_PLAYER");
 
+        public static void BuildP1Time() => BuildAt("FS-P1-06", AutonomousScene, "FS_P1_06_PLAYER");
+
         private static void BuildAt(string stage, string startupScene, string define = null)
         {
             if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.StandaloneWindows64 ||

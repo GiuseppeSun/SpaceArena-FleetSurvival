@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using FleetSurvival.Ballistics;
 using FleetSurvival.Core;
 using FleetSurvival.Presentation;
@@ -33,6 +34,13 @@ namespace FleetSurvival.Combat
         private bool showTrails = true;
         private FleetLoadOptions load;
         private FleetBenchmark benchmark;
+        private SimulationTime simulationTime;
+        internal MemoryPressure ResourcePressure { private get; set; } = new();
+        private Action advanceStep;
+        private bool showTimeTests, simulatedMemory;
+        private float workMilliseconds, simulatedMilliseconds;
+        private bool AdaptiveTime => benchmark == null || load.Scenario == "P1-06";
+        internal SimulationTime TimeControl => simulationTime;
         private string loadReadout;
         private double lastReadout, lastGameTime, lastTickMs;
         private int lastReadoutFrame;
@@ -47,7 +55,7 @@ namespace FleetSurvival.Combat
         {
             if (autonomousBattle)
             {
-#if FS_P1_05_PLAYER
+#if FS_P1_05_PLAYER || FS_P1_06_PLAYER
                 const bool defaultLoad = true;
 #else
                 const bool defaultLoad = false;
@@ -103,10 +111,21 @@ namespace FleetSurvival.Combat
             SetView(MixedView.Observer);
             ClearLane();
             run = new MixedRun(lane, lane == MixedLane.Autonomous ? load?.Profile : null);
+            simulationTime = new SimulationTime();
+            advanceStep = run.Combat.AdvanceStep;
             if (load?.IsBenchmark == true)
                 benchmark = new FleetBenchmark(run, load);
-            else if (load != null && lane == MixedLane.Autonomous)
-                run.Combat.Movement.MeasureStep = elapsed => lastTickMs = elapsed * (1000d / Clock.Frequency);
+            if (AdaptiveTime)
+            {
+                run.Combat.Movement.MeasureStep += MeasureAdaptiveStep;
+                if (benchmark == null)
+                    run.Combat.StepStarting += AddDiagnosticWork;
+                if (simulatedMemory || ResourcePressure.Poll())
+                {
+                    simulationTime.EnterMemoryPause();
+                    ApplyPause();
+                }
+            }
             loadReadout = null;
             lastReadout = Time.unscaledTimeAsDouble;
             lastReadoutFrame = Time.frameCount;
@@ -162,7 +181,7 @@ namespace FleetSurvival.Combat
         {
             if (benchmark == null)
             {
-                Advance(Time.deltaTime);
+                Advance(Time.timeScale == 0 ? 0 : Time.unscaledDeltaTime);
                 return;
             }
 
@@ -170,7 +189,7 @@ namespace FleetSurvival.Combat
                 return;
             try
             {
-                Advance(benchmark.LimitDelta(Time.deltaTime));
+                Advance(AdaptiveTime ? Time.unscaledDeltaTime : benchmark.LimitDelta(Time.deltaTime));
             }
             catch (Exception exception)
             {
@@ -180,14 +199,24 @@ namespace FleetSurvival.Combat
 
         internal void Advance(double seconds)
         {
+            if (AdaptiveTime && (simulatedMemory || ResourcePressure.Poll()))
+            {
+                simulationTime.EnterMemoryPause();
+                ApplyPause();
+                benchmark?.Fail(new InvalidOperationException("Critical system commit availability."));
+            }
             if (focused && benchmark == null)
             {
+                ReadTimeControls();
                 if (Visible)
                     ReadControls();
-                else if (Keyboard.current?.rKey.wasPressedThisFrame == true)
+                else if (!simulationTime.MemoryPause && Keyboard.current?.rKey.wasPressedThisFrame == true)
                     ResetLane(run.Lane);
             }
-            run.Combat.AdvanceFrame(seconds);
+            if (AdaptiveTime)
+                simulationTime.Advance(seconds, advanceStep, benchmark?.StepsRemaining ?? int.MaxValue);
+            else
+                run.Combat.AdvanceFrame(seconds);
             if (!Visible)
                 return;
 
@@ -208,6 +237,45 @@ namespace FleetSurvival.Combat
             }
             trails?.Render();
             benchmark?.EndPresentation(Clock.GetTimestamp() - started);
+        }
+
+        private void MeasureAdaptiveStep(long elapsed)
+        {
+            lastTickMs = elapsed * (1000d / Clock.Frequency);
+            simulationTime.RecordCost(Math.Max(lastTickMs, simulatedMilliseconds));
+            benchmark?.RecordEffectiveSpeed(simulationTime.Effective);
+        }
+
+        private void ReadTimeControls()
+        {
+            var keys = Keyboard.current;
+            if (keys?.f6Key.wasPressedThisFrame == true)
+                SetTimeTestsVisible(!showTimeTests);
+            if (keys?.upArrowKey.wasPressedThisFrame == true)
+                simulationTime.ChangeSpeed(1);
+            if (keys?.downArrowKey.wasPressedThisFrame == true)
+                simulationTime.ChangeSpeed(-1);
+            if (keys?.spaceKey.wasPressedThisFrame == true)
+                ToggleTimePause();
+        }
+
+        private void ToggleTimePause()
+        {
+            simulationTime.TogglePause(!simulationTime.MemoryPause ||
+                (!simulatedMemory && ResourcePressure.CanResume()));
+            ApplyPause();
+        }
+
+        private void AddDiagnosticWork(int step)
+        {
+            if (workMilliseconds > 0)
+                SimulationTime.BurnCpu(workMilliseconds);
+        }
+
+        private void ApplyPause()
+        {
+            run.Combat.Movement.Paused = simulationTime.Paused;
+            SetCapture(CanCapture);
         }
 
         private void LateUpdate()
@@ -237,7 +305,7 @@ namespace FleetSurvival.Combat
             var keys = Keyboard.current;
             var previousMode = ViewMode;
             bool wasCaptured = pilotInput.Enabled;
-            if (keys?.rKey.wasPressedThisFrame == true && previousMode == MixedView.Observer)
+            if (!simulationTime.MemoryPause && keys?.rKey.wasPressedThisFrame == true && previousMode == MixedView.Observer)
             {
                 ResetLane(run.Lane);
                 return;
@@ -246,12 +314,6 @@ namespace FleetSurvival.Combat
                 showPanel = !showPanel;
             if (keys?.tKey.wasPressedThisFrame == true)
                 SetTrailsVisible(!showTrails);
-            if (keys?.spaceKey.wasPressedThisFrame == true)
-            {
-                run.Combat.Movement.Paused = !run.Combat.Movement.Paused;
-                SetCapture(CanCapture);
-            }
-
             if (pilotInput.Enabled && !Application.isBatchMode && Cursor.lockState != CursorLockMode.Locked)
                 SetCapture(false);
             else if (!pilotInput.Enabled && CanCapture && Mouse.current?.leftButton.wasPressedThisFrame == true)
@@ -382,8 +444,79 @@ namespace FleetSurvival.Combat
                 return;
             long started = benchmark == null ? 0 : Clock.GetTimestamp();
             DrawGui();
+            if (AdaptiveTime)
+                DrawTime();
+            if (benchmark == null && showTimeTests)
+                DrawTimeTests();
             benchmark?.EndPresentation(Clock.GetTimestamp() - started);
         }
+
+        private void DrawTime()
+        {
+            if (Event.current.type != EventType.Repaint)
+                return;
+            var color = GUI.color;
+            if (simulationTime.MemoryPause)
+                GUI.color = new Color(1f, 0.35f, 0.35f);
+            else if (simulationTime.TacticalPause)
+                GUI.color = new Color(0.6f, 0.82f, 1f);
+            else if (simulationTime.CpuLimited)
+                GUI.color = new Color(1f, 0.65f, 0.25f);
+            var content = new GUIContent(TimeLabel());
+            var width = GUI.skin.box.CalcSize(content).x + 16;
+            GUI.Box(new Rect(Mathf.Max(12, Screen.width - width - 12), 12, width, 25), content);
+            GUI.color = color;
+        }
+
+        internal string TimeLabel()
+        {
+            double effective = simulationTime.Effective;
+            string label = $"TIME  {FormatSpeed(simulationTime.Requested)} → {FormatSpeed(effective)}";
+            if (simulationTime.MemoryPause)
+                label += "  |  CRITICAL MEMORY · SPACE TO RETRY";
+            else if (simulationTime.TacticalPause)
+                label += "  |  TACTICAL PAUSE";
+            else if (simulationTime.CpuLimited)
+                label += "  |  CPU LIMITED";
+            if (simulationTime.Measured is double measured &&
+                Math.Abs(measured - effective) >= Math.Min(0.02, effective * 0.05))
+                label += $"  |  ACTUAL {FormatSpeed(measured)}";
+            return label;
+        }
+
+        private void DrawTimeTests()
+        {
+            const int width = 288;
+            GUILayout.BeginArea(new Rect(Mathf.Max(12, Screen.width - width - 12), 42, width, 172), GUI.skin.box);
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("−"))
+                simulationTime.ChangeSpeed(-1);
+            if (GUILayout.Button("+"))
+                simulationTime.ChangeSpeed(1);
+            if (GUILayout.Button(simulationTime.Paused ? "Resume" : "Pause"))
+                ToggleTimePause();
+            if (GUILayout.Button("Close"))
+                SetTimeTestsVisible(false);
+            GUILayout.EndHorizontal();
+            GUILayout.Label($"Extra CPU work: {workMilliseconds:F0} ms/tick");
+            workMilliseconds = Mathf.Round(GUILayout.HorizontalSlider(workMilliseconds, 0, 64));
+            GUILayout.Label($"Simulated tick cost: {simulatedMilliseconds:F0} ms/tick");
+            simulatedMilliseconds = Mathf.Round(GUILayout.HorizontalSlider(simulatedMilliseconds, 0, 20000));
+            simulatedMemory = GUILayout.Toggle(simulatedMemory, "Simulate critical memory");
+            GUILayout.EndArea();
+        }
+
+        private void SetTimeTestsVisible(bool visible)
+        {
+            showTimeTests = visible;
+            if (visible)
+                return;
+            workMilliseconds = simulatedMilliseconds = 0;
+            simulatedMemory = false;
+        }
+
+        private static string FormatSpeed(double speed) =>
+            speed.ToString(speed is > 0 and < 0.01 ? "0.##e+0" : "0.00", CultureInfo.InvariantCulture) + "×";
 
         private void DrawGui()
         {
@@ -405,7 +538,7 @@ namespace FleetSurvival.Combat
             GUILayout.BeginHorizontal();
             var next = run.Lane;
             bool enabled = GUI.enabled;
-            GUI.enabled = enabled && !pilotInput.Enabled && benchmark == null;
+            GUI.enabled = enabled && !pilotInput.Enabled && benchmark == null && !simulationTime.MemoryPause;
             if (GUILayout.Button(autonomousBattle ? "AI battle" : "Battle"))
                 next = autonomousBattle ? MixedLane.Autonomous : MixedLane.Battle;
             if (!loadLane)

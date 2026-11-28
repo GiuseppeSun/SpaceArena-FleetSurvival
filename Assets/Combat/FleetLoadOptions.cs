@@ -9,12 +9,12 @@ namespace FleetSurvival.Combat
         internal const float ArenaRadius = 50000f;
         internal readonly int Ships;
         internal readonly bool Dense, Replenish;
-        internal FleetComposition PerSide => new(Ships * 2 / 5, Ships / 10);
+        internal FleetComposition PerSide => new(Ships / 5 * 2, Ships / 10);
 
         internal FleetLoadProfile(int ships, bool dense = false, bool replenish = false)
         {
-            if (ships < 100 || ships > 500 || ships % 100 != 0)
-                throw new ArgumentOutOfRangeException(nameof(ships), "Use 100, 200, 300, 400 or 500 ships.");
+            if (ships < 100 || ships % 100 != 0)
+                throw new ArgumentOutOfRangeException(nameof(ships), "Use a positive multiple of 100 ships.");
             Ships = ships;
             Dense = dense;
             Replenish = replenish;
@@ -69,7 +69,7 @@ namespace FleetSurvival.Combat
                     throw new ArgumentException("Benchmarks require -fleet-results and use the prescribed scenario settings.");
                 int required = scenario switch
                 {
-                    "B01" => 100,
+                    "B01" or "P1-06" => 100,
                     "B02" or "B03" or "B04" => 200,
                     "B05" when ships is 300 or 400 or 500 => ships.Value,
                     _ => throw new ArgumentException("Unknown benchmark or missing B05 ship count.")

@@ -29,6 +29,8 @@ namespace FleetSurvival.Combat
         private int firstStep, finalStep, reportedMinute;
         private bool finished;
         private readonly int wallLimit;
+        private double minimumEffectiveSpeed = 1;
+        internal int StepsRemaining => finalStep - run.Combat.Movement.StepNumber;
 
         [Serializable]
         private sealed class RunMetadata
@@ -41,6 +43,7 @@ namespace FleetSurvival.Combat
             public float renderScale, arenaRadius, timeScale, maxDeltaTime, lightShieldRate, heavyShieldRate, shieldDelay;
             public bool dense, replenish, visible, development, gpuTiming;
             public long clockFrequency, wallTicks;
+            public double minimumEffectiveSpeed;
         }
 
         private struct TickSample
@@ -138,6 +141,9 @@ namespace FleetSurvival.Combat
             Math.Min(seconds, (finalStep - run.Combat.Movement.StepNumber) * MovementSimulation.StepSeconds);
 
         internal void EndPresentation(long elapsed) => presentation += elapsed;
+
+        internal void RecordEffectiveSpeed(double speed) =>
+            minimumEffectiveSpeed = Math.Min(minimumEffectiveSpeed, speed);
 
         internal void Fail(Exception exception)
         {
@@ -300,7 +306,8 @@ namespace FleetSurvival.Combat
                 playerLight = ally.Fighters, playerHeavy = ally.Frigates, enemyLight = enemy.Fighters,
                 enemyHeavy = enemy.Frigates, dense = options.Profile.Dense, replenish = options.Profile.Replenish,
                 visible = options.Visible, development = Debug.isDebugBuild, gpuTiming = gpu.Count != 0,
-                clockFrequency = Clock.Frequency, wallTicks = elapsed, errors = errors.ToArray()
+                clockFrequency = Clock.Frequency, wallTicks = elapsed, errors = errors.ToArray(),
+                minimumEffectiveSpeed = minimumEffectiveSpeed
             };
             File.WriteAllText(Path.Combine(options.Output, "run.json"), JsonUtility.ToJson(metadata, true));
         }

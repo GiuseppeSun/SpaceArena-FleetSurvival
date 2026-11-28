@@ -126,6 +126,10 @@ namespace FleetSurvival.Tests
 
                 Tap(arena, keys, Key.Space);
                 Assert.That(run.Combat.Movement.Paused, Is.True);
+                Tap(arena, keys, Key.UpArrow);
+                Assert.That(arena.TimeControl.Requested, Is.EqualTo(2));
+                Tap(arena, keys, Key.DownArrow);
+                Assert.That(arena.TimeControl.Requested, Is.EqualTo(1));
                 var before = run.Participants.Select(participant => participant.Motor.Snapshot).ToArray();
 
                 Select(arena.Observer, $"Enemy #{run.EnemyFrigate.Id.Value}");

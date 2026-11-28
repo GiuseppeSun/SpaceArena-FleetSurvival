@@ -54,6 +54,7 @@ namespace FleetSurvival.Combat
         private readonly List<CombatDamage> resolvedHits = new();
         private readonly List<(InstanceId id, float cost)> spending = new();
         private readonly List<(InstanceId id, float cost, bool accepted)> resolvedSpends = new();
+        private readonly Action<int> beforeStep, afterStep;
 
         public MovementSimulation Movement { get; } = new();
         internal event Action<int> StepStarting;
@@ -64,7 +65,12 @@ namespace FleetSurvival.Combat
         public event Action<CombatDamage> Destroyed;
         public event Action<InstanceId, float, bool> EnergySpendResolved;
 
-        public CombatRun() => Movement.ShipContactStarted += QueueRam;
+        public CombatRun()
+        {
+            Movement.ShipContactStarted += QueueRam;
+            beforeStep = ResolveSpending;
+            afterStep = ResolveStep;
+        }
 
         public ShipMotor AddShip(ShipConfiguration configuration, ShipKinematics initial, ShipSide side)
         {
@@ -117,7 +123,9 @@ namespace FleetSurvival.Combat
             return DelayRemaining(ship, Movement.StepNumber);
         }
 
-        public void AdvanceFrame(double seconds) => Movement.AdvanceFrame(seconds, ResolveSpending, ResolveStep);
+        public void AdvanceFrame(double seconds) => Movement.AdvanceFrame(seconds, beforeStep, afterStep);
+
+        internal void AdvanceStep() => Movement.AdvanceStep(beforeStep, afterStep);
 
         public void BeginNewRun()
         {
