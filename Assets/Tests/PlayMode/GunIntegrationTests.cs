@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using FleetSurvival.Ballistics;
 using FleetSurvival.Combat;
 using FleetSurvival.Core;
+using FleetSurvival.Movement;
 using NUnit.Framework;
 using Unity.Mathematics;
 using UnityEngine;
@@ -61,6 +62,8 @@ namespace FleetSurvival.Tests
         public void MovingTargetsReceiveFirstHitAndExactlyOneDestruction()
         {
             using var run = new GunRun(GunLane.Targets);
+            Assert.That(MovementSimulation.StepSeconds, Is.EqualTo(Step));
+            Assert.That(ContinuousContact.Step, Is.EqualTo(Step));
             var hits = new List<CombatDamage>();
             var deaths = new List<CombatDamage>();
             run.Combat.Damaged += hits.Add;
@@ -112,7 +115,7 @@ namespace FleetSurvival.Tests
         }
 
         [Test]
-        public void TracersRenderActualSegmentsAndLeaveControlRunRepeatable()
+        public void PresentationRendersActualSegmentsAndLeavesControlRunRepeatable()
         {
             var enabled = Record(true);
             CollectionAssert.AreEqual(enabled, Record(false));
@@ -125,16 +128,32 @@ namespace FleetSurvival.Tests
             var parent = new GameObject("Tracer test");
             var material = new Material(Shader.Find("Universal Render Pipeline/Unlit"));
             using var view = new GunTrails(parent.transform, material, run);
+            var shipViews = visible
+                ? new[]
+                {
+                    new CombatShipView(parent.transform, material, run.Shooter, Color.blue),
+                    new CombatShipView(parent.transform, material, run.Near, Color.red),
+                    new CombatShipView(parent.transform, material, run.Far, Color.red)
+                }
+                : System.Array.Empty<CombatShipView>();
             var record = new List<object>();
             try
             {
                 view.SetVisible(visible);
                 run.Combat.Damaged += d => record.Add((d.Step, d.After.Id.Value, d.ShieldLost, d.HullLost, d.Destroyed));
+                foreach (var shipView in shipViews)
+                    run.Combat.Damaged += damage =>
+                    {
+                        if (shipView.Motor.Snapshot.Id == damage.After.Id)
+                            shipView.Flash(damage.HullLost > 0);
+                    };
                 run.SetTrigger(true, true);
                 int terminalChecks = 0;
                 for (int tick = 0; tick < 175; tick++)
                 {
                     run.Combat.AdvanceFrame(Step);
+                    foreach (var shipView in shipViews)
+                        shipView.Render();
                     view.Render();
                     record.Add((run.Flights.Created, run.Flights.Count, run.Shooter.Snapshot.Resources.WeaponEnergyJoules,
                         run.Near.Snapshot.Resources.Hull, run.Far.Snapshot.Resources.Hull));
@@ -164,6 +183,8 @@ namespace FleetSurvival.Tests
             }
             finally
             {
+                foreach (var shipView in shipViews)
+                    shipView.Dispose();
                 Object.Destroy(parent);
                 Object.Destroy(material);
             }

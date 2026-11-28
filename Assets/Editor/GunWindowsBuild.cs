@@ -12,14 +12,18 @@ namespace FleetSurvival.Editor
     {
         private const string ArenaScene = "Assets/Scenes/GunTestArena.unity";
 
-        public static void Build()
+        public static void Build() => BuildAt("FS-P0-05");
+
+        public static void BuildP0() => BuildAt("FS-P0-06");
+
+        private static void BuildAt(string stage)
         {
             if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.StandaloneWindows64 ||
                 PlayerSettings.GetScriptingBackend(NamedBuildTarget.Standalone) != ScriptingImplementation.Mono2x ||
                 GraphicsSettings.currentRenderPipeline is not UniversalRenderPipelineAsset)
                 throw new BuildFailedException("The gun build requires Windows x64, Mono and URP.");
 
-            var output = Path.GetFullPath("Builds/FS-P0-05/Windows-x64/FleetSurvival.exe");
+            var output = Path.GetFullPath($"Builds/{stage}/Windows-x64/FleetSurvival.exe");
             Directory.CreateDirectory(Path.GetDirectoryName(output));
             var summary = BuildPipeline.BuildPlayer(new BuildPlayerOptions
             {
@@ -33,7 +37,7 @@ namespace FleetSurvival.Editor
             if (summary.result != BuildResult.Succeeded || summary.totalErrors != 0)
                 throw new BuildFailedException($"Build result: {summary.result}, errors: {summary.totalErrors}.");
 
-            Debug.Log($"FS-P0-05 build: {summary.result}, {summary.platform}, Mono, startup {ArenaScene}, " +
+            Debug.Log($"{stage} build: {summary.result}, {summary.platform}, Mono, startup {ArenaScene}, " +
                 $"{summary.totalSize} bytes, warnings: {summary.totalWarnings}, {summary.outputPath}");
         }
     }

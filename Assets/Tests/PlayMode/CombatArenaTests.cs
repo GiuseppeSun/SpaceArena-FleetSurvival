@@ -73,6 +73,64 @@ namespace FleetSurvival.Tests
         }
 
         [UnityTest]
+        public IEnumerator GunArenaCameraFollowsMovingTargetAndReleasesItOnDestruction()
+        {
+            var input = new InputTestFixture();
+            input.Setup();
+            float captureDeltaTime = Time.captureDeltaTime;
+            try
+            {
+                var keyboard = InputSystem.AddDevice<Keyboard>();
+                Time.timeScale = 1f;
+                Time.captureDeltaTime = 0.02f;
+                scene = EditorSceneManager.LoadSceneInPlayMode("Assets/Scenes/GunTestArena.unity",
+                    new LoadSceneParameters(LoadSceneMode.Additive));
+                yield return new WaitUntil(() => scene.isLoaded);
+
+                var root = scene.GetRootGameObjects().Single();
+                var observer = root.GetComponentsInChildren<ObserverCamera>().Single();
+                var targets = root.GetComponentsInChildren<CameraTarget>();
+                var near = targets.Single(target => target.Identifier == "Enemy #2");
+                var far = targets.Single(target => target.Identifier == "Enemy #3");
+
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.Tab));
+                yield return null;
+                yield return null;
+                Assert.That(observer.Selected?.Identifier, Is.EqualTo("Player #1"));
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+                yield return null;
+                yield return null;
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.Tab, Key.F));
+                yield return null;
+                yield return null;
+                Assert.That(observer.Selected, Is.SameAs(near));
+                Assert.That(observer.IsFollowing, Is.True);
+                var start = near.Center;
+                var cameraStart = observer.transform.position;
+
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.G));
+                for (int frame = 0; frame < 12; frame++)
+                    yield return null;
+                Assert.That(Vector3.Distance(near.Center, start), Is.GreaterThan(0.5f));
+                Assert.That(Vector3.Distance(observer.transform.position, cameraStart), Is.GreaterThan(0.5f));
+                for (int frame = 0; frame < 130 && near.isActiveAndEnabled; frame++)
+                    yield return null;
+                yield return null;
+
+                Assert.That(near.isActiveAndEnabled, Is.False);
+                Assert.That(far.isActiveAndEnabled, Is.True);
+                Assert.That(observer.Selected, Is.Null);
+                Assert.That(observer.IsFollowing, Is.False);
+                TestContext.WriteLine("GunTestArena: camera followed the moving near target and released it after destruction by keyboard fire.");
+            }
+            finally
+            {
+                Time.captureDeltaTime = captureDeltaTime;
+                input.TearDown();
+            }
+        }
+
+        [UnityTest]
         public IEnumerator ArenaRoutesKeyboardOnlyToSelectedShipAndResumesAfterRestart()
         {
             var input = new InputTestFixture();

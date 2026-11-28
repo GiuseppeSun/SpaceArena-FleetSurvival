@@ -29,7 +29,7 @@ namespace FleetSurvival.Combat
             ResetLane(GunLane.Targets);
         }
 
-        private void Start() => Debug.Log("FS-P0-05 GunTestArena ready, 50 Hz, manual gun.");
+        private void Start() => Debug.Log("GunTestArena ready, 50 Hz, manual gun.");
 
         private void ResetLane(GunLane lane)
         {

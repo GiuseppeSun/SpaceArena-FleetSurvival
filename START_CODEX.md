@@ -64,4 +64,4 @@ FS-P0-04 принят владельцем 28 ноября 2026 года. Для
 
 ## Ручная приёмка FS-P0-05
 
-Статус READY_FOR_REVIEW. Из корня проекта запустите `./Builds/FS-P0-05/Windows-x64/FleetSurvival.exe`. В начальной сцене GunTestArena клавиша G управляет огнём. Кнопки Targets, Barrier и Miss перезапускают соответствующий сценарий. Клавиша T переключает трассеры. Для повторной сборки используйте `FleetSurvival.Editor.GunWindowsBuild.Build`. [Проверки, результаты и инструкция владельцу](REPORTS/FS-P0-05.md)
+Статус ACCEPTED владельцем 28 ноября 2026 года. Из корня проекта запустите `./Builds/FS-P0-05/Windows-x64/FleetSurvival.exe`. В начальной сцене GunTestArena клавиша G управляет огнём. Кнопки Targets, Barrier и Miss перезапускают соответствующий сценарий. Клавиша T переключает трассеры. Для повторной сборки используйте `FleetSurvival.Editor.GunWindowsBuild.Build`. [Проверки, результаты и инструкция владельцу](REPORTS/FS-P0-05.md)
