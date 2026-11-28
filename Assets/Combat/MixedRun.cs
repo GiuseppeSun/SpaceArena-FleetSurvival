@@ -371,7 +371,7 @@ namespace FleetSurvival.Combat
             if (usesLaser)
             {
                 var specs = profile.ContactClass == ShipContactClass.Small
-                    ? (mixedWeapons ? FleetMounts.MixedLight : FleetMounts.Light)
+                    ? (mixedWeapons ? FleetMounts.AutocannonLight : FleetMounts.Light)
                     : (mixedWeapons ? FleetMounts.MixedHeavy : FleetMounts.Heavy);
                 bool allied = side == ShipSide.Player;
                 ai = new FleetCombatAi(allied ? CombatTask.DefendArea : CombatTask.Engage, specs,

@@ -119,9 +119,8 @@ namespace FleetSurvival.Combat
             new(WeaponTraverse.Gimbal, new Vector3(2.15f, 0.45f, 0.6f), 0f, 2f, Laser.Mount)
         };
 
-        internal static readonly WeaponMountSpec[] MixedLight =
+        internal static readonly WeaponMountSpec[] AutocannonLight =
         {
-            Light[0], Light[1],
             new(WeaponTraverse.Gimbal, new Vector3(0f, 1.25f, 5.5f), 0f, 2f, Autocannon.Mount)
         };
 

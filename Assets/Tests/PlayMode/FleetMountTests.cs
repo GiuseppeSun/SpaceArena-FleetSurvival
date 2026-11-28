@@ -22,7 +22,8 @@ namespace FleetSurvival.Tests
             using var run = new MixedRun(MixedLane.Autonomous, FleetLoadProfile.B04(4217));
             var fighter = run.Lead;
             var target = run.EnemyFighter;
-            var gun = fighter.Battery.Mounts.Single(mount => mount.Spec.Gun.Style == ProjectileStyle.Autocannon).Spec.Gun;
+            var gun = fighter.Battery.Mounts.Single().Spec.Gun;
+            Assert.That(gun.Style, Is.EqualTo(ProjectileStyle.Autocannon));
             Assert.That(gun.Range, Is.EqualTo(4000f));
             var position = new Vector3(1200f, 0f, -1200f);
             FleetMountTests.Place(fighter, position);
@@ -65,6 +66,11 @@ namespace FleetSurvival.Tests
             run.Combat.AdvanceFrame(1.6d);
             Assert.That(impact.HasValue, Is.True);
             Assert.That(impact.Value.ShieldLost, Is.EqualTo(0.68f).Within(1e-5f));
+
+            Assert.That(run.Combat.QueueDiagnosticHit(fighter.Id, 1000f, 20000f), Is.True);
+            run.Combat.AdvanceFrame(Step);
+            Assert.That(run.Lead.Id, Is.Not.EqualTo(fighter.Id));
+            Assert.That(run.Lead.Battery.Mounts.Single().Spec.Gun.Style, Is.EqualTo(ProjectileStyle.Autocannon));
         }
 
         [Test]
