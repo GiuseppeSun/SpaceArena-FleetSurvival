@@ -89,3 +89,7 @@ FS-P0-04 принят владельцем 28 ноября 2026 года. Для
 ## Автономные установки и самосохранение FS-P1-04
 
 Статус ACCEPTED. Владелец подтвердил ручную приёмку в постановке FS-P1-05. Запустите `./Builds/FS-P1-04/Windows-x64/FleetSurvival.exe` или откройте `Assets/Scenes/AutonomousFleetArena.unity` в редакторе. В Observer начинается бой 13 на 13 с 70 независимыми установками. Лёгкий корабль под ручным управлением стреляет по ЛКМ при готовности установки. Тяжёлый продолжает стрелять автоматически. Переход в Observer возвращает движение под управление ИИ. Для сборки вызовите `FleetSurvival.Editor.GunWindowsBuild.BuildP1Mounts` с целью Win64. [Проверки и порядок ручной приёмки](REPORTS/FS-P1-04.md)
+
+## Эталон массовой симуляции FS-P1-05
+
+Для Windows x64 вызовите `FleetSurvival.Editor.GunWindowsBuild.BuildP1Benchmark` с целью Win64. Итоговый Player находится в `Builds/FS-P1-05/Windows-x64/`. По умолчанию запускается обычный бой на 100 кораблей. Аргументы `-fleet-ships`, `-fleet-dense`, `-fleet-replenish` и `-fleet-no-view` задают диагностический профиль. **R** перезапускает текущий профиль из Observer. Для записи сырых замеров используйте `-fleet-benchmark` и `-fleet-results`. [Методика, ключи запуска и ручная приёмка](REPORTS/FS-P1-05.md)
