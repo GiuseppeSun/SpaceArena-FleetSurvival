@@ -125,7 +125,7 @@ namespace FleetSurvival.Combat
 
         internal MovementCommand Update(int step, in ShipSnapshot ship, in CombatContact own,
             ReadOnlySpan<CombatContact> contacts, in CombatContact tracked, Bounds obstacle,
-            ReadOnlySpan<CombatContact> opponents = default)
+            ReadOnlySpan<CombatContact> opponents = default, bool coverWhenUnarmed = false)
         {
             var target = RefreshTarget(step, own, assignments == null ? contacts : opponents, tracked, obstacle.center)
                 .ForAim(own.Position, obstacle);
@@ -146,7 +146,9 @@ namespace FleetSurvival.Combat
             if (step >= nextTacticalStep)
             {
                 var velocity = retreating ? RetreatVelocity(step, own, contacts, forward, hull.NominalSpeed)
-                    : Decide(step, own, target, pose, hull, cruise);
+                    : coverWhenUnarmed && main.Tier == 0 && own.Available && !moveOrder.HasValue
+                        ? CoverVelocity(own, opponents, obstacle, hull.NominalSpeed)
+                        : Decide(step, own, target, pose, hull, cruise);
                 desiredVelocity = navigation.Route(step, own, velocity, obstacle, contacts);
                 if (own.Class == ShipContactClass.Large && target.Available && !retreating)
                     combatOrientation = SelectOrientation(own, pose, hull, target);
@@ -189,6 +191,22 @@ namespace FleetSurvival.Combat
                 Vector3.Dot(own.Position, retreatDirection) > 0f))
                 return -own.Position.normalized * speed;
             return retreatDirection * speed;
+        }
+
+        private Vector3 CoverVelocity(in CombatContact own, ReadOnlySpan<CombatContact> opponents,
+            Bounds obstacle, float speed)
+        {
+            var away = RetreatPolicy.Direction(own, opponents, Vector3.zero);
+            float limit = arenaRadius - RetreatPolicy.BoundaryMargin;
+            if (away != Vector3.zero && (own.Position.sqrMagnitude < limit * limit || Vector3.Dot(own.Position, away) <= 0f))
+                return away * (speed * 0.78f);
+
+            // Fall back to the allied dreadnought on the current side of its collision volume.
+            const float standOff = 350f;
+            var offset = own.Position - obstacle.center;
+            float coverRadius = obstacle.extents.magnitude + own.HalfLength + standOff;
+            var cover = obstacle.center + offset.normalized * coverRadius;
+            return Vector3.ClampMagnitude((cover - own.Position) * 0.5f, speed * 0.65f);
         }
 
         private Quaternion SelectOrientation(in CombatContact own, in ShipKinematics pose, HullMotion hull, in CombatContact target)

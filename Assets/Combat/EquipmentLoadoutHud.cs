@@ -162,7 +162,8 @@ namespace FleetSurvival.Combat
                 tooltip = GUI.tooltip;
             GUILayout.Label(string.IsNullOrEmpty(tooltip) ? " " : tooltip, GUILayout.Height(25));
             GUILayout.BeginHorizontal();
-            GUILayout.Label(draft?.Changed == true ? "Есть неподтверждённые изменения" : "Подтверждённый пресет");
+            GUILayout.Label(draft?.Changed == true ? "Есть неподтверждённые изменения" :
+                current.Mounts.IsEmpty ? "Подтверждённый пресет · без оружия" : "Подтверждённый пресет");
             GUI.enabled = canUse && draft != null && (draft.Changed || availability == RefitAvailability.StaleDraft);
             if (GUILayout.Button("Отменить", GUILayout.Width(105)))
                 edit = () => ResetDraft(loadouts, draft);
@@ -170,7 +171,10 @@ namespace FleetSurvival.Combat
             apply = GUILayout.Button("Применить", GUILayout.Width(105));
             GUI.enabled = enabled;
             GUILayout.EndHorizontal();
-            GUILayout.Label(message ?? Reason(availability) ?? $"Живых кораблей этого класса · {run.FleetRights.ReadHull(hull).AliveCount}");
+            string hint = availability == RefitAvailability.NoChanges && current.Mounts.IsEmpty
+                ? "Изготовьте орудие в «Каталоге», установите его и нажмите «Применить»"
+                : Reason(availability);
+            GUILayout.Label(message ?? hint ?? $"Живых кораблей этого класса · {run.FleetRights.ReadHull(hull).AliveCount}");
             GUILayout.EndArea();
 
             edit?.Invoke();

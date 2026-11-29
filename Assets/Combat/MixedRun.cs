@@ -768,7 +768,10 @@ namespace FleetSurvival.Combat
             }
             else
             {
-                participant.Motor.Command = ai.Update(step, source, own, contacts, tracked, obstacle, opponents);
+                bool coverWhenUnarmed = Survival?.Phase == RunPhase.Active && own.Side == ShipSide.Player &&
+                    participant.Class == ShipContactClass.Large;
+                participant.Motor.Command = ai.Update(step, source, own, contacts, tracked, obstacle, opponents,
+                    coverWhenUnarmed);
                 primary = FindContact(ai.Target);
             }
 

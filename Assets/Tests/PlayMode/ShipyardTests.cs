@@ -310,6 +310,57 @@ namespace FleetSurvival.Tests
             Assert.That(fresh.Shipyard.Upgraded, Is.False);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ProducedFrigateRespondsToWaveWithItsConfirmedEquipment(bool armed)
+        {
+            using var run = NewRun();
+            Fund(run);
+            Buy(run, Frigate, HullPurchaseKind.Unlock);
+            Assert.That(run.Shipyard.TryUpgrade(Guid.NewGuid()), Is.True);
+            if (armed)
+            {
+                var cannon = new DefinitionId("equipment.weapon.cannon");
+                Assert.That(run.Equipment.RequestCraft(Guid.NewGuid(), cannon), Is.EqualTo(CraftResult.Crafted));
+                var draft = run.Loadouts.BeginDraft(Frigate);
+                Assert.That(run.Loadouts.Assign(draft, 0, run.Equipment.Stock.Single()), Is.True);
+                Assert.That(run.Loadouts.Apply(draft), Is.EqualTo(RefitAvailability.Available));
+            }
+
+            Until(run, () => run.FleetRights.ReadHull(Frigate).AliveCount == 1, 4001);
+            var frigate = Latest(run, Frigate);
+            Until(run, () => !frigate.Launch.HasValue, 400);
+            Until(run, () => frigate.Motor.Snapshot.Kinematics.LinearVelocity.magnitude < 0.5f, 1200);
+            var beforeWave = frigate.Motor.Snapshot.Kinematics.Position;
+            Assert.That(run.StartBattle(), Is.True);
+
+            if (!armed)
+            {
+                // With hostiles still outside the arena, take cover near the dreadnought.
+                Steps(run, 150);
+                var inCover = frigate.Motor.Snapshot.Kinematics.Position;
+                Assert.That(Vector3.Distance(beforeWave, inCover), Is.GreaterThan(5f));
+                Assert.That(inCover.magnitude, Is.LessThan(3000f));
+                var nearbyEnemy = run.Participants[SurvivalRun.FirstEnemy + SurvivalRun.LightEnemies];
+                // Put one real wave frigate on the exposed side to exercise evasion.
+                FleetMountTests.Place(nearbyEnemy, inCover + Vector3.down * 2300f);
+                Steps(run, 125);
+                Assert.That(frigate.Motor.Snapshot.Kinematics.Position.y - inCover.y, Is.GreaterThan(2f));
+                Assert.That(frigate.Ai.Target.IsValid, Is.False);
+                Assert.That(frigate.Battery.Mounts, Is.Empty);
+                Assert.That(FleetMountTests.SourceShots(run, frigate), Is.Empty);
+                return;
+            }
+
+            Until(run, () => frigate.Ai.Target.IsValid, 2000);
+            Assert.That(run.TryGetLiving(frigate.Ai.Target, out var target), Is.True);
+            Assert.That(target.Motor.Snapshot.Kinematics.Position.magnitude, Is.LessThanOrEqualTo(run.ArenaRadius));
+            Until(run, () => Vector3.Distance(beforeWave, frigate.Motor.Snapshot.Kinematics.Position) > 30f, 750);
+            // Bring the acquired target within the turret's range without waiting for the full transit.
+            FleetMountTests.Place(target, frigate.Motor.Snapshot.Kinematics.Position + Vector3.up * 1800f);
+            Until(run, () => FleetMountTests.SourceShots(run, frigate).Any(), 450);
+        }
+
         private static MixedRun NewRun() => new(MixedLane.Survival, survivalSeed: 41);
 
         private static void Buy(MixedRun run, DefinitionId hull, HullPurchaseKind kind)

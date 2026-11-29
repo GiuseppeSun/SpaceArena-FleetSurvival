@@ -274,11 +274,18 @@ namespace FleetSurvival.Combat
             var ship = target.Motor.Snapshot;
             var state = ship.Resources;
             string name = target.Stationary ? "Дредноут" : target.Class == ShipContactClass.Small ? "Истребитель" : "Фрегат";
+            bool unarmed = target.Battery.Mounts.Length == 0;
+            bool allied = ship.Side == ShipSide.Player;
+            bool automaticFrigateInBattle = allied && !target.Stationary && target.Class == ShipContactClass.Large &&
+                target != run.Piloted && run.Survival.Phase == RunPhase.Active;
             string task = target.Launch.HasValue ? "Выход с верфи" : target.Returning ? "Возвращение в арену" :
-                target.Ai?.Task == CombatTask.Engage ? "Атака" : "Защита базы";
+                target.Ai?.Task == CombatTask.Engage ? "Атака" :
+                automaticFrigateInBattle && unarmed ? "Укрытие у базы" :
+                automaticFrigateInBattle && !target.Ai.Target.IsValid ? "Ожидание цели" : "Защита базы";
             BeginPanel(area);
             GUILayout.Label($"{name}  #{ship.Id.Value}", hudTitle);
-            GUILayout.Label(ship.Side == ShipSide.Player ? "Союзник" : "Противник");
+            string side = allied ? "Союзник" : "Противник";
+            GUILayout.Label(unarmed ? $"{side} · без оружия" : side);
             GUILayout.Label($"Щиты, МДж\n{state.Shield:N0} / {ship.Stats.MaxShield:N0}", hudSmall);
             GUILayout.Label($"Корпус, HP\n{state.Hull:N0} / {ship.Stats.MaxHull:N0}", hudSmall);
             GUILayout.Label($"Энергия, МДж\n{state.WeaponEnergyJoules / Laser.JoulesPerMegajoule:N0} / " +
