@@ -17,7 +17,13 @@ namespace FleetSurvival.Combat
         private const float EscapeWaypointDistance = 2800f;
         private const int PassTimeoutTicks = 300;
         private FixedGun main;
-        internal readonly CombatTask Task;
+        private readonly CombatTask defaultTask;
+        internal CombatTask Task => Order is { Kind: FleetOrderKind.AttackTarget or FleetOrderKind.AttackEnemies }
+            ? CombatTask.Engage : defaultTask;
+        internal FleetOrder? Order { get; private set; }
+        internal bool Protecting => retreating;
+        internal const float RallyRadius = 5000f;
+        private Vector3? rallyPoint;
         private ReadOnlyMemory<WeaponMountSpec> mounts;
         private readonly RetreatPolicy retreatPolicy;
         private readonly float arenaRadius;
@@ -41,7 +47,7 @@ namespace FleetSurvival.Combat
         internal FleetCombatAi(CombatTask task, ReadOnlyMemory<WeaponMountSpec> mounts, RetreatPolicy retreatPolicy = default,
             float arenaRadius = (float)ContinuousContact.Arena, PrimaryTargetAssignments assignments = null)
         {
-            Task = task;
+            defaultTask = task;
             this.retreatPolicy = retreatPolicy;
             this.arenaRadius = arenaRadius;
             this.assignments = assignments;
@@ -66,6 +72,13 @@ namespace FleetSurvival.Combat
             navigation.Reset();
         }
 
+        internal void ApplyOrder(FleetOrder? order)
+        {
+            Order = order;
+            rallyPoint = null;
+            ForgetTarget();
+        }
+
         internal void OrderMove(Vector3? position)
         {
             moveOrder = position;
@@ -73,13 +86,15 @@ namespace FleetSurvival.Combat
         }
 
         internal CombatContact RefreshTarget(int step, in CombatContact own, ReadOnlySpan<CombatContact> contacts,
-            in CombatContact tracked, Vector3 defendedPoint, bool piloted = false)
+            in CombatContact tracked, Vector3 defendedPoint, bool piloted = false, CombatContact direct = default)
         {
             if (step < nextTargetStep && own.Available && (!Target.IsValid || tracked.Available))
                 return tracked;
             var ledger = piloted ? null : assignments;
             var target = own.Available && main.Tier > 0
-                ? SelectTarget(own, tracked, contacts, defendedPoint, ledger)
+                ? !retreating && Order is { Kind: FleetOrderKind.AttackTarget } && !piloted
+                    ? direct.Available ? direct : default
+                    : SelectTarget(own, tracked, contacts, defendedPoint, ledger)
                 : default;
             if (target.Id != Target)
             {
@@ -125,10 +140,8 @@ namespace FleetSurvival.Combat
 
         internal MovementCommand Update(int step, in ShipSnapshot ship, in CombatContact own,
             ReadOnlySpan<CombatContact> contacts, in CombatContact tracked, Bounds obstacle,
-            ReadOnlySpan<CombatContact> opponents = default, bool coverWhenUnarmed = false)
+            ReadOnlySpan<CombatContact> opponents = default, bool coverWhenUnarmed = false, CombatContact direct = default)
         {
-            var target = RefreshTarget(step, own, assignments == null ? contacts : opponents, tracked, obstacle.center)
-                .ForAim(own.Position, obstacle);
             var pose = ship.Kinematics;
             var hull = ship.Stats.Motion;
             bool shouldRetreat = retreatPolicy.ShouldRetreat(ship, retreating);
@@ -136,16 +149,24 @@ namespace FleetSurvival.Combat
             {
                 retreating = shouldRetreat;
                 combatManeuver = CombatManeuver.Search;
-                nextTacticalStep = nextRetreatDirection = 0;
+                nextTargetStep = nextTacticalStep = nextRetreatDirection = 0;
+                rallyPoint = null;
                 retreatDirection = Vector3.zero;
                 navigation.Reset();
             }
 
+            var target = RefreshTarget(step, own, assignments == null ? contacts : opponents, tracked,
+                obstacle.center, direct: direct).ForAim(own.Position, obstacle);
+            bool rally = Order is { Kind: FleetOrderKind.RetreatToBase } ||
+                (Order is { Kind: FleetOrderKind.AttackEnemies } && !target.Available);
+            if (!rally)
+                rallyPoint = null;
             bool cruise = UsesCombatCruise(own, target);
             var forward = pose.Orientation * Vector3.forward;
             if (step >= nextTacticalStep)
             {
                 var velocity = retreating ? RetreatVelocity(step, own, contacts, forward, hull.NominalSpeed)
+                    : rally ? RallyVelocity(own, obstacle, hull.NominalSpeed)
                     : coverWhenUnarmed && main.Tier == 0 && own.Available && !moveOrder.HasValue
                         ? CoverVelocity(own, opponents, obstacle, hull.NominalSpeed)
                         : Decide(step, own, target, pose, hull, cruise);
@@ -164,7 +185,7 @@ namespace FleetSurvival.Combat
                 return PilotLargeShip(pose, hull, turn);
             }
 
-            if (!retreating && target.Available && main.Tier > 0 && main.TryAim(pose, hull, target, out var aim) &&
+            if (!retreating && !rally && target.Available && main.Tier > 0 && main.TryAim(pose, hull, target, out var aim) &&
                 (!cruise || !navigation.RequiresCaution) && Vector3.Dot(facing, aim) >= 0.985f)
                 facing = aim;
             if (UsesCombatCruise(own, target) && !navigation.RequiresCaution)
@@ -175,6 +196,30 @@ namespace FleetSurvival.Combat
         private bool UsesCombatCruise(in CombatContact own, in CombatContact target) =>
             Task == CombatTask.Engage && own.Class == ShipContactClass.Small &&
             own.Available && target.Available && !retreating && !moveOrder.HasValue;
+
+        private Vector3 RallyVelocity(in CombatContact own, Bounds obstacle, float speed)
+        {
+            if (!rallyPoint.HasValue)
+            {
+                var offset = own.Position - obstacle.center;
+                float minimum = obstacle.extents.magnitude + own.HalfLength + 350f;
+                float safeRadius = Mathf.Clamp(RallyRadius - own.Velocity.magnitude * 2f, 3000f, 4650f);
+                var direction = offset.normalized;
+                if (direction == Vector3.zero)
+                {
+                    float angle = (own.Id.Value % 360) * Mathf.Deg2Rad;
+                    direction = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle));
+                }
+                if (offset.magnitude > safeRadius)
+                {
+                    float lane = (own.Id.Value % 17 - 8) * 31f;
+                    direction = (direction + CombatNavigation.Perpendicular(direction) * (lane / safeRadius)).normalized;
+                    safeRadius -= (own.Id.Value % 5) * 29f;
+                }
+                rallyPoint = obstacle.center + direction * Mathf.Clamp(offset.magnitude, minimum, safeRadius);
+            }
+            return Vector3.ClampMagnitude((rallyPoint.Value - own.Position) * 0.65f, speed * 0.65f);
+        }
 
         private Vector3 RetreatVelocity(int step, in CombatContact own, ReadOnlySpan<CombatContact> contacts,
             Vector3 forward, float speed)

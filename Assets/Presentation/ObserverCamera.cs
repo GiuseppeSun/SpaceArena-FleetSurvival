@@ -38,6 +38,33 @@ namespace FleetSurvival.Presentation
         private float orbitDistance;
         private bool blockRotate;
         public Func<Vector2, bool> BlockPointer { get; set; }
+        public bool ExternalViewCommands { get; set; }
+        public Func<bool> AllowRotation { get; set; }
+
+
+        public void SetTarget(CameraTarget target)
+        {
+            selected = target;
+            if (following && Selected)
+                Focus();
+            else if (following)
+                LeaveFollow();
+        }
+
+        public void StopFollowing() => LeaveFollow();
+
+        public void FocusSelected()
+        {
+            if (Selected)
+                Focus();
+        }
+
+        public void CycleTarget()
+        {
+            SelectNext();
+            if (following)
+                FocusSelected();
+        }
 
         public CameraTarget Selected => selected && selected.isActiveAndEnabled ? selected : null;
         public bool IsFollowing => following;
@@ -81,6 +108,10 @@ namespace FleetSurvival.Presentation
                 if (overUi || blockRotate)
                     command.Look = Vector2.zero;
             }
+            if (ExternalViewCommands)
+                command.Select = command.Next = command.Focus = command.Exit = false;
+            if (AllowRotation?.Invoke() == false)
+                command.Look = Vector2.zero;
             Step(Time.unscaledDeltaTime, command);
         }
 
@@ -129,15 +160,24 @@ namespace FleetSurvival.Presentation
 
         private void SelectAt(Vector2 pointer)
         {
+            var target = Pick(pointer);
+            if (target)
+                selected = target;
+        }
+
+        public CameraTarget Pick(Vector2 pointer)
+        {
+            CameraTarget picked = null;
             var ray = view.ScreenPointToRay(pointer);
             var nearest = (view.farClipPlane - view.nearClipPlane) / Vector3.Dot(transform.forward, ray.direction);
             foreach (var candidate in CameraTarget.Registered)
             {
                 if (!candidate.Intersects(ray, out var distance) || distance >= nearest)
                     continue;
-                selected = candidate;
+                picked = candidate;
                 nearest = distance;
             }
+            return picked;
         }
 
         private void SelectNext()

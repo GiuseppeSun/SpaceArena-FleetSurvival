@@ -47,6 +47,7 @@ namespace FleetSurvival.Editor
         public static void BuildP2Shipyard() => BuildAt("FS-P2-06", "Assets/Scenes/SurvivalArena.unity");
         public static void BuildP2Waves() => BuildAt("FS-P2-07", "Assets/Scenes/SurvivalArena.unity");
         public static void BuildP2Lifecycle() => BuildAt("FS-P2-08", "Assets/Scenes/SurvivalArena.unity");
+        public static void BuildP2Command() => BuildAt("FS-P2-09", "Assets/Scenes/SurvivalArena.unity");
 
         private static void BuildAt(string stage, string startupScene, string define = null)
         {

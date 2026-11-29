@@ -81,6 +81,7 @@ namespace FleetSurvival.Combat
             PlaceObserver(autonomousBattle);
             observer = observerView.gameObject.AddComponent<ObserverCamera>();
             observer.BlockPointer = PointerOverSurvivalUi;
+            observer.AllowRotation = AllowObserverRotation;
             pilotCamera = new MixedPilotCamera(CreateCamera("Pilot camera"));
             pilotCamera.View.enabled = false;
             if (Visible && skyboxShader != null)
@@ -133,6 +134,10 @@ namespace FleetSurvival.Combat
             equipmentHud = run.Equipment == null ? null : new EquipmentStockHud();
             loadoutHud = run.Loadouts == null ? null : new EquipmentLoadoutHud();
             ResetSurvivalHud();
+            ResetCommandInput();
+            observer.ExternalViewCommands = run.Command != null;
+            if (observer.ExternalViewCommands)
+                observer.SetTarget(null);
             simulationTime = run.Survival?.Time ?? new SimulationTime();
             repairFraction = 1f;
             advanceStep = run.Combat.AdvanceStep;
@@ -263,7 +268,11 @@ namespace FleetSurvival.Combat
 
             long started = benchmark == null ? 0 : Clock.GetTimestamp();
             if (ViewMode != MixedView.Observer && run.Piloted == null)
+            {
+                if (run.Command != null)
+                    observer.StopFollowing();
                 SetView(MixedView.Observer);
+            }
 
             var firstPersonShip = ViewMode == MixedView.FirstPerson ? run.Piloted?.Motor : null;
             if (views.Length < run.Participants.Count)
@@ -390,21 +399,19 @@ namespace FleetSurvival.Combat
                 run.SamplePilot(held, pressed, look, Screen.height);
             }
 
-            if (keys?.jKey.wasPressedThisFrame == true)
-                ToggleSelectedPilot();
-            else if (keys?.pageUpKey.wasPressedThisFrame == true)
-                CyclePilot(1);
-            else if (keys?.pageDownKey.wasPressedThisFrame == true)
-                CyclePilot(-1);
-            else if (keys?.f4Key.wasPressedThisFrame == true && run.Piloted != null)
-                SetView(ViewMode switch
-                {
-                    MixedView.FirstPerson => MixedView.ThirdPerson,
-                    MixedView.ThirdPerson => MixedView.Observer,
-                    _ => MixedView.FirstPerson
-                });
-            else if (keys?.escapeKey.wasPressedThisFrame == true && ViewMode != MixedView.Observer)
-                SetView(MixedView.Observer);
+            if (run.Command == null)
+            {
+                if (keys?.jKey.wasPressedThisFrame == true)
+                    ToggleSelectedPilot();
+                else if (keys?.pageUpKey.wasPressedThisFrame == true)
+                    CyclePilot(1);
+                else if (keys?.pageDownKey.wasPressedThisFrame == true)
+                    CyclePilot(-1);
+                else if (keys?.f4Key.wasPressedThisFrame == true)
+                    CycleView();
+                else if (keys?.escapeKey.wasPressedThisFrame == true && ViewMode != MixedView.Observer)
+                    SetView(MixedView.Observer);
+            }
 
             bool diagnosticFire = previousMode == MixedView.Observer && ViewMode == MixedView.Observer &&
                 run.Piloted == null && !run.Combat.Movement.Paused && run.Lane is not (MixedLane.Autonomous or MixedLane.Survival);
@@ -412,6 +419,18 @@ namespace FleetSurvival.Combat
             if (requested)
                 run.RequestShot(run.Lead.Id);
             run.LeadTriggerHeld = diagnosticFire && (run.LeadTriggerHeld || requested) && keys?.gKey.isPressed == true;
+        }
+
+        private void CycleView()
+        {
+            if (run.Piloted == null)
+                return;
+            SetView(ViewMode switch
+            {
+                MixedView.FirstPerson => MixedView.ThirdPerson,
+                MixedView.ThirdPerson => MixedView.Observer,
+                _ => MixedView.FirstPerson
+            });
         }
 
         private void ToggleSelectedPilot()
@@ -492,6 +511,7 @@ namespace FleetSurvival.Combat
             if (!focused && pilotInput != null)
             {
                 SetCapture(false);
+                ResetCommandInput();
                 run.LeadTriggerHeld = false;
             }
         }
@@ -508,6 +528,8 @@ namespace FleetSurvival.Combat
             if (run == null || !Visible)
                 return;
             long started = benchmark == null ? 0 : Clock.GetTimestamp();
+            if (run.Command != null)
+                ReadCommandInput(Event.current);
             DrawGui();
             if (AdaptiveTime && run.Survival == null)
                 DrawTime();
@@ -595,11 +617,12 @@ namespace FleetSurvival.Combat
                 ViewMode != MixedView.Observer && run.Piloted != null
                     ? run.Piloted.Motor.Snapshot.Kinematics.Position : ActiveCamera.transform.position,
                 target.Motor.Snapshot.Kinematics.Position) : null;
-            fleetHud?.Draw(views, ActiveCamera, selected, firstPersonShip, distance);
+            fleetHud?.Draw(views, ActiveCamera, selected, firstPersonShip, distance, Commands, ControlledShip);
             if (ViewMode != MixedView.Observer)
                 DrawStick();
             if (run.Survival != null)
             {
+                DrawCommandBox();
                 DrawSurvival(target, distance);
                 return;
             }

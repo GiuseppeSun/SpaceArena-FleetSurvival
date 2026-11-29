@@ -16,7 +16,7 @@ namespace FleetSurvival.Combat
         private GUIStyle distanceStyle;
 
         internal void Draw(CombatShipView[] views, Camera camera, CameraTarget selected, ShipMotor hidden,
-            string distance = null)
+            string distance = null, FleetCommand commands = null, InstanceId controlled = default)
         {
             if (Event.current.type != EventType.Repaint)
                 return;
@@ -29,14 +29,15 @@ namespace FleetSurvival.Combat
                 if (views[i].Target == selected)
                     selectedIndex = i;
                 else
-                    DrawShip(views[i], camera, hidden, false, null);
+                    DrawShip(views[i], camera, hidden, false, null, commands, controlled);
             }
             if (selectedIndex >= 0)
-                DrawShip(views[selectedIndex], camera, hidden, true, distance);
+                DrawShip(views[selectedIndex], camera, hidden, true, distance, commands, controlled);
             GUI.color = color;
         }
 
-        private void DrawShip(CombatShipView view, Camera camera, ShipMotor hidden, bool selected, string distance)
+        private void DrawShip(CombatShipView view, Camera camera, ShipMotor hidden, bool selected, string distance,
+            FleetCommand commands, InstanceId controlled)
         {
             var ship = view.Motor.Snapshot;
             if (view.Motor == hidden || !TryProject(camera, view.LocalBounds, ship, out var frame))
@@ -60,6 +61,20 @@ namespace FleetSurvival.Combat
             float xMin = frame.center.x - width * 0.5f;
             DrawBar(xMin, frame.yMin - 10f, width, fractions.x, Shield);
             DrawBar(xMin, frame.yMin - 6f, width, fractions.y, Hull);
+            if (commands != null)
+            {
+                if (commands.IsSelected(ship.Id))
+                {
+                    GUI.color = new Color(0.26f, 0.92f, 1f);
+                    Fill(frame.xMin, frame.yMax + 2f, frame.width, 2f);
+                }
+                if (selected || ship.Id == controlled)
+                {
+                    GUI.color = ship.Id == controlled ? new Color(1f, 0.8f, 0.36f) : Color.white;
+                    string marker = ship.Id == controlled ? selected ? "Цель · Пилот" : "Пилот" : "Цель";
+                    GUI.Box(new Rect(frame.center.x - 44f, frame.yMin - 32f, 88f, 20f), marker);
+                }
+            }
             if (distance == null)
                 return;
             distanceStyle ??= new GUIStyle(GUI.skin.box) { alignment = TextAnchor.MiddleCenter };

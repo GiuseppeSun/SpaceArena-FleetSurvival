@@ -80,7 +80,7 @@ namespace FleetSurvival.Combat
 
         internal void Track(int step, in ShipKinematics pose, in CombatContact own, in CombatContact primary,
             ReadOnlySpan<CombatContact> contacts, CombatTask task, Bounds obstacle, ShotOrigin origin, bool trigger,
-            double arenaRadius = ContinuousContact.Arena)
+            double arenaRadius = ContinuousContact.Arena, bool directPrimary = false)
         {
             if (contacts.Length > candidates.Length)
             {
@@ -117,7 +117,7 @@ namespace FleetSurvival.Combat
                 {
                     if (TryAim(spec, pose, pivot, frame, own, primary, alliedBlockers, obstacle, arenaRadius, out aim))
                         target = primary;
-                    else
+                    else if (!directPrimary || (own.Class == ShipContactClass.Large && spec.Gun.Tier < mainTier))
                     {
                         for (int j = 0; j < candidateCount; j++)
                         {

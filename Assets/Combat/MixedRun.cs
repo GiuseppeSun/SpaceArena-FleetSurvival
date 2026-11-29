@@ -87,6 +87,7 @@ namespace FleetSurvival.Combat
         internal static readonly Vector3 BaseSize = new(28, 16, 12);
         internal readonly CombatRun Combat = new();
         internal SurvivalRun Survival { get; }
+        internal FleetCommand Command { get; }
         internal FleetRights FleetRights { get; }
         internal EquipmentStock Equipment { get; }
         internal EquipmentLoadouts Loadouts { get; }
@@ -162,6 +163,8 @@ namespace FleetSurvival.Combat
             Lane = lane;
             if (lane == MixedLane.Survival)
                 Survival = new SurvivalRun(survivalSeed, diagnosticWaveNumber);
+            if (Survival != null)
+                Command = new FleetCommand(this);
             if (diagnosticAlliedFighters != null && Survival == null)
                 throw new ArgumentException("Diagnostic allies require a survival run.", nameof(diagnosticAlliedFighters));
             usesLaser = lane is MixedLane.Autonomous or MixedLane.Survival;
@@ -408,6 +411,7 @@ namespace FleetSurvival.Combat
 
         private void RetireShip(Participant ship)
         {
+            Command?.Remove(ship.Id);
             byId.Remove(ship.Id);
             Combat.ForgetDestroyedShip(ship.Id);
             MountCount -= ship.Battery.InstallationCount;
@@ -770,6 +774,15 @@ namespace FleetSurvival.Combat
                 participant.Motor.Command = ai.ReturnInside(source, participant.Class);
                 return;
             }
+            if (Command != null && own.Side == ShipSide.Player)
+            {
+                var order = piloted ? null : Command.Assigned(participant.Id);
+                if (!Nullable.Equals(ai.Order, order))
+                {
+                    assignments.Release(ai, FindContact(ai.Target));
+                    ai.ApplyOrder(order);
+                }
+            }
             var tracked = FindContact(ai.Target);
             int firstEnemy = contacts.Length / 2;
             ReadOnlySpan<CombatContact> opponents = Survival != null
@@ -786,7 +799,8 @@ namespace FleetSurvival.Combat
                 bool coverWhenUnarmed = Survival?.Phase == RunPhase.Active && own.Side == ShipSide.Player &&
                     participant.Class == ShipContactClass.Large;
                 participant.Motor.Command = ai.Update(step, source, own, contacts, tracked, obstacle, opponents,
-                    coverWhenUnarmed);
+                    coverWhenUnarmed, ai.Order is { Kind: FleetOrderKind.AttackTarget } direct
+                        ? FindContact(direct.Target) : default);
                 primary = FindContact(ai.Target);
             }
 
@@ -801,7 +815,8 @@ namespace FleetSurvival.Combat
             bool manual = piloted && participant.Class == ShipContactClass.Small;
             var origin = manual ? ShotOrigin.Manual : ShotOrigin.Automatic;
             participant.Battery.Track(step, source.Kinematics, own, primary, contacts, ai.Task, obstacle,
-                origin, !manual || requested || pilotFlight.TriggerHeld, ArenaRadius);
+                origin, !manual || requested || pilotFlight.TriggerHeld, ArenaRadius,
+                ai.Order is { Kind: FleetOrderKind.AttackTarget } && !ai.Protecting);
             participant.Battery.Resolve(Combat, Flights, source, origin, step);
             if (MeasureSubsystems)
                 WeaponTicks += System.Diagnostics.Stopwatch.GetTimestamp() - started;
@@ -880,6 +895,7 @@ namespace FleetSurvival.Combat
         private void OnDestroyed(CombatDamage damage)
         {
             var participant = byId[damage.After.Id];
+            Command?.Remove(participant.Id);
             if (participant.Ai != null)
                 assignments.Release(participant.Ai, FindContact(participant.Ai.Target));
             if (usesLaser)
