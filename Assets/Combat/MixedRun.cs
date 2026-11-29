@@ -57,6 +57,7 @@ namespace FleetSurvival.Combat
             internal WeaponBattery Battery { get; private set; }
             internal BattleRating Rating { get; private set; }
             internal InstanceId Id => Motor.Snapshot.Id;
+            internal WaveBattle.Entry WaveEntry { get; set; }
             internal bool Returning;
             internal (Vector3 Origin, Vector3 Direction, float Distance)? Launch;
             internal bool Stationary => Motor.Stationary;
@@ -151,7 +152,8 @@ namespace FleetSurvival.Combat
         private readonly Body diagnosticBase;
         private readonly Bounds obstacle;
         private readonly bool usesLaser, mixedWeapons;
-        private readonly int firstSurvivalEnemy;
+        private readonly Stack<int> freeWaveSlots = new();
+        private CombatContact[] waveContacts;
         private readonly MixedPilotFlight pilotFlight = new();
 
         internal MixedRun(MixedLane lane, FleetLoadProfile? load = null, int? survivalSeed = null,
@@ -173,9 +175,11 @@ namespace FleetSurvival.Combat
             {
                 assignments = new PrimaryTargetAssignments();
                 int extraAllies = diagnosticAlliedFighters?.Count ?? 0;
-                firstSurvivalEnemy = SurvivalRun.FirstEnemy + extraAllies;
-                participants = new Participant[firstSurvivalEnemy + Survival.Wave.Count];
+                int firstEnemySlot = SurvivalRun.FirstEnemy + extraAllies;
+                participants = new Participant[firstEnemySlot + Survival.Wave.Count];
                 firstLaunchSlot = nextLaunchSlot = participants.Length;
+                for (int slot = firstLaunchSlot - 1; slot >= firstEnemySlot; slot--)
+                    freeWaveSlots.Push(slot);
                 FleetRights = new FleetRights(Survival, CountLivingAllies, hull => Shipyard?.Reservations(hull) ?? default);
                 Equipment = new EquipmentStock(Survival);
                 Loadouts = new EquipmentLoadouts(this);
@@ -280,7 +284,7 @@ namespace FleetSurvival.Combat
 
                 // Old shots coexist with new guns. Bound the total by the longest life and shortest interval
                 // available at each physical barrel, even across multiple refits.
-                projectileSlots += (firstSurvivalEnemy - 1) *
+                projectileSlots += (firstLaunchSlot - Survival.Wave.Count - 1) *
                     (MixedGun.SlotsPerMount(longestFlight, fastestInterval) - Lead.Battery.ProjectileSlots);
             }
             Capacity = new MixedCapacity(participants.Length + (Survival == null ? 1 : 0), projectileSlots);
@@ -296,93 +300,51 @@ namespace FleetSurvival.Combat
             Combat.Destroyed += OnDestroyed;
         }
 
-        internal bool Allows(RunAction action) => Survival?.Allows(action) ?? true;
+        internal bool Allows(RunAction action) => Survival == null || (Survival.Allows(action) &&
+            (action != RunAction.StartBattle || DreadnoughtUnit.Alive));
 
         internal bool StartBattle()
         {
-            if (Survival == null || !Allows(RunAction.StartBattle))
+            if (Survival?.LaunchWave(DreadnoughtUnit.Alive) != true)
                 return false;
 
-            var wave = Survival.Wave;
-            var spawns = new (WaveEnemyPreset Preset, ShipKinematics Pose)[wave.Count];
-            var overlap = new Collider[1];
-            Physics.SyncTransforms();
-            int index = 0;
-            float spacing = 440f;
-            foreach (var group in wave.Groups)
-            {
-                var motion = group.Preset.Layout.Profile.Configuration.Hull.Motion;
-                spacing = Mathf.Max(spacing, 2f * (motion.LengthMetres + motion.RadiusMetres));
-            }
-            for (int d = 0; d < wave.Directions.Count; d++)
-            {
-                var approach = wave.Directions[d];
-                if (approach.Count == 0)
-                    continue;
-                var direction = approach.Outward;
-                var right = CombatNavigation.Perpendicular(direction);
-                var up = Vector3.Cross(direction, right);
-                // Center a tangent-plane grid on each approach vector.
-                int columns = Mathf.CeilToInt(Mathf.Sqrt(approach.Count));
-                int rows = (approach.Count - 1) / columns + 1;
-                float distance = SurvivalRun.EnemyDistance;
-                for (int other = 0; other < wave.Directions.Count; other++)
-                {
-                    if (other == d || wave.Directions[other].Count == 0)
-                        continue;
-                    var facing = wave.Directions[other].Outward;
-                    float separation = (direction - facing).magnitude;
-                    int otherColumns = Mathf.CeilToInt(Mathf.Sqrt(wave.Directions[other].Count));
-                    int otherRows = (wave.Directions[other].Count - 1) / otherColumns + 1;
-                    float totalExtent = (Mathf.Max(columns, rows) + Mathf.Max(otherColumns, otherRows)) * spacing;
-                    distance = Mathf.Max(distance, totalExtent / separation);
-                }
-                int cell = 0;
-                foreach (var group in wave.Groups)
-                {
-                    var motion = group.Preset.Layout.Profile.Configuration.Hull.Motion;
-                    for (int ship = 0; ship < group.ByDirection[d]; ship++, cell++)
-                    {
-                        var offset = right * ((cell % columns - (columns - 1) * 0.5f) * spacing) +
-                            up * ((cell / columns - (rows - 1) * 0.5f) * spacing);
-                        var position = direction * distance + offset;
-                        var orientation = Quaternion.LookRotation(-position.normalized, up);
-                        int attempt = 0;
-                        while (!Combat.Movement.IsSpawnFree(position, orientation, motion, overlap))
-                        {
-                            if (++attempt == 128)
-                            {
-                                Debug.LogError($"No safe spawn for {wave.Id}, direction {d + 1}, cell {cell + 1}.");
-                                return false;
-                            }
-                            position += direction * 100f;
-                            orientation = Quaternion.LookRotation(-position.normalized, up);
-                        }
-                        spawns[index++] = (group.Preset, new ShipKinematics(position, orientation, Vector3.zero, Vector3.zero));
-                    }
-                }
-            }
+            waveContacts = new CombatContact[Survival.Battle.Total];
+            return true;
+        }
 
-            var roster = new (InstanceId id, double actualBr)[spawns.Length];
-            for (int i = 0; i < spawns.Length; i++)
+        private void PlaceWaveArrivals(WaveBattle battle)
+        {
+            if (battle.Pending == 0)
+                return;
+
+            Physics.SyncTransforms();
+            foreach (var entry in battle.PendingArrivals)
             {
-                int slot = firstSurvivalEnemy + i;
-                var (preset, pose) = spawns[i];
+                var preset = entry.Group.Preset;
+                var pose = entry.Arrival;
+                if (!Combat.Movement.IsSpawnFree(pose.Position, pose.Orientation, preset.Stats.Motion, launchOverlap))
+                    continue;
+
+                int slot = freeWaveSlots.TryPop(out int free) ? free : AllocateParticipantSlot();
                 var enemy = Add(preset.Layout.Profile, ShipSide.Enemy, pose, slot, preset);
+                enemy.WaveEntry = entry;
                 participants[slot] = enemy;
-                roster[i] = (enemy.Id, enemy.Rating.Actual);
+                battle.RegisterArrival(entry, enemy.Id, enemy.Rating.Actual);
+                LiveShips++;
                 LiveMounts += enemy.Battery.InstallationCount;
                 MountCount += enemy.Battery.InstallationCount;
                 GunCount += enemy.Battery.Mounts.Length;
             }
-            LiveShips += spawns.Length;
-            Survival.LaunchWave(roster);
-            return true;
+
+            // Formation cells are disjoint. Publish all bodies to the queries for this simulation step.
+            Physics.SyncTransforms();
+            battle.FinishArrivals();
         }
 
         internal bool EndRun()
         {
-            if (Survival?.Finish(RunEnd.Voluntary) != true)
+            if (Survival == null || !DreadnoughtUnit.Alive ||
+                !Survival.EndVoluntarily(DreadnoughtUnit.Motor.Snapshot.Resources.Hull))
                 return false;
             FreezeRun();
             return true;
@@ -422,11 +384,50 @@ namespace FleetSurvival.Combat
         {
             if (Piloted != null)
                 UpdateBoundaryControl(Piloted, Piloted.Motor.Snapshot);
-            Survival.CompleteStep(DreadnoughtUnit.Alive);
+            var battle = Survival.Battle;
+            var station = DreadnoughtUnit;
+            Survival.CompleteStep(station.Alive, station.Motor.Snapshot.Resources.Hull);
+            if (battle?.Manifest != null && Survival.Battle == null)
+                RetireWave(battle);
             if (Survival.Phase == RunPhase.Terminal)
                 FreezeRun();
             else
                 Shipyard.Step();
+        }
+
+        private void RetireWave(WaveBattle battle)
+        {
+            foreach (var entry in battle.Roster)
+            {
+                var ship = byId[entry.Ship];
+                RetireShip(ship);
+                freeWaveSlots.Push(ship.Index);
+            }
+            waveContacts = null;
+        }
+
+        private void RetireShip(Participant ship)
+        {
+            byId.Remove(ship.Id);
+            Combat.ForgetDestroyedShip(ship.Id);
+            MountCount -= ship.Battery.InstallationCount;
+            GunCount -= ship.Battery.Mounts.Length;
+            contacts[ship.Index] = default;
+            participants[ship.Index] = null;
+        }
+
+        private int AllocateParticipantSlot()
+        {
+            int slot = nextLaunchSlot++;
+            if (slot == participants.Length)
+            {
+                int capacity = checked(participants.Length * 2);
+                Array.Resize(ref participants, capacity);
+                Array.Resize(ref starts, capacity);
+                Array.Resize(ref contacts, capacity);
+                Array.Resize(ref bodies, capacity);
+            }
+            return slot;
         }
 
         internal bool TryLaunch(Shipyard.LineData exit, DefinitionId hull)
@@ -438,28 +439,10 @@ namespace FleetSurvival.Combat
             if (!Combat.Movement.IsSpawnFree(pose.Position, pose.Orientation, motion, launchOverlap, clearance))
                 return false;
 
-            int slot;
-            if (retiredLaunchSlots.TryPop(out slot))
-            {
-                var retired = participants[slot];
-                byId.Remove(retired.Id);
-                Combat.ForgetDestroyedShip(retired.Id);
-                MountCount -= retired.Battery.InstallationCount;
-                GunCount -= retired.Battery.Mounts.Length;
-                contacts[slot] = default;
-            }
+            if (retiredLaunchSlots.TryPop(out int slot))
+                RetireShip(participants[slot]);
             else
-            {
-                slot = nextLaunchSlot++;
-                if (slot == participants.Length)
-                {
-                    int capacity = checked(participants.Length * 2);
-                    Array.Resize(ref participants, capacity);
-                    Array.Resize(ref starts, capacity);
-                    Array.Resize(ref contacts, capacity);
-                    Array.Resize(ref bodies, capacity);
-                }
-            }
+                slot = AllocateParticipantSlot();
 
             var profile = preset.Layout.Profile;
             var ship = Add(profile, ShipSide.Player, pose, slot);
@@ -475,7 +458,6 @@ namespace FleetSurvival.Combat
         private void FreezeRun()
         {
             ReleasePilot();
-            Survival.Time.Stop();
             Combat.Movement.Paused = true;
         }
 
@@ -707,6 +689,8 @@ namespace FleetSurvival.Combat
         private void BeforeMovement(int step)
         {
             AiTicks = WeaponTicks = ReplenishTicks = 0;
+            if (Survival?.Battle is { } battle)
+                PlaceWaveArrivals(battle);
             assignments?.BeginStep();
             for (int i = 0; i < participants.Length; i++)
             {
@@ -718,6 +702,8 @@ namespace FleetSurvival.Combat
                 {
                     contacts[i] = CombatContact.Observe(starts[i], participant.Class, ArenaRadius, participant.Stationary);
                     assignments.Observe(contacts[i]);
+                    if (participant.WaveEntry is { } entry)
+                        waveContacts[entry.Ordinal] = contacts[i];
                 }
             }
 
@@ -785,10 +771,10 @@ namespace FleetSurvival.Combat
                 return;
             }
             var tracked = FindContact(ai.Target);
-            int firstEnemy = Survival != null ? firstSurvivalEnemy : contacts.Length / 2;
-            var opponents = own.Side == ShipSide.Player
-                ? contacts.AsSpan(firstEnemy, Survival != null ? firstLaunchSlot - firstEnemy : firstEnemy)
-                : contacts.AsSpan(0, Survival != null ? nextLaunchSlot : firstEnemy);
+            int firstEnemy = contacts.Length / 2;
+            ReadOnlySpan<CombatContact> opponents = Survival != null
+                ? own.Side == ShipSide.Player ? waveContacts.AsSpan() : contacts.AsSpan(0, nextLaunchSlot)
+                : own.Side == ShipSide.Player ? contacts.AsSpan(firstEnemy) : contacts.AsSpan(0, firstEnemy);
             CombatContact primary;
             if (piloted)
             {
@@ -857,10 +843,17 @@ namespace FleetSurvival.Combat
         private void ResolveFlights()
         {
             int count = 0;
+            var battle = Survival?.Battle;
             for (int i = 0; i < participants.Length; i++)
-                if (participants[i] != null && starts[i].Resources.LifeStatus == ShipLifeStatus.Alive)
-                    bodies[count++] = participants[i].Stationary ? diagnosticBase :
-                        Body.FromSnapshots(starts[i], participants[i].Motor.Snapshot, participants[i].Class);
+            {
+                var ship = participants[i];
+                if (ship == null || starts[i].Resources.LifeStatus != ShipLifeStatus.Alive)
+                    continue;
+                var end = ship.Motor.Snapshot;
+                if (ship.WaveEntry is { } entry)
+                    battle.ObservePosition(entry, end.Kinematics.Position);
+                bodies[count++] = ship.Stationary ? diagnosticBase : Body.FromSnapshots(starts[i], end, ship.Class);
+            }
             if (Survival == null)
                 bodies[count++] = diagnosticBase;
             Flights.AdvanceOrdinary(bodies, count);
@@ -893,9 +886,10 @@ namespace FleetSurvival.Combat
                 assignments.RemoveTarget(participant.Id, damage.After.Side);
             participant.Ai?.ForgetTarget();
             if (damage.After.Side == ShipSide.Enemy)
-                Survival?.EnemyDestroyed(participant.Id, participant.Rating.Actual);
+                Survival?.EnemyDestroyed(participant.Id);
             else if (Survival != null && !participant.Stationary)
             {
+                Survival.AllyDestroyed(participant.Id);
                 var hull = damage.After.HullId;
                 livingAllies[hull] = CountLivingAllies(hull) - 1;
                 AlliedShipCount--;

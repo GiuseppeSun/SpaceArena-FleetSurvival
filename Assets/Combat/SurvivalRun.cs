@@ -1,13 +1,47 @@
 using System;
+using System.Collections.Generic;
 using FleetSurvival.Ballistics;
+using FleetSurvival.Movement;
+using BigInteger = System.Numerics.BigInteger;
 using FleetSurvival.Core;
 using UnityEngine;
 
 namespace FleetSurvival.Combat
 {
     internal enum RunPhase { Preparation, Active, Terminal }
-    internal enum RunEnd { None, BaseDestroyed, Voluntary }
+    internal enum RunEnd { None, Victory, Defeat, VoluntaryEnd }
     internal enum RunAction { StartBattle, EndRun, NewRun, ControlShips, ChangeTime }
+
+    internal readonly struct WaveCompletion
+    {
+        internal readonly WaveManifest Manifest;
+        internal readonly BigInteger KillReward, Bonus;
+
+        internal WaveCompletion(WaveBattle battle, BigInteger bonus)
+        {
+            Manifest = battle.Manifest;
+            KillReward = battle.KillReward;
+            Bonus = bonus;
+        }
+    }
+
+    internal readonly struct RunSummary
+    {
+        internal readonly int CompletedWaves, EnemiesDestroyed, AlliedLosses;
+        internal readonly double Seconds;
+        internal readonly BigInteger EarnedScrap;
+        internal readonly float BaseHull;
+
+        internal RunSummary(SurvivalRun run, float baseHull)
+        {
+            CompletedWaves = run.CompletedWaves;
+            EnemiesDestroyed = run.EnemiesDestroyed;
+            AlliedLosses = run.AlliedLosses;
+            Seconds = run.Seconds;
+            EarnedScrap = run.EarnedScrap;
+            BaseHull = baseHull;
+        }
+    }
 
     internal sealed class SurvivalRun
     {
@@ -22,72 +56,127 @@ namespace FleetSurvival.Combat
         internal RunPhase Phase { get; private set; }
         internal RunEnd End { get; private set; }
         internal int Seed { get; }
-        internal WaveManifest Wave { get; }
-        internal bool WaveLaunched { get; private set; }
+        internal int WaveCount { get; }
+        internal WaveManifest Wave { get; private set; }
+        internal WaveBattle Battle { get; private set; }
         internal RunEconomy Economy { get; }
-        internal int EnemiesRemaining => battle?.Remaining ?? 0;
-        private BattleGroup battle;
+        internal int EnemiesRemaining => Battle?.Remaining ?? 0;
+        internal int CompletedWaves { get; private set; }
+        internal int EnemiesDestroyed { get; private set; }
+        internal int AlliedLosses => lostAllies.Count;
+        internal BigInteger EarnedScrap { get; private set; }
+        internal double Seconds => steps * MovementSimulation.StepSeconds;
+        internal WaveCompletion? LastCompletion { get; private set; }
+        internal RunSummary? Summary { get; private set; }
+
+        private readonly HashSet<InstanceId> lostAllies = new();
+        private int steps;
 
         internal SurvivalRun(int? seed, int waveNumber = 1)
         {
             Seed = seed ?? BitConverter.ToInt32(Guid.NewGuid().ToByteArray(), 0);
-            Wave = PrepareWave(waveNumber);
+            Wave = WaveGenerator.Stock.Generate(Seed, waveNumber);
+            WaveCount = Wave.WaveCount;
             Economy = new RunEconomy(this);
         }
 
-        // The lifecycle can call this after completion and reward settlement when it advances the run.
-        internal WaveManifest PrepareWave(int number) => WaveGenerator.Stock.Generate(Seed, number);
-
         internal bool Allows(RunAction action) => action switch
         {
-            RunAction.StartBattle => Phase == RunPhase.Preparation && !WaveLaunched,
+            RunAction.StartBattle => Phase == RunPhase.Preparation && Wave != null,
             RunAction.NewRun => Phase == RunPhase.Terminal,
             RunAction.EndRun or RunAction.ControlShips or RunAction.ChangeTime => Phase != RunPhase.Terminal,
             _ => false
         };
 
-        internal void BattleStarted(ReadOnlySpan<(InstanceId id, double actualBr)> enemies)
+        internal bool LaunchWave(bool baseAlive)
         {
-            if (Phase != RunPhase.Preparation)
-                throw new InvalidOperationException("A new battle requires the preparation phase.");
-            battle = new BattleGroup(enemies);
-            Phase = RunPhase.Active;
-        }
-
-        internal void LaunchWave(ReadOnlySpan<(InstanceId id, double actualBr)> enemies)
-        {
-            if (!Allows(RunAction.StartBattle) || enemies.Length != Wave.Count)
-                throw new InvalidOperationException("A wave requires its uncalled manifest and complete roster.");
-            BattleStarted(enemies);
-            WaveLaunched = true;
-        }
-
-        internal void EnemyDestroyed(InstanceId ship, double actualBr)
-        {
-            if (Phase == RunPhase.Active)
-                Economy.AwardKill(battle, ship, actualBr);
-        }
-
-        internal void CompleteStep(bool baseAlive)
-        {
-            if (!baseAlive)
-                Finish(RunEnd.BaseDestroyed);
-            else if (Phase == RunPhase.Active && battle.Remaining == 0)
-            {
-                Economy.AwardCompletion(battle);
-                Phase = RunPhase.Preparation;
-            }
-        }
-
-        internal bool Finish(RunEnd reason)
-        {
-            if (!Allows(RunAction.EndRun))
+            if (!baseAlive || !Allows(RunAction.StartBattle))
                 return false;
-            End = reason;
-            Phase = RunPhase.Terminal;
+            BeginBattle(new WaveBattle(Wave));
             return true;
         }
 
+        internal void StartDiagnosticBattle(ReadOnlySpan<(InstanceId id, double actualBr)> enemies)
+        {
+            if (!Allows(RunAction.StartBattle))
+                throw new InvalidOperationException("A diagnostic battle requires the preparation phase.");
+            BeginBattle(new WaveBattle(enemies));
+        }
+
+        private void BeginBattle(WaveBattle battle)
+        {
+            Battle = battle;
+            Phase = RunPhase.Active;
+        }
+
+        internal void EnemyDestroyed(InstanceId ship)
+        {
+            if (Phase != RunPhase.Active || !Battle.TryDestroy(ship, out double actualBr))
+                return;
+            var reward = Economy.AwardKill(actualBr);
+            Battle.RecordReward(reward);
+            if (Battle.Manifest != null)
+            {
+                EarnedScrap += reward;
+                EnemiesDestroyed++;
+            }
+        }
+
+        internal void AllyDestroyed(InstanceId ship)
+        {
+            if (Phase != RunPhase.Terminal)
+                lostAllies.Add(ship);
+        }
+
+        internal void CompleteStep(bool baseAlive, float baseHull = Dreadnought.MaxHull)
+        {
+            if (Phase == RunPhase.Terminal)
+                return;
+
+            steps++;
+            if (!baseAlive)
+            {
+                Finish(RunEnd.Defeat, 0f);
+                return;
+            }
+            if (Phase != RunPhase.Active)
+                return;
+
+            Battle.CompleteStep();
+            if (Battle.Remaining != 0)
+                return;
+
+            var completed = Battle;
+            Battle = null;
+            var bonus = Economy.AwardCompletion(completed.TotalEnemyBr());
+            if (completed.Manifest != null)
+            {
+                EarnedScrap += bonus;
+                LastCompletion = new WaveCompletion(completed, bonus);
+                CompletedWaves++;
+                if (completed.Manifest.IsFinal)
+                {
+                    Finish(RunEnd.Victory, baseHull);
+                    return;
+                }
+                Wave = WaveGenerator.Stock.Generate(Seed, completed.Manifest.Number + 1);
+            }
+            Phase = RunPhase.Preparation;
+        }
+
+        internal bool EndVoluntarily(float baseHull) => Finish(RunEnd.VoluntaryEnd, baseHull);
+
+        private bool Finish(RunEnd reason, float baseHull)
+        {
+            if (Phase == RunPhase.Terminal)
+                return false;
+            End = reason;
+            Phase = RunPhase.Terminal;
+            Wave = null;
+            Summary = new RunSummary(this, baseHull);
+            Time.Stop();
+            return true;
+        }
     }
 
     internal static class Dreadnought

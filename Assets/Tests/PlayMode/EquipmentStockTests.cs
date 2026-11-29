@@ -90,6 +90,7 @@ namespace FleetSurvival.Tests
             Assert.That(equipment.RequestCraft(Guid.NewGuid(), ShieldId), Is.EqualTo(CraftResult.Rejected));
 
             Assert.That(run.StartBattle(), Is.True);
+            run.Combat.AdvanceStep();
             var heavy = run.Participants.First(ship => ship.Class == ShipContactClass.Large && ship.Index >= SurvivalRun.FirstEnemy);
             FleetMountTests.Place(heavy, heavy.Motor.Snapshot.Kinematics.Position.normalized * 49_000f);
             Assert.That(run.Combat.QueueDiagnosticHit(heavy.Id, heavy.Motor.Snapshot.Resources.Shield + 1, 1e15f), Is.True);

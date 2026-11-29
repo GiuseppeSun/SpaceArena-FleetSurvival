@@ -47,11 +47,24 @@ namespace FleetSurvival.Combat
         private bool DrawWavePreview(Rect area)
         {
             var wave = DisplayedWave;
+            if (diagnosticWave == null && run.Survival.Phase == RunPhase.Active)
+            {
+                DrawActiveWave(area, run.Survival.Battle);
+                return false;
+            }
+            if (wave == null)
+            {
+                GUILayout.BeginArea(area);
+                GUILayout.Label(EndTitle(run.Survival.End), hudTitle);
+                GUILayout.Label($"Пройдено волн · {run.Survival.CompletedWaves} / {run.Survival.WaveCount}");
+                GUILayout.EndArea();
+                return false;
+            }
+
             GUILayout.BeginArea(area);
             GUILayout.BeginHorizontal();
             GUILayout.Label(diagnosticWave != null ? "Диагностический предпросмотр" :
-                run.Survival.Phase == RunPhase.Preparation && !run.Survival.WaveLaunched
-                    ? "ПРЕДСТОЯЩАЯ ВОЛНА" : "МАНИФЕСТ ВОЛНЫ", hudTitle);
+                "ПРЕДСТОЯЩАЯ ВОЛНА", hudTitle);
             GUILayout.FlexibleSpace();
             GUILayout.Label(wave.IsFinal ? $"{wave.Number:D2} / {wave.WaveCount:D2} · ФИНАЛ" :
                 $"{wave.Number:D2} / {wave.WaveCount:D2}", hudTitle, GUILayout.Width(wave.IsFinal ? 142 : 62));
@@ -84,6 +97,33 @@ namespace FleetSurvival.Combat
             GUI.enabled = enabled;
             GUILayout.EndArea();
             return start;
+        }
+
+        private void DrawActiveWave(Rect area, WaveBattle battle)
+        {
+            var wave = battle.Manifest;
+            GUILayout.BeginArea(area);
+            GUILayout.Label($"ВОЛНА {wave.Number} / {wave.WaveCount}", hudTitle);
+            GUILayout.Label(wave.IsFinal ? "Финальный бой" : "Активный бой");
+            GUILayout.Space(10);
+            GUILayout.Label($"Уничтожено · {battle.Destroyed} / {battle.Total}", hudTitle);
+            Bar(battle.Progress, WorkColor);
+            GUILayout.Label(battle.Progress.ToString("P1", Russian), hudRight);
+            StatRow("Внутри арены", battle.InArena.ToString("N0", Russian));
+            StatRow("За пределами арены", battle.Approaching.ToString("N0", Russian));
+            StatRow("Ожидают появления", battle.Pending.ToString("N0", Russian));
+
+            GUILayout.Space(12);
+            GUILayout.Label("Оставшиеся противники по классам", hudTitle);
+            foreach (var entry in battle.RemainingByClass)
+                if (entry.Value > 0)
+                    StatRow(entry.Key.Name, entry.Value.ToString("N0", Russian));
+
+            GUILayout.Space(12);
+            StatRow("Время боя", GameClock(battle.Seconds));
+            StatRow("Получено", Scrap(battle.KillReward));
+            StatRow("Бонус за завершение", Scrap(wave.CompletionReward));
+            GUILayout.EndArea();
         }
 
         private void DrawApproaches(WaveManifest wave)

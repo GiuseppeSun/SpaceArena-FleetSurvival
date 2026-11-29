@@ -68,6 +68,7 @@ namespace FleetSurvival.Tests
             Assert.That(run.Lead.Rating.Firepower, Is.Zero);
             Assert.That(run.Lead.Ai.MainRange, Is.Zero);
             Assert.That(run.StartBattle(), Is.True);
+            run.Combat.AdvanceStep();
             var lead = run.Lead.Motor.Snapshot;
             FleetMountTests.Place(run.Participants[SurvivalRun.FirstEnemy], lead.Kinematics.Position + Vector3.forward * 800);
             run.Combat.AdvanceStep();
@@ -299,6 +300,7 @@ namespace FleetSurvival.Tests
             Assert.That(run.Lead.Battery.Mounts.Single().Spec.Gun, Is.EqualTo(Autocannon.Mount));
             Assert.That(run.Equipment.Stock, Is.Empty);
             Assert.That(run.StartBattle(), Is.True);
+            run.Combat.AdvanceStep();
             foreach (var enemy in run.Participants.Skip(SurvivalRun.FirstEnemy))
             {
                 Assert.That(enemy.Battery.Mounts.Single().Spec.Gun, Is.EqualTo(Autocannon.Mount));
@@ -335,7 +337,8 @@ namespace FleetSurvival.Tests
             UnlockFrigate(run);
             Assert.That(loadouts.ReadConfirmed(Frigate).Items, Is.All.Null);
             Assert.That(run.Equipment.Stock.Count, Is.EqualTo(6));
-            Assert.That(run.StartBattle(), Is.False);
+            Assert.That(run.StartBattle(), Is.True);
+            Assert.That(run.Survival.Battle.Manifest.Number, Is.EqualTo(2));
             Assert.That(run.Lead.Battery.Mounts, Is.Empty);
             Assert.That(run.Equipment.Stock.Count, Is.EqualTo(6));
         }
@@ -343,8 +346,8 @@ namespace FleetSurvival.Tests
         private static void Fund(MixedRun run)
         {
             var enemy = new InstanceId(long.MaxValue);
-            run.Survival.BattleStarted(new[] { (enemy, 200000d) });
-            run.Survival.EnemyDestroyed(enemy, 200000d);
+            run.Survival.StartDiagnosticBattle(new[] { (enemy, 200000d) });
+            run.Survival.EnemyDestroyed(enemy);
             run.Survival.CompleteStep(run.DreadnoughtUnit.Alive);
         }
 

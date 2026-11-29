@@ -169,6 +169,7 @@ namespace FleetSurvival.Tests
             Assert.That(run.StartBattle(), Is.True);
             AssertHull(fleet, Fighter, true, 3, 3, 1, 2, 0);
             AssertHull(fleet, Frigate, false, 0, 0, 0, 0, 0);
+            run.Combat.AdvanceStep();
             foreach (var enemy in run.Participants.Skip(SurvivalRun.FirstEnemy))
             {
                 FleetMountTests.Place(enemy, enemy.Motor.Snapshot.Kinematics.Position.normalized * 49_000f);
@@ -209,8 +210,8 @@ namespace FleetSurvival.Tests
 
         private static void CreditSyntheticBattle(SurvivalRun run, InstanceId ship, double br)
         {
-            run.BattleStarted(new[] { (ship, br) });
-            run.EnemyDestroyed(ship, br);
+            run.StartDiagnosticBattle(new[] { (ship, br) });
+            run.EnemyDestroyed(ship);
             run.CompleteStep(true);
         }
 

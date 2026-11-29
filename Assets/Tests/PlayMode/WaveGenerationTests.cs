@@ -184,8 +184,8 @@ namespace FleetSurvival.Tests
                     Is.EqualTo(CraftResult.Crafted));
                 Assert.That(run.Survival.Economy.Balance.IsZero, Is.True);
                 Assert.That(arena.DisplayedWave, Is.SameAs(preview));
-                Assert.That(run.Survival.PrepareWave(2).TargetBr, Is.EqualTo(1250d));
                 Assert.That(run.StartBattle(), Is.True);
+                run.Combat.AdvanceStep();
                 AssertSpawned(run, preview);
                 Assert.That(run.StartBattle(), Is.False);
                 Assert.That(arena.DisplayedWave, Is.SameAs(preview));
@@ -204,6 +204,7 @@ namespace FleetSurvival.Tests
             var wave = run.Survival.Wave;
             Assert.That(wave.Groups.Select(group => group.Class.Hierarchy).Distinct().Count(), Is.EqualTo(2));
             Assert.That(run.StartBattle(), Is.True);
+            run.Combat.AdvanceStep();
             AssertSpawned(run, wave);
         }
 

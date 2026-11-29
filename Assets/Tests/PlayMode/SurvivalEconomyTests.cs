@@ -74,41 +74,41 @@ namespace FleetSurvival.Tests
             var first = new InstanceId(20);
             var second = new InstanceId(21);
             var third = new InstanceId(22);
-            run.BattleStarted(new[] { (first, 102.5d), (second, 200d) });
-            run.EnemyDestroyed(third, 100d);
-            run.EnemyDestroyed(first, -1d);
+            run.StartDiagnosticBattle(new[] { (first, 102.5d), (second, 200d) });
+            run.EnemyDestroyed(third);
             AssertScrap(economy.Balance, 1000);
-            run.EnemyDestroyed(first, 102.5d);
-            run.EnemyDestroyed(first, 102.5d);
+            run.EnemyDestroyed(first);
+            run.EnemyDestroyed(first);
             Assert.That(run.EnemiesRemaining, Is.EqualTo(1));
             AssertScrap(economy.LastKillReward, 103);
             AssertScrap(economy.Balance, 1103);
             run.CompleteStep(true);
             Assert.That(economy.LastCompletionReward, Is.Null);
 
-            // A refit before destruction affects the kill reward. The completion bonus uses the spawn snapshot.
-            run.EnemyDestroyed(second, 250.5d);
-            AssertScrap(economy.LastKillReward, 251);
-            AssertScrap(economy.Balance, 1354);
+            // Both rewards use the actual BR recorded on arrival.
+            run.EnemyDestroyed(second);
+            AssertScrap(economy.LastKillReward, 200);
+            AssertScrap(economy.Balance, 1303);
             run.CompleteStep(true);
             run.CompleteStep(true);
             Assert.That(run.Phase, Is.EqualTo(RunPhase.Preparation));
             AssertScrap(economy.LastCompletionReward, 61);
-            AssertScrap(economy.Balance, 1415);
+            AssertScrap(economy.Balance, 1364);
 
-            run.BattleStarted(new[] { (third, 50d) });
-            run.EnemyDestroyed(third, 50d);
+            run.StartDiagnosticBattle(new[] { (third, 50d) });
+            run.EnemyDestroyed(third);
             run.CompleteStep(false);
             run.CompleteStep(true);
-            Assert.That(run.End, Is.EqualTo(RunEnd.BaseDestroyed));
-            AssertScrap(economy.Balance, 1465);
+            Assert.That(run.End, Is.EqualTo(RunEnd.Defeat));
+            AssertScrap(economy.Balance, 1414);
             AssertScrap(economy.LastCompletionReward, 61);
+            AssertScrap(run.Summary.Value.EarnedScrap, 0);
 
             var voluntary = new SurvivalRun(41);
-            voluntary.BattleStarted(new[] { (first, 100d), (second, 100d) });
-            voluntary.EnemyDestroyed(first, 100d);
-            Assert.That(voluntary.Finish(RunEnd.Voluntary), Is.True);
-            voluntary.EnemyDestroyed(second, 100d);
+            voluntary.StartDiagnosticBattle(new[] { (first, 100d), (second, 100d) });
+            voluntary.EnemyDestroyed(first);
+            Assert.That(voluntary.EndVoluntarily(Dreadnought.MaxHull), Is.True);
+            voluntary.EnemyDestroyed(second);
             voluntary.CompleteStep(true);
             AssertScrap(voluntary.Economy.Balance, 1100);
             Assert.That(voluntary.Economy.LastCompletionReward, Is.Null);
@@ -157,6 +157,7 @@ namespace FleetSurvival.Tests
             var economy = run.Survival.Economy;
             AssertScrap(economy.Balance, 1000);
             Assert.That(run.StartBattle(), Is.True);
+            run.Combat.AdvanceStep();
             var enemies = run.Participants.Skip(SurvivalRun.FirstEnemy).ToArray();
             Assert.That(enemies, Has.Length.EqualTo(10));
 

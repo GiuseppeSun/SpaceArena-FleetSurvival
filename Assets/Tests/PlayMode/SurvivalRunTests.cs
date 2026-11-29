@@ -111,6 +111,7 @@ namespace FleetSurvival.Tests
         {
             using var run = new MixedRun(MixedLane.Survival, survivalSeed: 41);
             Assert.That(run.StartBattle(), Is.True);
+            run.Combat.AdvanceStep();
             var enemy = run.Participants[SurvivalRun.FirstEnemy];
             FleetMountTests.Place(enemy, new Vector3(0, 0, 50004), Quaternion.Euler(0, 180, 0));
             FleetMountTests.Place(run.Lead, new Vector3(0, 0, 49900));
@@ -171,6 +172,7 @@ namespace FleetSurvival.Tests
             var station = run.DreadnoughtUnit;
             Assert.That(run.StartBattle(), Is.True);
             Assert.That(run.StartBattle(), Is.False);
+            run.Combat.AdvanceStep();
             var enemies = run.Participants.Skip(SurvivalRun.FirstEnemy).ToArray();
             Assert.That(enemies.Length, Is.EqualTo(10));
             Assert.That(enemies.All(e => e.Class == ShipContactClass.Small), Is.True);
@@ -178,10 +180,11 @@ namespace FleetSurvival.Tests
             using (var replay = new MixedRun(MixedLane.Survival, survivalSeed: 41))
             {
                 Assert.That(replay.StartBattle(), Is.True);
+                replay.Combat.AdvanceStep();
                 Assert.That(replay.Participants.Skip(SurvivalRun.FirstEnemy).Select(e => e.Motor.Snapshot.Kinematics.Position),
                     Is.EqualTo(spawn));
                 Assert.That(replay.EndRun(), Is.True);
-                Assert.That(replay.Survival.End, Is.EqualTo(RunEnd.Voluntary));
+                Assert.That(replay.Survival.End, Is.EqualTo(RunEnd.VoluntaryEnd));
                 Assert.That(replay.EndRun(), Is.False);
             }
             for (int i = 0; i < enemies.Length; i++)
@@ -238,8 +241,9 @@ namespace FleetSurvival.Tests
             Assert.That(run.LiveShips, Is.EqualTo(1));
             Assert.That(run.Replacements, Is.Zero);
 
-            Assert.That(run.StartBattle(), Is.False);
-            Assert.That(run.Participants.Skip(SurvivalRun.FirstEnemy), Is.EqualTo(enemies));
+            Assert.That(run.Allows(RunAction.StartBattle), Is.True);
+            Assert.That(run.Survival.Wave.Number, Is.EqualTo(2));
+            Assert.That(run.Participants.Skip(SurvivalRun.FirstEnemy), Is.All.Null);
             Defeat(run, station);
             time.ChangeSpeed(1);
             time.Advance(0.25, run.Combat.AdvanceStep); // First frame after unpause clears governor debt.
@@ -247,7 +251,7 @@ namespace FleetSurvival.Tests
             time.Advance(0.25, run.Combat.AdvanceStep);
             Assert.That(run.EnemiesRemaining, Is.Zero);
             Assert.That(run.Survival.Phase, Is.EqualTo(RunPhase.Terminal));
-            Assert.That(run.Survival.End, Is.EqualTo(RunEnd.BaseDestroyed));
+            Assert.That(run.Survival.End, Is.EqualTo(RunEnd.Defeat));
             Assert.That(run.Allows(RunAction.NewRun), Is.True);
             Assert.That(run.StartBattle(), Is.False);
             Assert.That(run.EndRun(), Is.False);

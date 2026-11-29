@@ -271,17 +271,17 @@ namespace FleetSurvival.Combat
             for (int i = 0; i < views.Length; i++)
             {
                 var participant = run.Participants[i];
-                if (participant == null)
-                    continue;
-                if (views[i]?.Motor != participant.Motor)
+                if (participant == null || views[i]?.Motor != participant.Motor)
                 {
                     if (views[i] != null)
                     {
                         viewTargets.Remove(views[i].Target);
                         views[i].Dispose();
                     }
-                    views[i] = CreateShipView(participant);
+                    views[i] = participant == null ? null : CreateShipView(participant);
                 }
+                if (participant == null)
+                    continue;
                 if (run.Survival != null)
                     views[i].SetWeapons(participant.Battery.Mounts);
                 views[i].Render(views[i].Motor == firstPersonShip);

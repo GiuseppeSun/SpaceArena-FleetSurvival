@@ -25,31 +25,6 @@ namespace FleetSurvival.Combat
         }
     }
 
-    internal sealed class BattleGroup
-    {
-        private readonly Dictionary<InstanceId, double> roster = new();
-        internal readonly Guid Id = Guid.NewGuid();
-        internal readonly double TotalEnemyBr;
-        internal int Remaining { get; private set; }
-
-        internal BattleGroup(ReadOnlySpan<(InstanceId id, double actualBr)> enemies)
-        {
-            if (enemies.IsEmpty)
-                throw new ArgumentException("A battle requires enemies.", nameof(enemies));
-            foreach (var (id, actualBr) in enemies)
-            {
-                if (!id.IsValid || !double.IsFinite(actualBr) || actualBr < 0d)
-                    throw new ArgumentException("A battle requires valid enemy IDs and ratings.", nameof(enemies));
-                roster.Add(id, actualBr);
-                TotalEnemyBr += actualBr;
-            }
-            Remaining = roster.Count;
-        }
-
-        internal bool Includes(InstanceId ship) => roster.ContainsKey(ship);
-        internal void RecordDefeat() => Remaining--;
-    }
-
     internal sealed class RunEconomy
     {
         [Serializable]
@@ -71,8 +46,6 @@ namespace FleetSurvival.Combat
         });
 
         private readonly SurvivalRun run;
-        private readonly HashSet<InstanceId> paidKills = new();
-        private readonly HashSet<Guid> paidBattles = new();
         private readonly HashSet<Guid> spendingCommands = new();
         internal BigInteger Balance { get; private set; }
         internal BigInteger? LastKillReward { get; private set; }
@@ -84,22 +57,18 @@ namespace FleetSurvival.Combat
             Balance = settings.Value.startingScrap;
         }
 
-        internal void AwardKill(BattleGroup battle, InstanceId ship, double actualBr)
+        internal BigInteger AwardKill(double actualBr)
         {
-            double reward = actualBr * settings.Value.killMultiplier;
-            if (run.Phase != RunPhase.Active || !double.IsFinite(reward) || actualBr < 0d ||
-                !battle.Includes(ship) || !paidKills.Add(ship))
-                return;
-            battle.RecordDefeat();
-            LastKillReward = Credit(RoundReward(reward));
+            var reward = Credit(QuoteKill(actualBr));
+            LastKillReward = reward;
+            return reward;
         }
 
-        internal void AwardCompletion(BattleGroup battle)
+        internal BigInteger AwardCompletion(double totalBr)
         {
-            double reward = battle.TotalEnemyBr * settings.Value.completionMultiplier;
-            if (run.Phase == RunPhase.Active && battle.Remaining == 0 && double.IsFinite(reward) &&
-                paidBattles.Add(battle.Id))
-                LastCompletionReward = Credit(RoundReward(reward));
+            var reward = Credit(QuoteCompletion(totalBr));
+            LastCompletionReward = reward;
+            return reward;
         }
 
         internal static BigInteger QuoteKill(double actualBr) =>

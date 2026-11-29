@@ -197,7 +197,7 @@ namespace FleetSurvival.Tests
             var progress = run.Shipyard.Read(Fighter).Progress;
             Defeat(run, run.DreadnoughtUnit);
             Steps(run, 1);
-            Assert.That(run.Survival.End, Is.EqualTo(RunEnd.BaseDestroyed));
+            Assert.That(run.Survival.End, Is.EqualTo(RunEnd.Defeat));
             Steps(run, 1000);
             Assert.That(run.Shipyard.Read(Fighter).Progress, Is.EqualTo(progress));
             Assert.That(run.Shipyard.TryUpgrade(Guid.NewGuid()), Is.False);
@@ -426,8 +426,8 @@ namespace FleetSurvival.Tests
         private static void Fund(MixedRun run, double actualBr = 50_000)
         {
             var enemy = run.Combat.Movement.RunIds.Issue();
-            run.Survival.BattleStarted(new[] { (enemy, actualBr) });
-            run.Survival.EnemyDestroyed(enemy, actualBr);
+            run.Survival.StartDiagnosticBattle(new[] { (enemy, actualBr) });
+            run.Survival.EnemyDestroyed(enemy);
             run.Survival.CompleteStep(true);
         }
 
