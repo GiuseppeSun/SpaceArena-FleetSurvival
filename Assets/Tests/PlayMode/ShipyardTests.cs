@@ -361,6 +361,56 @@ namespace FleetSurvival.Tests
             Until(run, () => FleetMountTests.SourceShots(run, frigate).Any(), 450);
         }
 
+        [Test]
+        public void AdditionalFrigateBarrelsRaisePeakDpsAndRatingUntilEnergySaturates()
+        {
+            using var run = NewRun();
+            Fund(run);
+            Buy(run, Frigate, HullPurchaseKind.Unlock);
+            Assert.That(run.Shipyard.TryUpgrade(Guid.NewGuid()), Is.True);
+            Assert.That(run.Equipment.RequestCraft(Guid.NewGuid(), LaserId, 8), Is.EqualTo(CraftResult.Crafted));
+            var lasers = run.Equipment.Stock.ToArray();
+
+            var draft = run.Loadouts.BeginDraft(Frigate);
+            Assert.That(run.Loadouts.Assign(draft, 0, lasers[0]), Is.True);
+            var single = draft.Preview;
+            Assert.That(run.Loadouts.Assign(draft, 1, lasers[1]), Is.True);
+            var twin = draft.Preview;
+            Assert.That(twin.Mounts.Span[1].AdditionalBarrel, Is.True);
+            Assert.That(twin.Rating.Actual, Is.GreaterThan(single.Rating.Actual));
+            Assert.That(twin.TotalHullDps, Is.EqualTo(2 * single.TotalHullDps));
+            for (int i = 2; i < 4; i++)
+                Assert.That(run.Loadouts.Assign(draft, i, lasers[i]), Is.True);
+            var four = draft.Preview;
+            Assert.That(four.Rating.Energy, Is.EqualTo(1d));
+            Assert.That(run.Loadouts.Apply(draft), Is.EqualTo(RefitAvailability.Available));
+
+            Until(run, () => run.FleetRights.ReadHull(Frigate).AliveCount == 1, 4001);
+            var frigate = Latest(run, Frigate);
+            Assert.That(frigate.Battery.Mounts.Length, Is.EqualTo(4));
+            Assert.That(frigate.Rating.Actual, Is.EqualTo(four.Rating.Actual));
+
+            draft = run.Loadouts.BeginDraft(Frigate);
+            Assert.That(run.Loadouts.Assign(draft, 4, lasers[4]), Is.True);
+            var five = draft.Preview;
+            Assert.That(five.Rating.Actual, Is.GreaterThan(four.Rating.Actual));
+            Assert.That(five.Rating.Energy, Is.EqualTo(0.91875d).Within(1e-6));
+            for (int i = 5; i < lasers.Length; i++)
+                Assert.That(run.Loadouts.Assign(draft, i, lasers[i]), Is.True);
+            var eight = draft.Preview;
+            Assert.That(eight.TotalHullDps, Is.EqualTo(48_000d));
+            Assert.That(five.TotalHullDps, Is.EqualTo(30_000d));
+            Assert.That(eight.TotalShieldDps, Is.EqualTo(320d));
+            Assert.That(eight.WeaponPowerWatts, Is.EqualTo(6_400e6));
+            Assert.That(eight.Rating.Energy, Is.EqualTo(0.57421875d).Within(1e-6));
+            Assert.That(eight.Rating.Actual, Is.EqualTo(five.Rating.Actual).Within(1e-7));
+            Assert.That(run.Loadouts.Apply(draft), Is.EqualTo(RefitAvailability.Available));
+            Assert.That(frigate.Battery.Mounts.Length, Is.EqualTo(8));
+            Assert.That(frigate.Rating.Actual, Is.EqualTo(eight.Rating.Actual));
+            TestContext.WriteLine($"Frigate BR with 4/5/8 Laser: {four.Rating.Actual:F2} / {five.Rating.Actual:F2} / " +
+                $"{eight.Rating.Actual:F2}. Peak hull DPS with 5/8: {five.TotalHullDps:F0} / {eight.TotalHullDps:F0}.");
+        }
+
         private static MixedRun NewRun() => new(MixedLane.Survival, survivalSeed: 41);
 
         private static void Buy(MixedRun run, DefinitionId hull, HullPurchaseKind kind)

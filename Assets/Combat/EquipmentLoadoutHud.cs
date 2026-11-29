@@ -244,6 +244,18 @@ namespace FleetSurvival.Combat
             var a = current.Stats;
             var b = pending.Stats;
             GUILayout.Label("Сейчас → после применения");
+            Metric("Фактическая BR", current.Rating.Actual, pending.Rating.Actual);
+            Metric("Установленные стволы", current.Mounts.Length, pending.Mounts.Length, "N0");
+            GUILayout.Label("При полной скорострельности");
+            Metric("Суммарный DPS по корпусу", current.TotalHullDps, pending.TotalHullDps);
+            Metric("Суммарный DPS по щитам", current.TotalShieldDps, pending.TotalShieldDps);
+            Metric("Потребление, МВт", current.WeaponPowerWatts / Laser.JoulesPerMegajoule,
+                pending.WeaponPowerWatts / Laser.JoulesPerMegajoule);
+            double horizon = BattleRatingCalculator.Stock.HorizonSeconds;
+            Metric($"Энергия на {horizon:G} с огня", current.Rating.Energy, pending.Rating.Energy, "P0");
+            if (pending.Rating.Energy < 1d)
+                GUILayout.Label("Доступная энергия ограничивает BR");
+            GUILayout.Space(5);
             Metric("Корпус, HP", a.MaxHull, b.MaxHull, "N0");
             Metric("Щиты, МДж", a.MaxShield, b.MaxShield);
             Metric("Восстановление щитов, МДж/с", a.ShieldRecoveryPerSecond, b.ShieldRecoveryPerSecond);
@@ -255,7 +267,6 @@ namespace FleetSurvival.Combat
             Metric("Ускорение, м/с²", a.Motion.ForwardThrust / a.Motion.MassKilograms,
                 b.Motion.ForwardThrust / b.Motion.MassKilograms);
             Metric("Разворот, °/с", a.Motion.MaxAngularSpeed * Mathf.Rad2Deg, b.Motion.MaxAngularSpeed * Mathf.Rad2Deg);
-            Metric("Фактическая BR", current.Rating.Actual, pending.Rating.Actual);
             for (int i = 0; i < current.Layout.Weapons.Count; i++)
             {
                 var oldGun = current.GunAt(i);
@@ -279,9 +290,11 @@ namespace FleetSurvival.Combat
         private static void Metric(string name, double current, double next, string format = "N2")
         {
             var color = GUI.contentColor;
-            if (current != next)
+            string before = current.ToString(format);
+            string after = next.ToString(format);
+            if (before != after)
                 GUI.contentColor = next > current ? new Color(0.46f, 1f, 0.63f) : new Color(1f, 0.48f, 0.45f);
-            GUILayout.Label($"{name}\n{current.ToString(format)} → {next.ToString(format)}");
+            GUILayout.Label($"{name}\n{before} → {after}");
             GUI.contentColor = color;
         }
 

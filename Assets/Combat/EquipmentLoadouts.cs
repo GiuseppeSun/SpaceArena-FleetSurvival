@@ -114,6 +114,7 @@ namespace FleetSurvival.Combat
         internal readonly IReadOnlyList<EquipmentInstance> Items;
         internal readonly ShipStats Stats;
         internal readonly BattleRating Rating;
+        internal readonly double TotalHullDps, TotalShieldDps, WeaponPowerWatts;
         private readonly int[] mountIndices;
         private readonly WeaponMountSpec[] mounts;
         internal ReadOnlyMemory<WeaponMountSpec> Mounts => mounts;
@@ -145,6 +146,10 @@ namespace FleetSurvival.Combat
                 var position = layout.Weapons[i];
                 var effective = new FixedGun(gun.Tier, gun.Speed, gun.FlightLifetime, gun.IntervalMilliseconds,
                     gun.CostJoules, (float)(gun.ShieldDamageMegajoules * damage), (float)(gun.HullDamage * damage), gun.Style);
+                double shotsPerSecond = 1000d / effective.IntervalMilliseconds;
+                TotalHullDps += effective.HullDamage * shotsPerSecond;
+                TotalShieldDps += effective.ShieldDamageMegajoules * shotsPerSecond;
+                WeaponPowerWatts += effective.CostJoules * shotsPerSecond;
                 mountIndices[i] = guns.Count;
                 guns.Add(new WeaponMountSpec(position.Mount, effective,
                     additionalBarrel: !installations.Add(position.Installation), position.Pivot));

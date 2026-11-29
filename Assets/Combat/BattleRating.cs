@@ -72,6 +72,7 @@ namespace FleetSurvival.Combat
 
         private readonly Data data;
         private readonly double referenceHullDps, referenceShieldDps, referenceRecovery;
+        internal double HorizonSeconds => data.horizonSeconds;
         internal double NominalLight => data.nominalLight;
         internal double NominalHeavy => data.nominalHeavy;
 
