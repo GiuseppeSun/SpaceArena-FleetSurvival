@@ -25,7 +25,7 @@ namespace FleetSurvival.Combat
         private MenuAction menuAction;
         private bool survivalMenu, survivalHelp, survivalDiagnostics;
         private Vector2 yardScroll, baseScroll;
-        private GUIStyle hudTitle, hudSmall;
+        private GUIStyle hudTitle, hudSmall, hudRight;
         private string survivalFps;
         private double fpsSampleAt;
 
@@ -39,13 +39,13 @@ namespace FleetSurvival.Combat
             internal HudLayout(float width, float height)
             {
                 Top = new Rect(12, 12, width - 24, 62);
-                Navigation = new Rect(12, 84, 190, 200);
+                Navigation = new Rect(12, 84, 190, 212);
                 Station = new Rect(width - 260, 84, 248, 147);
                 Selection = new Rect(12, height - 360, 230, 294);
                 Bottom = new Rect(12, height - 54, width - 24, 42);
                 Main = new Rect(212, 84, width - 482, height - 150);
                 Menu = new Rect((width - 360) * 0.5f, (height - 253) * 0.5f, 360, 253);
-                Diagnostics = new Rect(width - 260, 240, 248, 204);
+                Diagnostics = new Rect(width - 260, 240, 248, 235);
                 Help = new Rect(width - 460, height - 143, 448, 77);
                 Alert = new Rect((width - 355) * 0.5f, 82, 355, 27);
             }
@@ -123,6 +123,7 @@ namespace FleetSurvival.Combat
         {
             hudTitle ??= new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold, fontSize = 16 };
             hudSmall ??= new GUIStyle(GUI.skin.label) { wordWrap = true };
+            hudRight ??= new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleRight, wordWrap = false };
             if (Time.unscaledTimeAsDouble >= fpsSampleAt)
             {
                 survivalFps = $"{1f / Mathf.Max(0.001f, Time.unscaledDeltaTime):F0}";
@@ -361,7 +362,7 @@ namespace FleetSurvival.Combat
                     LineState.Blocked => "Корабль готов. Выход занят",
                     LineState.Stopped => "Линия остановлена",
                     _ => "Забег завершён"
-                }, GUILayout.ExpandWidth(false));
+                }, hudRight, GUILayout.Width(251));
                 GUILayout.EndHorizontal();
                 Bar((float)line.Progress, WorkColor);
                 GUILayout.Label($"Прогресс {line.Progress:P0}   ·   До готовности {line.Remaining:F1} с   ·   Полный цикл {line.Cycle:G} с");
