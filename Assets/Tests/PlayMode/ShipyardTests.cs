@@ -341,8 +341,10 @@ namespace FleetSurvival.Tests
                 var inCover = frigate.Motor.Snapshot.Kinematics.Position;
                 Assert.That(Vector3.Distance(beforeWave, inCover), Is.GreaterThan(5f));
                 Assert.That(inCover.magnitude, Is.LessThan(3000f));
+                var order = new FleetOrder(FleetOrderKind.AttackEnemies);
+                Assert.That(run.Command.SetIndividual(new[] { frigate.Id }, order), Is.EqualTo(1));
                 var nearbyEnemy = run.Participants[SurvivalRun.FirstEnemy];
-                // Put a wave opponent on the exposed side to exercise evasion.
+                // The armed fleet can engage, while the unarmed frigate continues to take cover.
                 FleetMountTests.Place(nearbyEnemy, inCover + Vector3.down * 2300f);
                 Steps(run, 125);
                 Assert.That(frigate.Motor.Snapshot.Kinematics.Position.y - inCover.y, Is.GreaterThan(2f));

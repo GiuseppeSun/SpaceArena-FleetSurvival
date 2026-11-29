@@ -157,8 +157,9 @@ namespace FleetSurvival.Combat
 
             var target = RefreshTarget(step, own, assignments == null ? contacts : opponents, tracked,
                 obstacle.center, direct: direct).ForAim(own.Position, obstacle);
+            bool cover = coverWhenUnarmed && main.Tier == 0 && own.Available && !moveOrder.HasValue;
             bool rally = Order is { Kind: FleetOrderKind.RetreatToBase } ||
-                (Order is { Kind: FleetOrderKind.AttackEnemies } && !target.Available);
+                (Order is { Kind: FleetOrderKind.AttackEnemies } && !target.Available && !cover);
             if (!rally)
                 rallyPoint = null;
             bool cruise = UsesCombatCruise(own, target);
@@ -167,7 +168,7 @@ namespace FleetSurvival.Combat
             {
                 var velocity = retreating ? RetreatVelocity(step, own, contacts, forward, hull.NominalSpeed)
                     : rally ? RallyVelocity(own, obstacle, hull.NominalSpeed)
-                    : coverWhenUnarmed && main.Tier == 0 && own.Available && !moveOrder.HasValue
+                    : cover
                         ? CoverVelocity(own, opponents, obstacle, hull.NominalSpeed)
                         : Decide(step, own, target, pose, hull, cruise);
                 desiredVelocity = navigation.Route(step, own, velocity, obstacle, contacts);

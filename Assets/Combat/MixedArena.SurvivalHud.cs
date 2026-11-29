@@ -324,6 +324,7 @@ namespace FleetSurvival.Combat
                         executing?.Kind switch
                         {
                             FleetOrderKind.AttackTarget when !target.Ai.Target.IsValid => "Ожидание доступности цели",
+                            FleetOrderKind.AttackEnemies when automaticFrigateInBattle && unarmed => "Укрытие у базы",
                             FleetOrderKind.AttackEnemies when !target.Ai.Target.IsValid => "Ожидание противников у базы",
                             FleetOrderKind.RetreatToBase when Vector3.Distance(ship.Kinematics.Position, run.BaseCenter)
                                 <= FleetCombatAi.RallyRadius => "Удержание района сбора",
