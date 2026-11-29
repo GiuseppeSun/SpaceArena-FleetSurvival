@@ -172,8 +172,8 @@ namespace FleetSurvival.Tests
             Assert.That(run.StartBattle(), Is.True);
             Assert.That(run.StartBattle(), Is.False);
             var enemies = run.Participants.Skip(SurvivalRun.FirstEnemy).ToArray();
-            Assert.That(enemies.Length, Is.EqualTo(20));
-            Assert.That(enemies.Count(e => e.Class == ShipContactClass.Small), Is.EqualTo(16));
+            Assert.That(enemies.Length, Is.EqualTo(10));
+            Assert.That(enemies.All(e => e.Class == ShipContactClass.Small), Is.True);
             var spawn = enemies.Select(e => e.Motor.Snapshot.Kinematics.Position).ToArray();
             using (var replay = new MixedRun(MixedLane.Survival, survivalSeed: 41))
             {
@@ -212,13 +212,13 @@ namespace FleetSurvival.Tests
             run.Combat.Movement.Paused = time.Paused;
 
             AdvanceUntil(run, () => enemies.All(e => e.Motor.Snapshot.Kinematics.Position.magnitude <= 50000f), 40);
-            Assert.That(run.EnemiesRemaining, Is.EqualTo(20));
+            Assert.That(run.EnemiesRemaining, Is.EqualTo(10));
             foreach (var enemy in enemies)
                 Assert.That(enemy.Ai.PreferredTarget, Is.EqualTo(station.Id));
 
             // Skip the long transit to weapon range after the real boundary crossings.
             FleetMountTests.Place(enemies[0], new Vector3(100, 1400, 0), Quaternion.LookRotation(Vector3.down, Vector3.forward));
-            FleetMountTests.Place(enemies[16], new Vector3(0, -1300, 800), Quaternion.LookRotation(Vector3.up, Vector3.forward));
+            FleetMountTests.Place(enemies[1], new Vector3(0, -1300, 800), Quaternion.LookRotation(Vector3.up, Vector3.forward));
             bool dealt = false, received = false;
             run.Combat.Damaged += damage =>
             {
@@ -238,13 +238,8 @@ namespace FleetSurvival.Tests
             Assert.That(run.LiveShips, Is.EqualTo(1));
             Assert.That(run.Replacements, Is.Zero);
 
-            Assert.That(run.StartBattle(), Is.True);
-            Assert.That(run.Participants[SurvivalRun.FirstEnemy].Motor.Snapshot.Kinematics.Position, Is.Not.EqualTo(spawn[0]));
-            foreach (var enemy in run.Participants.Skip(SurvivalRun.FirstEnemy))
-            {
-                FleetMountTests.Place(enemy, enemy.Motor.Snapshot.Kinematics.Position.normalized * 49000f);
-                Defeat(run, enemy);
-            }
+            Assert.That(run.StartBattle(), Is.False);
+            Assert.That(run.Participants.Skip(SurvivalRun.FirstEnemy), Is.EqualTo(enemies));
             Defeat(run, station);
             time.ChangeSpeed(1);
             time.Advance(0.25, run.Combat.AdvanceStep); // First frame after unpause clears governor debt.

@@ -9,10 +9,10 @@ namespace FleetSurvival.Combat
 {
     public sealed partial class MixedArena
     {
-        private enum SurvivalSection { None, Fleet, Shipyard, Equipment, Catalog, Base }
+        private enum SurvivalSection { None, Fleet, Shipyard, Equipment, Catalog, Base, Wave }
         private enum MenuAction { None, End, Restart, Exit }
 
-        private static readonly string[] SectionNames = { "", "Флот", "Верфь", "Оснащение", "Каталог", "База" };
+        private static readonly string[] SectionNames = { "", "Флот", "Верфь", "Оснащение", "Каталог", "База", "Волна" };
         private static readonly CultureInfo Russian = CultureInfo.GetCultureInfo("ru-RU");
         private static readonly Color PanelColor = new(0.035f, 0.061f, 0.092f, 0.96f);
         private static readonly Color BorderColor = new(0.14f, 0.25f, 0.32f, 0.95f);
@@ -39,7 +39,7 @@ namespace FleetSurvival.Combat
             internal HudLayout(float width, float height)
             {
                 Top = new Rect(12, 12, width - 24, 62);
-                Navigation = new Rect(12, 84, 190, 212);
+                Navigation = new Rect(12, 84, 190, 250);
                 Station = new Rect(width - 260, 84, 248, 147);
                 Selection = new Rect(12, height - 360, 230, 294);
                 Bottom = new Rect(12, height - 54, width - 24, 42);
@@ -59,6 +59,7 @@ namespace FleetSurvival.Combat
             menuAction = MenuAction.None;
             survivalMenu = survivalHelp = survivalDiagnostics = false;
             yardScroll = baseScroll = Vector2.zero;
+            ResetWaveHud();
             survivalFps = "—";
             fpsSampleAt = 0;
         }
@@ -113,6 +114,7 @@ namespace FleetSurvival.Combat
                     area.height = Mathf.Min(area.height, 485);
                     break;
                 case SurvivalSection.Catalog:
+                case SurvivalSection.Wave:
                     area.width = Mathf.Min(area.width, 850);
                     break;
             }
@@ -156,8 +158,12 @@ namespace FleetSurvival.Combat
                 GUI.contentColor = color;
             }
 
-            if (section != SurvivalSection.None && DrawSection(SectionArea(layout), station, usable && !survivalMenu))
-                next = SurvivalSection.None;
+            if (section != SurvivalSection.None)
+            {
+                if (DrawSection(SectionArea(layout), station, usable && !survivalMenu, out bool startFromSection))
+                    next = SurvivalSection.None;
+                start |= startFromSection;
+            }
 
             GUI.enabled = usable;
             MenuAction apply = survivalMenu ? DrawSurvivalMenu(layout.Menu) : MenuAction.None;
@@ -311,10 +317,14 @@ namespace FleetSurvival.Combat
             GUILayout.Label($"{run.Combat.Movement.TimeSeconds:F1} игр. с", GUILayout.Width(118));
             GUILayout.FlexibleSpace();
             bool start = false;
-            if (run.Allows(RunAction.StartBattle))
+            if (diagnosticWave != null)
+                GUILayout.Label("Диагностический предпросмотр");
+            else if (run.Allows(RunAction.StartBattle))
                 start = GUILayout.Button("Начать бой", GUILayout.Width(139));
             else if (run.Survival.Phase == RunPhase.Active)
                 GUILayout.Label("Бой продолжается");
+            else if (run.Survival.Phase == RunPhase.Preparation)
+                GUILayout.Label("Волна завершена");
             else
                 GUILayout.Label(run.Survival.End == RunEnd.BaseDestroyed ? "Дредноут уничтожен" : "Забег завершён");
             GUILayout.FlexibleSpace();
@@ -325,8 +335,9 @@ namespace FleetSurvival.Combat
             return start;
         }
 
-        private bool DrawSection(Rect area, in ShipSnapshot station, bool canInteract)
+        private bool DrawSection(Rect area, in ShipSnapshot station, bool canInteract, out bool start)
         {
+            start = false;
             BeginPanel(area, 14);
             GUILayout.BeginHorizontal();
             GUILayout.Label(SectionNames[(int)section], hudTitle);
@@ -343,6 +354,7 @@ namespace FleetSurvival.Combat
                 case SurvivalSection.Equipment: loadoutHud.Draw(run, content, canInteract); break;
                 case SurvivalSection.Catalog: equipmentHud.Draw(run.Equipment, content, canInteract); break;
                 case SurvivalSection.Base: DrawStationDetail(content, station); break;
+                case SurvivalSection.Wave: start = DrawWavePreview(content); break;
             }
             return close;
         }

@@ -158,8 +158,9 @@ namespace FleetSurvival.Tests
         [Test]
         public void DiagnosticBattleFundsFrigateRightsWithoutCreatingShips()
         {
-            using var run = new MixedRun(MixedLane.Survival, survivalSeed: 41);
+            using var run = new MixedRun(MixedLane.Survival, survivalSeed: 41, diagnosticWaveNumber: 17);
             var fleet = run.FleetRights;
+            int waveReward = (int)run.Survival.Wave.TotalReward;
             BuyFighterSlot(fleet);
             BuyFighterSlot(fleet);
             AssertScrap(run, 0);
@@ -175,13 +176,13 @@ namespace FleetSurvival.Tests
             }
             run.Combat.AdvanceStep();
             Assert.That(run.Survival.Phase, Is.EqualTo(RunPhase.Preparation));
-            AssertScrap(run, 39379);
+            AssertScrap(run, waveReward);
 
             var unlock = Guid.NewGuid();
             Assert.That(fleet.RequestPurchase(unlock, Frigate, HullPurchaseKind.Unlock),
                 Is.EqualTo(HullPurchaseResult.AwaitingConfirmation));
             Assert.That(fleet.ConfirmPurchase(unlock), Is.True);
-            AssertScrap(run, 19379);
+            AssertScrap(run, waveReward - 20000);
             AssertHull(fleet, Frigate, true, 1, 1, 0, 1, 0);
 
             var quote = fleet.QuotePurchase(Frigate, HullPurchaseKind.AdditionalSlot);
@@ -190,9 +191,9 @@ namespace FleetSurvival.Tests
             var slot = Guid.NewGuid();
             Assert.That(fleet.RequestPurchase(slot, Frigate, HullPurchaseKind.AdditionalSlot),
                 Is.EqualTo(HullPurchaseResult.AwaitingConfirmation));
-            AssertScrap(run, 19379);
+            AssertScrap(run, waveReward - 20000);
             Assert.That(fleet.ConfirmPurchase(slot), Is.True);
-            AssertScrap(run, 4379);
+            AssertScrap(run, waveReward - 35000);
             AssertHull(fleet, Frigate, true, 2, 2, 0, 2, 0);
 
             Assert.That(fleet.TrySetDesired(Fighter, 0), Is.True);
@@ -203,7 +204,7 @@ namespace FleetSurvival.Tests
             AssertHull(fleet, Frigate, true, 2, 1, 0, 0, 1);
             Assert.That(run.FleetRights.ReadHull(Frigate).BuildingCount, Is.EqualTo(1));
             Assert.That(run.LiveShips, Is.EqualTo(2));
-            AssertScrap(run, 4379);
+            AssertScrap(run, waveReward - 35000);
         }
 
         private static void CreditSyntheticBattle(SurvivalRun run, InstanceId ship, double br)

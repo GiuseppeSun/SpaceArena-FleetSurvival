@@ -293,7 +293,7 @@ namespace FleetSurvival.Tests
         }
 
         [Test]
-        public void NewRunCanFundCraftRefitRemoveAndUnlockBeforeNextBattle()
+        public void NewRunCanFundCraftRefitRemoveAndUnlockAfterFirstWave()
         {
             using var run = new MixedRun(MixedLane.Survival, survivalSeed: 41);
             Assert.That(run.Lead.Battery.Mounts.Single().Spec.Gun, Is.EqualTo(Autocannon.Mount));
@@ -301,12 +301,14 @@ namespace FleetSurvival.Tests
             Assert.That(run.StartBattle(), Is.True);
             foreach (var enemy in run.Participants.Skip(SurvivalRun.FirstEnemy))
             {
+                Assert.That(enemy.Battery.Mounts.Single().Spec.Gun, Is.EqualTo(Autocannon.Mount));
                 FleetMountTests.Place(enemy, enemy.Motor.Snapshot.Kinematics.Position.normalized * 49_000f);
                 Assert.That(run.Combat.QueueDiagnosticHit(enemy.Id, 1e12f, 1e12f), Is.True);
             }
             run.Combat.AdvanceStep();
             Assert.That(run.Survival.Phase, Is.EqualTo(RunPhase.Preparation));
-            Assert.That(run.Survival.Economy.Balance.ToString(), Is.EqualTo("40379"));
+            Assert.That(run.Survival.Economy.Balance.ToString(), Is.EqualTo("2200"));
+            Fund(run);
 
             var loadouts = run.Loadouts;
             var draft = loadouts.BeginDraft(Fighter);
@@ -321,7 +323,7 @@ namespace FleetSurvival.Tests
             Assert.That(run.Lead.Motor.Snapshot.Stats, Is.EqualTo(preview.Stats));
             Assert.That(run.Lead.Rating.Actual, Is.EqualTo(preview.Rating.Actual));
             Assert.That(run.Lead.Ai.MainRange, Is.EqualTo(Cannon.Range));
-            TestContext.WriteLine($"Battle funded 40379 scrap. Cannon BR {preview.Rating.Actual:R}; " +
+            TestContext.WriteLine($"Cannon BR {preview.Rating.Actual:R}; " +
                 $"damage {preview.GunAt(0).Value.HullDamage:R}/{preview.GunAt(0).Value.ShieldDamageMegajoules:R}; " +
                 $"shield {preview.Stats.MaxShield:R} at {preview.Stats.ShieldRecoveryPerSecond:R} MJ/s");
 
@@ -333,14 +335,7 @@ namespace FleetSurvival.Tests
             UnlockFrigate(run);
             Assert.That(loadouts.ReadConfirmed(Frigate).Items, Is.All.Null);
             Assert.That(run.Equipment.Stock.Count, Is.EqualTo(6));
-            Assert.That(run.StartBattle(), Is.True);
-            var enemyFighter = run.Participants[SurvivalRun.FirstEnemy];
-            var enemyFrigate = run.Participants[SurvivalRun.FirstEnemy + SurvivalRun.LightEnemies];
-            Assert.That(enemyFighter.Battery.Mounts.Single().Spec.Gun, Is.EqualTo(Autocannon.Mount));
-            Assert.That(enemyFrigate.Battery.Mounts.Select(m => m.Spec), Is.EqualTo(FleetMounts.MixedHeavy));
-            draft = loadouts.BeginDraft(Fighter);
-            Place(run, draft, 0, run.Equipment.StarterWeapon);
-            Assert.That(loadouts.Apply(draft), Is.EqualTo(RefitAvailability.ActiveBattle));
+            Assert.That(run.StartBattle(), Is.False);
             Assert.That(run.Lead.Battery.Mounts, Is.Empty);
             Assert.That(run.Equipment.Stock.Count, Is.EqualTo(6));
         }

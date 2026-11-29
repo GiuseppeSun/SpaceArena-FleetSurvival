@@ -806,6 +806,7 @@ namespace FleetSurvival.Combat
         {
             pilotInput?.Dispose();
             ClearLane();
+            Destroy(waveApproachMap);
             skybox?.Dispose();
         }
     }

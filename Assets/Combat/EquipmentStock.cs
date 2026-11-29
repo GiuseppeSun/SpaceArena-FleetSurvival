@@ -88,7 +88,8 @@ namespace FleetSurvival.Combat
         private readonly List<EquipmentInstance> stock = new();
         private readonly HashSet<Guid> requests = new();
         private readonly Dictionary<DefinitionId, int> counts = new();
-        internal IReadOnlyList<EquipmentItemDefinition> Catalog => catalog.Value.Items;
+        internal static IReadOnlyList<EquipmentItemDefinition> Definitions => catalog.Value.Items;
+        internal IReadOnlyList<EquipmentItemDefinition> Catalog => Definitions;
         internal IReadOnlyList<EquipmentInstance> Stock { get; }
         internal EquipmentInstance StarterWeapon { get; }
         internal (Guid Command, EquipmentItemDefinition Item, BigInteger Price, BigInteger Quantity)? PendingCraft { get; private set; }

@@ -151,14 +151,14 @@ namespace FleetSurvival.Tests
         }
 
         [Test]
-        public void DiagnosticBattlePaysAndFundsRepairBeforeFreshRun()
+        public void FirstWavePaysAndFundsRepairBeforeFreshRun()
         {
             using var run = new MixedRun(MixedLane.Survival, survivalSeed: 41);
             var economy = run.Survival.Economy;
             AssertScrap(economy.Balance, 1000);
             Assert.That(run.StartBattle(), Is.True);
             var enemies = run.Participants.Skip(SurvivalRun.FirstEnemy).ToArray();
-            Assert.That(enemies, Has.Length.EqualTo(20));
+            Assert.That(enemies, Has.Length.EqualTo(10));
 
             foreach (var enemy in enemies)
                 FleetMountTests.Place(enemy, enemy.Motor.Snapshot.Kinematics.Position.normalized * 49_000f);
@@ -168,7 +168,7 @@ namespace FleetSurvival.Tests
             QueueDefeat(run, run.Lead, station.Id);
             QueueDefeat(run, enemies[0], station.Id);
             run.Combat.AdvanceStep();
-            Assert.That(run.EnemiesRemaining, Is.EqualTo(19));
+            Assert.That(run.EnemiesRemaining, Is.EqualTo(9));
             AssertScrap(economy.LastKillReward, 100);
             AssertScrap(economy.Balance, 1100);
 
@@ -180,19 +180,19 @@ namespace FleetSurvival.Tests
             run.Combat.AdvanceStep();
             Assert.That(run.EnemiesRemaining, Is.Zero);
             Assert.That(run.Survival.Phase, Is.EqualTo(RunPhase.Preparation));
-            AssertScrap(economy.LastKillReward, 7804);
-            AssertScrap(economy.LastCompletionReward, 6563);
-            AssertScrap(economy.Balance, 40379);
+            AssertScrap(economy.LastKillReward, 100);
+            AssertScrap(economy.LastCompletionReward, 200);
+            AssertScrap(economy.Balance, 2200);
 
             DamageHull(run, station, 200_002f);
             Assert.That(run.TryRepairBase(Guid.NewGuid(), 2d), Is.True);
             Assert.That(station.Motor.Snapshot.Resources.Hull, Is.EqualTo(19_800_000f));
-            AssertScrap(economy.Balance, 40378);
+            AssertScrap(economy.Balance, 2199);
             var quote = economy.QuoteRepair(station.Motor.Snapshot, 1_000_000d);
             Assert.That(quote.RestoredHull, Is.EqualTo(200_000d));
             AssertScrap(quote.Cost, 100);
             Assert.That(run.TryRepairBase(Guid.NewGuid(), 1_000_000d), Is.True);
-            AssertScrap(economy.Balance, 40278);
+            AssertScrap(economy.Balance, 2099);
             Assert.That(station.Motor.Snapshot.Resources.Hull, Is.EqualTo(station.Motor.Snapshot.Stats.MaxHull));
             Assert.That(station.Motor.Snapshot.Resources.Shield, Is.Zero);
 

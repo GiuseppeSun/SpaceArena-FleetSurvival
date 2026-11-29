@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "waveCount": 20,
+  "initialBudget": 1000,
+  "growthMultiplier": 1.25,
+  "minimumBudgetFraction": 0.9,
+  "maximumBudgetFraction": 1.1,
+  "singleShipFraction": 0.5,
+  "seniorClassFraction": 0.5,
+  "wavesPerDirection": 5,
+  "maxDirections": 4,
+  "minimumDirectionAngle": 45,
+  "firstPreset": "Fighter-Autocannon",
+  "firstCount": 10,
+  "classes": [
+    {
+      "hierarchy": 2, "name": "Фрегат", "hull": "hull.test.laser.frigate",
+      "presets": [
+        { "id": "Frigate-Universal", "weapons": ["laser", "cannon", "laser", "cannon", "laser", "cannon", "laser", "laser"] },
+        { "id": "Frigate-Energy", "weapons": ["laser", "laser", "laser", "laser", "laser", "laser", "laser", "laser"] },
+        { "id": "Frigate-Artillery", "weapons": ["cannon", "cannon", "cannon", "cannon", "cannon", "cannon", "cannon", "cannon"] }
+      ]
+    },
+    {
+      "hierarchy": 1, "name": "Истребитель", "hull": "hull.test.laser.fighter",
+      "presets": [
+        { "id": "Fighter-Autocannon", "weapons": ["autocannon"] },
+        { "id": "Fighter-Laser", "weapons": ["laser"] },
+        { "id": "Fighter-Cannon", "weapons": ["cannon"] }
+      ]
+    }
+  ]
+}

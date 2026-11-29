@@ -282,7 +282,7 @@ namespace FleetSurvival.Tests
             Until(run, () => !frigate.Launch.HasValue, 400);
 
             Assert.That(run.StartBattle(), Is.True);
-            Assert.That(run.EnemiesRemaining, Is.EqualTo(20));
+            Assert.That(run.EnemiesRemaining, Is.EqualTo(10));
             Steps(run, 1);
             Assert.That(run.CyclePilot(-1), Is.True);
             Assert.That(run.Piloted, Is.SameAs(frigate));
@@ -341,8 +341,8 @@ namespace FleetSurvival.Tests
                 var inCover = frigate.Motor.Snapshot.Kinematics.Position;
                 Assert.That(Vector3.Distance(beforeWave, inCover), Is.GreaterThan(5f));
                 Assert.That(inCover.magnitude, Is.LessThan(3000f));
-                var nearbyEnemy = run.Participants[SurvivalRun.FirstEnemy + SurvivalRun.LightEnemies];
-                // Put one real wave frigate on the exposed side to exercise evasion.
+                var nearbyEnemy = run.Participants[SurvivalRun.FirstEnemy];
+                // Put a wave opponent on the exposed side to exercise evasion.
                 FleetMountTests.Place(nearbyEnemy, inCover + Vector3.down * 2300f);
                 Steps(run, 125);
                 Assert.That(frigate.Motor.Snapshot.Kinematics.Position.y - inCover.y, Is.GreaterThan(2f));

@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.Numerics;
+using FleetSurvival.Ballistics;
 using FleetSurvival.Combat;
 using FleetSurvival.Core;
 using NUnit.Framework;
@@ -75,7 +76,7 @@ namespace FleetSurvival.Tests
         [Test]
         public void BattleRewardsFundCraftWhileActiveAndNextRunStartsEmpty()
         {
-            using var run = new MixedRun(MixedLane.Survival, survivalSeed: 41);
+            using var run = new MixedRun(MixedLane.Survival, survivalSeed: 41, diagnosticWaveNumber: 14);
             var equipment = run.Equipment;
             var fighter = run.Lead;
             var originalGun = fighter.Battery.Mounts.Single().Spec.Gun;
@@ -89,16 +90,17 @@ namespace FleetSurvival.Tests
             Assert.That(equipment.RequestCraft(Guid.NewGuid(), ShieldId), Is.EqualTo(CraftResult.Rejected));
 
             Assert.That(run.StartBattle(), Is.True);
-            var heavy = run.Participants[SurvivalRun.FirstEnemy + SurvivalRun.LightEnemies];
+            var heavy = run.Participants.First(ship => ship.Class == ShipContactClass.Large && ship.Index >= SurvivalRun.FirstEnemy);
             FleetMountTests.Place(heavy, heavy.Motor.Snapshot.Kinematics.Position.normalized * 49_000f);
             Assert.That(run.Combat.QueueDiagnosticHit(heavy.Id, heavy.Motor.Snapshot.Resources.Shield + 1, 1e15f), Is.True);
             run.Combat.AdvanceStep();
-            Balance(run, 7804);
+            var loot = RunEconomy.QuoteKill(heavy.Rating.Actual);
+            Assert.That(run.Survival.Economy.Balance, Is.EqualTo(loot));
             Assert.That(run.Survival.Phase, Is.EqualTo(RunPhase.Active));
             run.Survival.Time.TogglePause(true);
             run.Combat.Movement.Paused = run.Survival.Time.Paused;
             Assert.That(equipment.RequestCraft(Guid.NewGuid(), ShieldId), Is.EqualTo(CraftResult.Crafted));
-            Balance(run, 6304);
+            Assert.That(run.Survival.Economy.Balance, Is.EqualTo(loot - 1500));
             Assert.That(equipment.Count(ShieldId), Is.EqualTo(1));
             Assert.That(equipment.Stock.All(item => item.Location == EquipmentLocation.Stock), Is.True);
             Assert.That(fighter.Motor.Snapshot.Stats, Is.EqualTo(originalStats));

@@ -91,7 +91,7 @@ namespace FleetSurvival.Combat
                 !battle.Includes(ship) || !paidKills.Add(ship))
                 return;
             battle.RecordDefeat();
-            LastKillReward = Credit(reward);
+            LastKillReward = Credit(RoundReward(reward));
         }
 
         internal void AwardCompletion(BattleGroup battle)
@@ -99,12 +99,20 @@ namespace FleetSurvival.Combat
             double reward = battle.TotalEnemyBr * settings.Value.completionMultiplier;
             if (run.Phase == RunPhase.Active && battle.Remaining == 0 && double.IsFinite(reward) &&
                 paidBattles.Add(battle.Id))
-                LastCompletionReward = Credit(reward);
+                LastCompletionReward = Credit(RoundReward(reward));
         }
 
-        private BigInteger Credit(double reward)
+        internal static BigInteger QuoteKill(double actualBr) =>
+            RoundReward(actualBr * settings.Value.killMultiplier);
+
+        internal static BigInteger QuoteCompletion(double totalBr) =>
+            RoundReward(totalBr * settings.Value.completionMultiplier);
+
+        private static BigInteger RoundReward(double reward) =>
+            new(Math.Round(reward, MidpointRounding.AwayFromZero));
+
+        private BigInteger Credit(BigInteger amount)
         {
-            var amount = new BigInteger(Math.Round(reward, MidpointRounding.AwayFromZero));
             Balance += amount;
             return amount;
         }

@@ -2,7 +2,6 @@ using System;
 using FleetSurvival.Ballistics;
 using FleetSurvival.Core;
 using UnityEngine;
-using Random = System.Random;
 
 namespace FleetSurvival.Combat
 {
@@ -17,26 +16,31 @@ namespace FleetSurvival.Combat
         internal const float ReturnMargin = 250f;
         internal const float FighterDistance = 3000f;
         internal const float EnemyDistance = 52_000f;
-        internal const int LightEnemies = 16, HeavyEnemies = 4;
-        internal const int FirstEnemy = 2, SlotCount = FirstEnemy + LightEnemies + HeavyEnemies;
+        internal const int FirstEnemy = 2;
 
         internal readonly SimulationTime Time = new();
-        private readonly Random random;
         internal RunPhase Phase { get; private set; }
         internal RunEnd End { get; private set; }
+        internal int Seed { get; }
+        internal WaveManifest Wave { get; }
+        internal bool WaveLaunched { get; private set; }
         internal RunEconomy Economy { get; }
         internal int EnemiesRemaining => battle?.Remaining ?? 0;
         private BattleGroup battle;
 
-        internal SurvivalRun(int? seed)
+        internal SurvivalRun(int? seed, int waveNumber = 1)
         {
-            random = seed.HasValue ? new Random(seed.Value) : new Random();
+            Seed = seed ?? BitConverter.ToInt32(Guid.NewGuid().ToByteArray(), 0);
+            Wave = PrepareWave(waveNumber);
             Economy = new RunEconomy(this);
         }
 
+        // The lifecycle can call this after completion and reward settlement when it advances the run.
+        internal WaveManifest PrepareWave(int number) => WaveGenerator.Stock.Generate(Seed, number);
+
         internal bool Allows(RunAction action) => action switch
         {
-            RunAction.StartBattle => Phase == RunPhase.Preparation,
+            RunAction.StartBattle => Phase == RunPhase.Preparation && !WaveLaunched,
             RunAction.NewRun => Phase == RunPhase.Terminal,
             RunAction.EndRun or RunAction.ControlShips or RunAction.ChangeTime => Phase != RunPhase.Terminal,
             _ => false
@@ -44,10 +48,18 @@ namespace FleetSurvival.Combat
 
         internal void BattleStarted(ReadOnlySpan<(InstanceId id, double actualBr)> enemies)
         {
-            if (!Allows(RunAction.StartBattle))
+            if (Phase != RunPhase.Preparation)
                 throw new InvalidOperationException("A new battle requires the preparation phase.");
             battle = new BattleGroup(enemies);
             Phase = RunPhase.Active;
+        }
+
+        internal void LaunchWave(ReadOnlySpan<(InstanceId id, double actualBr)> enemies)
+        {
+            if (!Allows(RunAction.StartBattle) || enemies.Length != Wave.Count)
+                throw new InvalidOperationException("A wave requires its uncalled manifest and complete roster.");
+            BattleStarted(enemies);
+            WaveLaunched = true;
         }
 
         internal void EnemyDestroyed(InstanceId ship, double actualBr)
@@ -76,14 +88,6 @@ namespace FleetSurvival.Combat
             return true;
         }
 
-        internal Vector3 NextEnemyDirection()
-        {
-            double y = 2 * random.NextDouble() - 1;
-            double azimuth = 2 * Math.PI * random.NextDouble();
-            double horizontal = Math.Sqrt(1 - y * y);
-            return new Vector3((float)(horizontal * Math.Cos(azimuth)), (float)y,
-                (float)(horizontal * Math.Sin(azimuth)));
-        }
     }
 
     internal static class Dreadnought
