@@ -7,7 +7,7 @@ namespace FleetSurvival.Ballistics
     internal sealed class TrajectoryGrid
     {
         readonly Dictionary<int3,int> heads = new();
-        readonly int[] stamp, candidates, largeBodies;
+        int[] stamp, candidates, largeBodies;
         int[] next, bodyIndex;
         int entries, generation, largeCount;
         readonly int size;
@@ -27,6 +27,13 @@ namespace FleetSurvival.Ballistics
         public long BufferBytes => 4L*(next.Length+bodyIndex.Length+candidates.Length+stamp.Length+largeBodies.Length);
         public void Build(Body[] bodies,int count)
         {
+            if (count > candidates.Length)
+            {
+                int capacity = Math.Max(count, checked(candidates.Length * 2));
+                Array.Resize(ref candidates, capacity);
+                Array.Resize(ref stamp, capacity);
+                Array.Resize(ref largeBodies, capacity);
+            }
             heads.Clear();
             entries=0;
             largeCount=0;

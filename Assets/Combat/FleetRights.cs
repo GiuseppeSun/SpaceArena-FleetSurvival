@@ -15,18 +15,23 @@ namespace FleetSurvival.Combat
         internal readonly DefinitionId Hull;
         internal readonly bool Unlocked;
         internal readonly BigInteger PurchasedSlots, DesiredCount;
-        internal readonly int AliveCount;
-        internal BigInteger Deficit => BigInteger.Max(BigInteger.Zero, DesiredCount - AliveCount);
-        internal BigInteger UnusedSlots => PurchasedSlots - BigInteger.Max(DesiredCount, AliveCount);
+        internal readonly int AliveCount, BuildingCount, ReadyCount;
+        internal BigInteger OccupiedSlots => (BigInteger)AliveCount + BuildingCount + ReadyCount;
+        internal BigInteger Deficit => BigInteger.Max(BigInteger.Zero, DesiredCount - OccupiedSlots);
+        internal BigInteger FreeSlots => BigInteger.Max(BigInteger.Zero, PurchasedSlots - OccupiedSlots);
+        internal BigInteger UnusedSlots => BigInteger.Max(BigInteger.Zero,
+            PurchasedSlots - BigInteger.Max(DesiredCount, OccupiedSlots));
 
         internal HullRightsSnapshot(DefinitionId hull, bool unlocked, BigInteger purchasedSlots,
-            BigInteger desiredCount, int aliveCount)
+            BigInteger desiredCount, int aliveCount, int buildingCount = 0, int readyCount = 0)
         {
             Hull = hull;
             Unlocked = unlocked;
             PurchasedSlots = purchasedSlots;
             DesiredCount = desiredCount;
             AliveCount = aliveCount;
+            BuildingCount = buildingCount;
+            ReadyCount = readyCount;
         }
     }
 
@@ -121,16 +126,19 @@ namespace FleetSurvival.Combat
 
         private readonly SurvivalRun run;
         private readonly Func<DefinitionId, int> countLivingAllies;
+        private readonly Func<DefinitionId, (int Building, int Ready)> reservations;
         private readonly Dictionary<DefinitionId, Rights> rights = new();
         private readonly HashSet<Guid> requestedPurchases = new();
         internal IReadOnlyList<(DefinitionId Id, string Name)> Hulls { get; }
         internal (Guid Command, HullPurchaseQuote Quote)? PendingPurchase { get; private set; }
         internal bool CanManage => run.Phase is RunPhase.Preparation or RunPhase.Active;
 
-        internal FleetRights(SurvivalRun run, Func<DefinitionId, int> countLivingAllies)
+        internal FleetRights(SurvivalRun run, Func<DefinitionId, int> countLivingAllies,
+            Func<DefinitionId, (int Building, int Ready)> reservations)
         {
             this.run = run;
             this.countLivingAllies = countLivingAllies;
+            this.reservations = reservations;
             var offers = settings.Value.hulls;
             var hulls = new (DefinitionId, string)[offers.Length];
             for (int i = 0; i < offers.Length; i++)
@@ -143,11 +151,12 @@ namespace FleetSurvival.Combat
             Hulls = Array.AsReadOnly(hulls);
         }
 
-        // The shipyard can query this snapshot for demand when it is introduced.
         internal HullRightsSnapshot ReadHull(DefinitionId hull)
         {
             var state = rights[hull];
-            return new HullRightsSnapshot(hull, state.Unlocked, state.Slots, state.Desired, countLivingAllies(hull));
+            var (building, ready) = reservations(hull);
+            return new HullRightsSnapshot(hull, state.Unlocked, state.Slots, state.Desired,
+                countLivingAllies(hull), building, ready);
         }
 
         internal bool TrySetDesired(DefinitionId hull, BigInteger desired)

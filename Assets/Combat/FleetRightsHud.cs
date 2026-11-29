@@ -10,36 +10,35 @@ namespace FleetSurvival.Combat
     {
         private Vector2 scroll;
 
-        internal void Draw(FleetRights fleet, Rect area, bool canInteract)
+        internal void Draw(MixedRun run, Rect area, bool canInteract)
         {
             bool enabled = GUI.enabled;
             bool canUse = canInteract && enabled;
+            var fleet = run.FleetRights;
             var pending = fleet.PendingPurchase;
             Action apply = null;
             string pendingName = null;
 
-            GUILayout.BeginArea(area, GUI.skin.box);
+            GUILayout.BeginArea(area);
             scroll = GUILayout.BeginScrollView(scroll);
-            GUILayout.Label("Права флота");
             foreach (var (id, name) in fleet.Hulls)
             {
-                var command = DrawHull(fleet, id, name, canUse, pending.HasValue);
+                var command = DrawHull(fleet, fleet.ReadHull(id), name, canUse, pending.HasValue);
                 apply = command ?? apply;
                 if (pending?.Quote.Hull == id)
                     pendingName = name;
             }
             if (pending is { } purchase)
                 apply = DrawConfirmation(fleet, purchase, pendingName, canUse) ?? apply;
-            GUILayout.Label("Производство кораблей ещё не реализовано.");
             GUILayout.EndScrollView();
             GUILayout.EndArea();
             GUI.enabled = enabled;
             apply?.Invoke();
         }
 
-        private static Action DrawHull(FleetRights fleet, DefinitionId id, string name, bool canUse, bool pending)
+        private static Action DrawHull(FleetRights fleet, HullRightsSnapshot hull, string name, bool canUse, bool pending)
         {
-            var hull = fleet.ReadHull(id);
+            var id = hull.Hull;
             var kind = hull.Unlocked ? HullPurchaseKind.AdditionalSlot : HullPurchaseKind.Unlock;
             var quote = fleet.QuotePurchase(id, kind);
             bool enabled = GUI.enabled;
@@ -55,7 +54,8 @@ namespace FleetSurvival.Combat
             GUILayout.EndHorizontal();
 
             GUILayout.BeginHorizontal();
-            GUILayout.Label($"Места {hull.PurchasedSlots:N0}   Желаемое");
+            GUILayout.Label($"Места {hull.PurchasedSlots:N0}", GUILayout.Width(135));
+            GUILayout.Label("Желаемое", GUILayout.Width(75));
             bool canChange = canUse && fleet.CanManage && hull.Unlocked;
             GUI.enabled = canChange && hull.DesiredCount > BigInteger.Zero;
             if (GUILayout.Button("−", GUILayout.Width(24)))
@@ -66,8 +66,10 @@ namespace FleetSurvival.Combat
             if (GUILayout.Button("+", GUILayout.Width(24)))
                 apply = () => fleet.TrySetDesired(id, hull.DesiredCount + BigInteger.One);
             GUI.enabled = enabled;
-            GUILayout.Label($"Живых {hull.AliveCount:N0}   Нужно {hull.Deficit:N0}");
+            GUILayout.FlexibleSpace();
             GUILayout.EndHorizontal();
+            GUILayout.Label($"Живых {hull.AliveCount:N0}   Строится {hull.BuildingCount:N0}   Готово {hull.ReadyCount:N0}");
+            GUILayout.Label($"Потребность {hull.Deficit:N0}   Свободно {hull.FreeSlots:N0}   Не востребовано {hull.UnusedSlots:N0}");
 
             string reason = PurchaseReason(quote.Availability);
             if (reason == null && !canUse)

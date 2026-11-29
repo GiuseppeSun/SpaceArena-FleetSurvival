@@ -98,10 +98,12 @@ namespace FleetSurvival.Movement
             measure?.Invoke(System.Diagnostics.Stopwatch.GetTimestamp() - started);
         }
 
-        internal bool IsSpawnFree(Vector3 position, Quaternion rotation, HullMotion hull, Collider[] result)
+        internal bool IsSpawnFree(Vector3 position, Quaternion rotation, HullMotion hull, Collider[] result,
+            float forwardClearance = 0f)
         {
-            var axis = rotation * Vector3.forward * (hull.LengthMetres * 0.5f - hull.RadiusMetres);
-            return physics.OverlapCapsule(position - axis, position + axis, hull.RadiusMetres,
+            var forward = rotation * Vector3.forward;
+            var axis = forward * (hull.LengthMetres * 0.5f - hull.RadiusMetres);
+            return physics.OverlapCapsule(position - axis, position + axis + forward * forwardClearance, hull.RadiusMetres,
                 result, ~0, QueryTriggerInteraction.Ignore) == 0;
         }
 

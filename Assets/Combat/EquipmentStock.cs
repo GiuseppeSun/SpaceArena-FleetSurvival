@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using FleetSurvival.Core;
+using BigInteger = System.Numerics.BigInteger;
 using UnityEngine;
 
 namespace FleetSurvival.Combat
@@ -9,7 +10,7 @@ namespace FleetSurvival.Combat
     internal enum EquipmentEffect { WeaponDamage, ShieldCapacity }
     internal enum EquipmentEffectScope { Global }
     internal enum EquipmentLocation { Stock, Installed }
-    internal enum CraftAvailability { Available, UnknownItem, RunEnded, InsufficientScrap }
+    internal enum CraftAvailability { Available, UnknownItem, RunEnded, InsufficientScrap, InvalidQuantity, StockCapacity }
     internal enum CraftResult { Rejected, Crafted, AwaitingConfirmation }
 
     internal sealed class EquipmentItemDefinition
@@ -86,48 +87,56 @@ namespace FleetSurvival.Combat
         private readonly Guid owner = Guid.NewGuid();
         private readonly List<EquipmentInstance> stock = new();
         private readonly HashSet<Guid> requests = new();
+        private readonly Dictionary<DefinitionId, int> counts = new();
         internal IReadOnlyList<EquipmentItemDefinition> Catalog => catalog.Value.Items;
         internal IReadOnlyList<EquipmentInstance> Stock { get; }
         internal EquipmentInstance StarterWeapon { get; }
-        internal (Guid Command, EquipmentItemDefinition Item, int Price)? PendingCraft { get; private set; }
+        internal (Guid Command, EquipmentItemDefinition Item, BigInteger Price, BigInteger Quantity)? PendingCraft { get; private set; }
 
         internal EquipmentStock(SurvivalRun run)
         {
             this.run = run;
             Stock = stock.AsReadOnly();
             var data = catalog.Value;
+            foreach (var item in data.Items)
+                counts.Add(item.Id, 0);
             StarterWeapon = new EquipmentInstance(owner, Find(data.Starter), data.Placement);
         }
 
-        internal CraftAvailability Availability(DefinitionId id)
+        internal BigInteger MaxQuantity(EquipmentItemDefinition item) => run.Economy.Balance / item.Price;
+
+        internal CraftAvailability Availability(DefinitionId id) => Availability(id, BigInteger.One);
+
+        internal CraftAvailability Availability(DefinitionId id, BigInteger quantity)
         {
             var item = Find(id);
             if (item == null)
                 return CraftAvailability.UnknownItem;
             if (run.Phase == RunPhase.Terminal)
                 return CraftAvailability.RunEnded;
-            return run.Economy.Balance < item.Price ? CraftAvailability.InsufficientScrap : CraftAvailability.Available;
+            if (quantity <= 0)
+                return CraftAvailability.InvalidQuantity;
+            if (quantity > MaxQuantity(item))
+                return CraftAvailability.InsufficientScrap;
+            return quantity > int.MaxValue - stock.Count ? CraftAvailability.StockCapacity : CraftAvailability.Available;
         }
 
-        internal int Count(DefinitionId id)
-        {
-            int count = 0;
-            foreach (var instance in stock)
-                if (instance.Definition.Id == id)
-                    count++;
-            return count;
-        }
+        internal int Count(DefinitionId id) => counts.GetValueOrDefault(id);
 
-        internal CraftResult RequestCraft(Guid command, DefinitionId id)
+        internal CraftResult RequestCraft(Guid command, DefinitionId id) => RequestCraft(command, id, BigInteger.One);
+
+        internal CraftResult RequestCraft(Guid command, DefinitionId id, BigInteger quantity)
         {
-            if (command == Guid.Empty || !requests.Add(command) || Availability(id) != CraftAvailability.Available)
+            if (command == Guid.Empty || !requests.Add(command) || Availability(id, quantity) != CraftAvailability.Available)
                 return CraftResult.Rejected;
             var item = Find(id);
-            if (!RunEconomy.RequiresConfirmation(item.Price))
-                return Craft(command, item) ? CraftResult.Crafted : CraftResult.Rejected;
+            var price = item.Price * quantity;
+            if (!RunEconomy.RequiresConfirmation(price))
+                return Craft(command, item, (int)quantity, price) ? CraftResult.Crafted : CraftResult.Rejected;
             if (PendingCraft.HasValue)
                 return CraftResult.Rejected;
-            PendingCraft = (command, item, item.Price);
+
+            PendingCraft = (command, item, price, quantity);
             return CraftResult.AwaitingConfirmation;
         }
 
@@ -137,8 +146,9 @@ namespace FleetSurvival.Combat
                 return false;
             PendingCraft = null;
             var current = Find(pending.Item.Id);
-            return current != null && current.Price == pending.Price &&
-                Availability(current.Id) == CraftAvailability.Available && Craft(command, current);
+            return current != null && current.Price * pending.Quantity == pending.Price &&
+                Availability(current.Id, pending.Quantity) == CraftAvailability.Available &&
+                Craft(command, current, (int)pending.Quantity, pending.Price);
         }
 
         internal void CancelCraft(Guid command)
@@ -147,8 +157,28 @@ namespace FleetSurvival.Combat
                 PendingCraft = null;
         }
 
-        private bool Craft(Guid command, EquipmentItemDefinition item) =>
-            run.Economy.TrySpend(command, item.Price, () => stock.Add(new EquipmentInstance(owner, item)));
+        private bool Craft(Guid command, EquipmentItemDefinition item, int quantity, BigInteger price)
+        {
+            EquipmentInstance[] batch;
+            try
+            {
+                batch = new EquipmentInstance[quantity];
+                for (int i = 0; i < batch.Length; i++)
+                    batch[i] = new EquipmentInstance(owner, item);
+                int needed = stock.Count + quantity;
+                if (needed > stock.Capacity)
+                    stock.Capacity = Math.Max(needed, (int)Math.Min(int.MaxValue, Math.Max(4L, stock.Capacity * 2L)));
+            }
+            catch (OutOfMemoryException)
+            {
+                return false;
+            }
+            return run.Economy.TrySpend(command, price, () =>
+            {
+                stock.AddRange(batch);
+                counts[item.Id] += quantity;
+            });
+        }
 
         internal bool Contains(EquipmentInstance item) =>
             item.OwnerRun == owner && item.Location == EquipmentLocation.Stock && stock.Contains(item);
@@ -162,11 +192,15 @@ namespace FleetSurvival.Combat
         {
             stock.Capacity = Math.Max(stock.Capacity, stock.Count + removed.Count);
             foreach (var (item, _) in installed)
-                stock.Remove(item);
+            {
+                if (stock.Remove(item))
+                    counts[item.Definition.Id]--;
+            }
             foreach (var item in removed)
             {
                 item.SetPlacement(null);
                 stock.Add(item);
+                counts[item.Definition.Id]++;
             }
             foreach (var (item, placement) in installed)
                 item.SetPlacement(placement);

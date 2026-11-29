@@ -1,0 +1,547 @@
+using System;
+using System.Globalization;
+using FleetSurvival.Ballistics;
+using FleetSurvival.Core;
+using FleetSurvival.Presentation;
+using UnityEngine;
+
+namespace FleetSurvival.Combat
+{
+    public sealed partial class MixedArena
+    {
+        private enum SurvivalSection { None, Fleet, Shipyard, Equipment, Catalog, Base }
+        private enum MenuAction { None, End, Restart, Exit }
+
+        private static readonly string[] SectionNames = { "", "Флот", "Верфь", "Оснащение", "Каталог", "База" };
+        private static readonly CultureInfo Russian = CultureInfo.GetCultureInfo("ru-RU");
+        private static readonly Color PanelColor = new(0.035f, 0.061f, 0.092f, 0.96f);
+        private static readonly Color BorderColor = new(0.14f, 0.25f, 0.32f, 0.95f);
+        private static readonly Color ShieldColor = new(0.22f, 0.66f, 0.94f);
+        private static readonly Color HullColor = new(0.29f, 0.73f, 0.49f);
+        private static readonly Color WorkColor = new(0.35f, 0.81f, 0.82f);
+        private static readonly Color CautionColor = new(1f, 0.78f, 0.42f);
+
+        private SurvivalSection section;
+        private MenuAction menuAction;
+        private bool survivalMenu, survivalHelp, survivalDiagnostics;
+        private Vector2 yardScroll, baseScroll;
+        private GUIStyle hudTitle, hudSmall;
+        private string survivalFps;
+        private double fpsSampleAt;
+
+        private bool SurvivalOverlayOpen => run?.Survival != null && (section != SurvivalSection.None || survivalMenu);
+        private static float HudScale => Mathf.Clamp(Screen.height / 900f, 0.85f, 1.6f);
+
+        private readonly struct HudLayout
+        {
+            internal readonly Rect Top, Navigation, Station, Selection, Bottom, Main, Menu, Diagnostics, Help, Alert;
+
+            internal HudLayout(float width, float height)
+            {
+                Top = new Rect(12, 12, width - 24, 62);
+                Navigation = new Rect(12, 84, 190, 200);
+                Station = new Rect(width - 260, 84, 248, 147);
+                Selection = new Rect(12, height - 360, 230, 294);
+                Bottom = new Rect(12, height - 54, width - 24, 42);
+                Main = new Rect(212, 84, width - 482, height - 150);
+                Menu = new Rect((width - 360) * 0.5f, (height - 253) * 0.5f, 360, 253);
+                Diagnostics = new Rect(width - 260, 240, 248, 204);
+                Help = new Rect(width - 460, height - 143, 448, 77);
+                Alert = new Rect((width - 355) * 0.5f, 82, 355, 27);
+            }
+        }
+
+        private static HudLayout CurrentHudLayout => new(Screen.width / HudScale, Screen.height / HudScale);
+
+        private void ResetSurvivalHud()
+        {
+            section = SurvivalSection.None;
+            menuAction = MenuAction.None;
+            survivalMenu = survivalHelp = survivalDiagnostics = false;
+            yardScroll = baseScroll = Vector2.zero;
+            survivalFps = "—";
+            fpsSampleAt = 0;
+        }
+
+        private void ToggleSurvivalDiagnostics() => survivalDiagnostics = !survivalDiagnostics;
+
+        private bool PointerOverSurvivalUi(Vector2 pointer)
+        {
+            if (run?.Survival == null)
+                return false;
+            if (survivalMenu)
+                return true;
+            var layout = CurrentHudLayout;
+            var gui = new Vector2(pointer.x, Screen.height - pointer.y) / HudScale;
+            return layout.Top.Contains(gui) || layout.Navigation.Contains(gui) || layout.Station.Contains(gui) ||
+                layout.Bottom.Contains(gui) || (section != SurvivalSection.None && SectionArea(layout).Contains(gui)) ||
+                (survivalDiagnostics && layout.Diagnostics.Contains(gui)) ||
+                (survivalHelp && layout.Help.Contains(gui)) ||
+                (SelectedParticipant(observer.Selected) != null && SelectionArea(layout).Contains(gui));
+        }
+
+        private MixedRun.Participant SelectedParticipant(CameraTarget target) =>
+            target && viewTargets.TryGetValue(target, out var participant) && participant.Alive ? participant : null;
+
+        internal static string TargetDistanceLabel(Vector3 origin, Vector3 center)
+        {
+            float metres = Vector3.Distance(origin, center);
+            return metres < 1000f ? Math.Round(metres).ToString("0", Russian) + " м" :
+                (metres / 1000f).ToString("F2", Russian) + " км";
+        }
+
+        private Rect SelectionArea(in HudLayout layout)
+        {
+            var area = layout.Selection;
+            if (section != SurvivalSection.None)
+                area.width = layout.Navigation.width;
+            return area;
+        }
+
+        private Rect SectionArea(in HudLayout layout)
+        {
+            var area = layout.Main;
+            switch (section)
+            {
+                case SurvivalSection.Fleet:
+                    area.width = Mathf.Min(area.width, 610);
+                    area.height = Mathf.Min(area.height, 400);
+                    break;
+                case SurvivalSection.Shipyard:
+                case SurvivalSection.Base:
+                    area.width = Mathf.Min(area.width, 690);
+                    area.height = Mathf.Min(area.height, 485);
+                    break;
+                case SurvivalSection.Catalog:
+                    area.width = Mathf.Min(area.width, 850);
+                    break;
+            }
+            return area;
+        }
+
+        private void DrawSurvival(MixedRun.Participant target, string distance)
+        {
+            hudTitle ??= new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold, fontSize = 16 };
+            hudSmall ??= new GUIStyle(GUI.skin.label) { wordWrap = true };
+            if (Time.unscaledTimeAsDouble >= fpsSampleAt)
+            {
+                survivalFps = $"{1f / Mathf.Max(0.001f, Time.unscaledDeltaTime):F0}";
+                fpsSampleAt = Time.unscaledTimeAsDouble + 0.35;
+            }
+
+            var matrix = GUI.matrix;
+            GUI.matrix = matrix * Matrix4x4.Scale(new Vector3(HudScale, HudScale, 1));
+            var layout = CurrentHudLayout;
+            var station = run.DreadnoughtUnit.Motor.Snapshot;
+            bool enabled = GUI.enabled;
+            bool usable = enabled && !pilotInput.Enabled;
+            GUI.enabled = usable && !survivalMenu;
+            bool openMenu = DrawSurvivalHeader(layout.Top);
+            var next = DrawSurvivalNavigation(layout.Navigation);
+            DrawStationSummary(layout.Station, station);
+            if (target != null)
+                DrawSelected(SelectionArea(layout), target, distance);
+            bool start = DrawSurvivalFooter(layout.Bottom);
+
+            if (survivalHelp)
+                DrawSurvivalHelp(layout.Help);
+            if (survivalDiagnostics)
+                DrawSurvivalDiagnostics(layout.Diagnostics);
+            if (run.PilotBoundaryWarning || run.PilotAutopilot)
+            {
+                var color = GUI.contentColor;
+                GUI.contentColor = CautionColor;
+                GUI.Box(layout.Alert, run.PilotAutopilot ? "Автопилот возвращает корабль в арену" : "Граница арены ближе 2 000 м");
+                GUI.contentColor = color;
+            }
+
+            if (section != SurvivalSection.None && DrawSection(SectionArea(layout), station, usable && !survivalMenu))
+                next = SurvivalSection.None;
+
+            GUI.enabled = usable;
+            MenuAction apply = survivalMenu ? DrawSurvivalMenu(layout.Menu) : MenuAction.None;
+            GUI.enabled = enabled;
+            GUI.matrix = matrix;
+
+            section = next;
+            if (openMenu)
+            {
+                survivalMenu = true;
+                menuAction = MenuAction.None;
+            }
+            if (SurvivalOverlayOpen)
+                SetCapture(false);
+            if (start)
+                run.StartBattle();
+            if (apply != MenuAction.None)
+                ApplyMenuAction(apply);
+        }
+
+        private bool DrawSurvivalHeader(Rect area)
+        {
+            BeginPanel(area);
+            GUILayout.BeginHorizontal();
+            GUILayout.BeginVertical(GUILayout.Width(166));
+            GUILayout.Label("Металлолом");
+            GUILayout.Label(run.Survival.Economy.Balance.ToString("N0", Russian), hudTitle);
+            GUILayout.EndVertical();
+            GUILayout.BeginVertical(GUILayout.Width(142));
+            GUILayout.Label("Фаза");
+            GUILayout.Label(run.Survival.Phase switch
+            {
+                RunPhase.Active => "Активный бой",
+                RunPhase.Terminal => "Забег завершён",
+                _ => "Подготовка"
+            }, hudTitle);
+            GUILayout.EndVertical();
+            GUILayout.BeginVertical(GUILayout.Width(100));
+            GUILayout.Label("Союзники");
+            GUILayout.Label($"{run.AlliedShipCount}", hudTitle);
+            GUILayout.EndVertical();
+            GUILayout.BeginVertical(GUILayout.Width(106));
+            GUILayout.Label("Противники");
+            GUILayout.Label($"{run.EnemiesRemaining}", hudTitle);
+            GUILayout.EndVertical();
+            GUILayout.FlexibleSpace();
+            DrawTimeControls();
+            GUILayout.Space(8);
+            bool menu = GUILayout.Button("Меню", GUILayout.Width(80), GUILayout.Height(38));
+            GUILayout.EndHorizontal();
+            GUILayout.EndArea();
+            return menu;
+        }
+
+        private void DrawTimeControls()
+        {
+            GUILayout.BeginVertical(GUILayout.Width(394));
+            var color = GUI.contentColor;
+            if (simulationTime.MemoryPause || simulationTime.CpuLimited)
+                GUI.contentColor = CautionColor;
+            GUILayout.Label(simulationTime.Stopped ? "Симуляция остановлена" :
+                simulationTime.MemoryPause ? "Аварийная пауза · мало памяти" :
+                simulationTime.TacticalPause ? "Тактическая пауза" :
+                simulationTime.CpuLimited ? "Адаптивное замедление" : "Скорость симуляции");
+            GUI.contentColor = color;
+            GUILayout.BeginHorizontal();
+            bool enabled = GUI.enabled;
+            GUI.enabled = enabled && run.Allows(RunAction.ChangeTime);
+            if (GUILayout.Button("−", GUILayout.Width(28)))
+                simulationTime.ChangeSpeed(-1);
+            if (GUILayout.Button("+", GUILayout.Width(28)))
+                simulationTime.ChangeSpeed(1);
+            if (GUILayout.Button(simulationTime.Paused ? "Возобновить" : "Пауза", GUILayout.Width(95)))
+                ToggleTimePause();
+            GUI.enabled = enabled;
+            double actual = simulationTime.Paused ? 0 : simulationTime.Measured ?? simulationTime.Effective;
+            GUILayout.Label($"{Speed(simulationTime.Requested)} задано / {Speed(actual)} факт.", GUILayout.Width(218));
+            GUILayout.EndHorizontal();
+            GUILayout.EndVertical();
+        }
+
+        private static string Speed(double value) => value.ToString(value is > 0 and < 0.01 ? "0.##e+0" : "0.##", Russian) + "×";
+
+        private SurvivalSection DrawSurvivalNavigation(Rect area)
+        {
+            var next = section;
+            BeginPanel(area);
+            for (int i = 1; i < SectionNames.Length; i++)
+            {
+                var item = (SurvivalSection)i;
+                if (GUILayout.Button((item == section ? "▸  " : "") + SectionNames[i], GUILayout.Height(32)))
+                    next = item == section ? SurvivalSection.None : item;
+                GUILayout.Space(3);
+            }
+            GUILayout.EndArea();
+            return next;
+        }
+
+        private void DrawStationSummary(Rect area, in ShipSnapshot station)
+        {
+            BeginPanel(area);
+            GUILayout.Label("Дредноут", hudTitle);
+            var fractions = FleetHud.ResourceFractions(station);
+            GUILayout.Label($"Щиты · {fractions.x:P0}");
+            Bar(fractions.x, ShieldColor);
+            GUILayout.Label($"Корпус · {fractions.y:P0}");
+            Bar(fractions.y, HullColor);
+            GUILayout.Label(station.Resources.LifeStatus == ShipLifeStatus.Alive ? "База действует" : "База уничтожена");
+            GUILayout.EndArea();
+        }
+
+        private void DrawSelected(Rect area, MixedRun.Participant target, string distance)
+        {
+            var ship = target.Motor.Snapshot;
+            var state = ship.Resources;
+            string name = target.Stationary ? "Дредноут" : target.Class == ShipContactClass.Small ? "Истребитель" : "Фрегат";
+            string task = target.Launch.HasValue ? "Выход с верфи" : target.Returning ? "Возвращение в арену" :
+                target.Ai?.Task == CombatTask.Engage ? "Атака" : "Защита базы";
+            BeginPanel(area);
+            GUILayout.Label($"{name}  #{ship.Id.Value}", hudTitle);
+            GUILayout.Label(ship.Side == ShipSide.Player ? "Союзник" : "Противник");
+            GUILayout.Label($"Щиты, МДж\n{state.Shield:N0} / {ship.Stats.MaxShield:N0}", hudSmall);
+            GUILayout.Label($"Корпус, HP\n{state.Hull:N0} / {ship.Stats.MaxHull:N0}", hudSmall);
+            GUILayout.Label($"Энергия, МДж\n{state.WeaponEnergyJoules / Laser.JoulesPerMegajoule:N0} / " +
+                $"{ship.Stats.MaxWeaponEnergyJoules / Laser.JoulesPerMegajoule:N0}", hudSmall);
+            GUILayout.Label($"Скорость · {ship.Kinematics.LinearVelocity.magnitude:N1} м/с");
+            GUILayout.Label(task);
+            GUILayout.Label(target == run.Piloted && !target.Returning ? "Ручное управление" : "Автоматика");
+            GUILayout.Label($"Дистанция · {distance}");
+            GUILayout.EndArea();
+        }
+
+        private bool DrawSurvivalFooter(Rect area)
+        {
+            BeginPanel(area);
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("Камера · " + (ViewMode switch
+            {
+                MixedView.FirstPerson => "от первого лица",
+                MixedView.ThirdPerson => "от третьего лица",
+                _ => "наблюдатель"
+            }), GUILayout.Width(182));
+            GUILayout.Label($"{survivalFps} FPS", GUILayout.Width(74));
+            GUILayout.Label($"{run.Combat.Movement.TimeSeconds:F1} игр. с", GUILayout.Width(118));
+            GUILayout.FlexibleSpace();
+            bool start = false;
+            if (run.Allows(RunAction.StartBattle))
+                start = GUILayout.Button("Начать бой", GUILayout.Width(139));
+            else if (run.Survival.Phase == RunPhase.Active)
+                GUILayout.Label("Бой продолжается");
+            else
+                GUILayout.Label(run.Survival.End == RunEnd.BaseDestroyed ? "Дредноут уничтожен" : "Забег завершён");
+            GUILayout.FlexibleSpace();
+            if (GUILayout.Button("F6 · Диагностика", GUILayout.Width(132)))
+                ToggleSurvivalDiagnostics();
+            GUILayout.EndHorizontal();
+            GUILayout.EndArea();
+            return start;
+        }
+
+        private bool DrawSection(Rect area, in ShipSnapshot station, bool canInteract)
+        {
+            BeginPanel(area, 14);
+            GUILayout.BeginHorizontal();
+            GUILayout.Label(SectionNames[(int)section], hudTitle);
+            GUILayout.FlexibleSpace();
+            bool close = GUILayout.Button("Закрыть", GUILayout.Width(84));
+            GUILayout.EndHorizontal();
+            GUILayout.EndArea();
+
+            var content = new Rect(area.x + 14, area.y + 47, area.width - 28, area.height - 61);
+            switch (section)
+            {
+                case SurvivalSection.Fleet: fleetRightsHud.Draw(run, content, canInteract); break;
+                case SurvivalSection.Shipyard: DrawShipyard(content); break;
+                case SurvivalSection.Equipment: loadoutHud.Draw(run, content, canInteract); break;
+                case SurvivalSection.Catalog: equipmentHud.Draw(run.Equipment, content, canInteract); break;
+                case SurvivalSection.Base: DrawStationDetail(content, station); break;
+            }
+            return close;
+        }
+
+        private void DrawShipyard(Rect area)
+        {
+            var yard = run.Shipyard;
+            GUILayout.BeginArea(area);
+            yardScroll = GUILayout.BeginScrollView(yardScroll);
+            bool enabled = GUI.enabled;
+            foreach (var (id, name) in run.FleetRights.Hulls)
+            {
+                var line = yard.Read(id);
+                GUILayout.BeginVertical(GUI.skin.box);
+                GUILayout.BeginHorizontal();
+                GUILayout.Label(name, hudTitle);
+                GUILayout.FlexibleSpace();
+                GUILayout.Label(line.State switch
+                {
+                    LineState.Locked => "Корпус не разблокирован",
+                    LineState.Waiting => "Ожидание потребности",
+                    LineState.Building => "Строительство",
+                    LineState.Ready => "Готов к выпуску",
+                    LineState.Blocked => "Корабль готов. Выход занят",
+                    LineState.Stopped => "Линия остановлена",
+                    _ => "Забег завершён"
+                }, GUILayout.ExpandWidth(false));
+                GUILayout.EndHorizontal();
+                Bar((float)line.Progress, WorkColor);
+                GUILayout.Label($"Прогресс {line.Progress:P0}   ·   До готовности {line.Remaining:F1} с   ·   Полный цикл {line.Cycle:G} с");
+                GUILayout.Label($"Ожидают строительства · {line.Fleet.Deficit:N0}");
+                GUI.enabled = enabled && yard.CanOperate && line.Fleet.Unlocked;
+                if (GUILayout.Button(line.Enabled ? "Остановить линию" : "Возобновить линию", GUILayout.Width(170)))
+                    yard.SetEnabled(id, !line.Enabled);
+                GUI.enabled = enabled;
+                GUILayout.EndVertical();
+                GUILayout.Space(7);
+            }
+
+            GUILayout.BeginVertical(GUI.skin.box);
+            GUILayout.Label("Производительность верфи", hudTitle);
+            GUILayout.Label($"{yard.Multiplier:P0}   ·   Стоимость улучшения {yard.UpgradeCost:N0}");
+            if (yard.Upgraded)
+                GUILayout.Label("Улучшение приобретено");
+            else
+            {
+                bool affordable = run.Survival.Economy.Balance >= yard.UpgradeCost;
+                GUI.enabled = enabled && yard.CanOperate && affordable;
+                if (GUILayout.Button("Улучшить верфь", GUILayout.Width(170)))
+                    yard.TryUpgrade(Guid.NewGuid());
+                GUI.enabled = enabled;
+                if (!yard.CanOperate)
+                    GUILayout.Label("Забег завершён");
+                else if (!affordable)
+                    GUILayout.Label("Недостаточно металлолома");
+            }
+            GUILayout.EndVertical();
+            GUILayout.EndScrollView();
+            GUILayout.EndArea();
+        }
+
+        private void DrawStationDetail(Rect area, in ShipSnapshot station)
+        {
+            var stats = station.Stats;
+            var current = station.Resources;
+            var mounts = run.DreadnoughtUnit.Battery;
+            GUILayout.BeginArea(area);
+            baseScroll = GUILayout.BeginScrollView(baseScroll);
+            GUILayout.Label(current.LifeStatus == ShipLifeStatus.Alive ? "Дредноут действует" : "Дредноут уничтожен", hudTitle);
+            var fractions = FleetHud.ResourceFractions(station);
+            GUILayout.Label($"Щиты · {current.Shield:N0} / {stats.MaxShield:N0} МДж");
+            Bar(fractions.x, ShieldColor);
+            GUILayout.Label($"Корпус · {current.Hull:N0} / {stats.MaxHull:N0} HP");
+            Bar(fractions.y, HullColor);
+            GUILayout.Label($"Оружейная энергия · {current.WeaponEnergyJoules / Laser.JoulesPerMegajoule:N0} / " +
+                $"{stats.MaxWeaponEnergyJoules / Laser.JoulesPerMegajoule:N0} МДж");
+            GUILayout.Label($"Восстановление щитов · {stats.ShieldRecoveryPerSecond:N0} МДж/с   ·   Задержка {stats.ShieldRecoveryDelaySeconds:G} с");
+            GUILayout.Label($"Генерация оружейной энергии · {stats.WeaponEnergyRecoveryPerSecond / Laser.JoulesPerMegajoule:N0} МВт");
+            var size = Dreadnought.Size;
+            GUILayout.Label($"Габариты · {size.z:G}×{size.x:G}×{size.y:G} м");
+            GUILayout.Label($"Турели · {mounts.InstallationCount}   ·   Орудия · {mounts.Mounts.Length}");
+            GUILayout.Space(12);
+            GUILayout.Label("Ремонт корпуса", hudTitle);
+            DrawBaseRepair(station);
+            GUILayout.EndScrollView();
+            GUILayout.EndArea();
+        }
+
+        private void DrawSurvivalHelp(Rect area)
+        {
+            BeginPanel(area);
+            GUILayout.Label(ViewMode == MixedView.Observer
+                ? "Tab / ЛКМ — выбор · F — следить · ПКМ — обзор · J — пилот"
+                : "WASD / RF / QE — полёт · X — тормоз · ЛКМ — огонь · Esc — обзор");
+            GUILayout.Label("F4 — камера · Space — пауза · ↑ / ↓ — скорость");
+            GUILayout.Label("PgUp / PgDn — смена пилота · T — трассеры · F3 — скрыть");
+            GUILayout.EndArea();
+        }
+
+        private void DrawSurvivalDiagnostics(Rect area)
+        {
+            BeginPanel(area);
+            GUILayout.Label("Диагностика", hudTitle);
+            GUILayout.Label($"{survivalFps} FPS   ·   шаг {lastTickMs:F2} мс");
+            GUILayout.Label($"Орудия {run.GunCount} · выстрелы {run.Flights.Created}");
+            GUILayout.Label($"Снаряды в полёте {run.Flights.Count} · попадания {run.Hits}");
+            GUILayout.Label($"Перехваты {run.Blocks} · потери {run.Destroyed}");
+            var economy = run.Survival.Economy;
+            GUILayout.Label($"Награда за цель · {economy.LastKillReward?.ToString("N0") ?? "—"}");
+            GUILayout.Label($"Бонус боя · {economy.LastCompletionReward?.ToString("N0") ?? "—"}");
+            var rules = BattleRatingCalculator.Stock;
+            foreach (var (id, name) in run.FleetRights.Hulls)
+            {
+                var preset = run.Loadouts.ReadConfirmed(id);
+                double nominal = id == MixedShipProfile.LaserFighter.Configuration.Hull.Id
+                    ? rules.NominalLight : rules.NominalHeavy;
+                GUILayout.Label($"{name} BR · {preset?.Rating.Actual.ToString("N2") ?? "—"} / {nominal:N2}");
+            }
+            GUILayout.EndArea();
+        }
+
+        private MenuAction DrawSurvivalMenu(Rect area)
+        {
+            FillRect(new Rect(0, 0, Screen.width / HudScale, Screen.height / HudScale), new Color(0, 0, 0, 0.48f));
+            BeginPanel(area, 14);
+            GUILayout.Label("Меню забега", hudTitle);
+            var apply = MenuAction.None;
+            if (menuAction == MenuAction.None)
+            {
+                if (GUILayout.Button("Продолжить", GUILayout.Height(31)))
+                    survivalMenu = false;
+                bool enabled = GUI.enabled;
+                GUI.enabled = enabled && run.Allows(RunAction.EndRun);
+                if (GUILayout.Button("Завершить забег", GUILayout.Height(31)))
+                    menuAction = MenuAction.End;
+                GUI.enabled = enabled;
+                if (GUILayout.Button("Новый забег", GUILayout.Height(31)))
+                    menuAction = MenuAction.Restart;
+                if (GUILayout.Button("Выход из игры", GUILayout.Height(31)))
+                    menuAction = MenuAction.Exit;
+            }
+            else
+            {
+                GUILayout.Label(menuAction switch
+                {
+                    MenuAction.End => "Завершить текущий забег?",
+                    MenuAction.Restart => "Начать новый забег? Текущий прогресс будет потерян.",
+                    _ => "Выйти из игры? Текущий прогресс будет потерян."
+                }, hudSmall);
+                if (GUILayout.Button("Подтвердить", GUILayout.Height(32)))
+                    apply = menuAction;
+                if (GUILayout.Button("Отмена", GUILayout.Height(32)))
+                    menuAction = MenuAction.None;
+            }
+            GUILayout.EndArea();
+            return apply;
+        }
+
+        private void ApplyMenuAction(MenuAction action)
+        {
+            survivalMenu = false;
+            menuAction = MenuAction.None;
+            switch (action)
+            {
+                case MenuAction.End:
+                    if (run.EndRun())
+                        SetView(MixedView.Observer);
+                    break;
+                case MenuAction.Restart:
+                    if (run.Allows(RunAction.EndRun))
+                        run.EndRun();
+                    if (run.Allows(RunAction.NewRun))
+                        ResetLane(MixedLane.Survival);
+                    break;
+                case MenuAction.Exit:
+                    Application.Quit();
+                    break;
+            }
+        }
+
+        private static void BeginPanel(Rect area, float padding = 9)
+        {
+            FillRect(area, BorderColor);
+            FillRect(new Rect(area.x + 1, area.y + 1, area.width - 2, area.height - 2), PanelColor);
+            GUILayout.BeginArea(new Rect(area.x + padding, area.y + padding,
+                area.width - padding * 2, area.height - padding * 2));
+        }
+
+        private static void Bar(float progress, Color color)
+        {
+            var area = GUILayoutUtility.GetRect(0, 7, GUILayout.ExpandWidth(true));
+            FillRect(area, new Color(0.10f, 0.16f, 0.20f));
+            if (progress > 0)
+            {
+                area.width *= Mathf.Clamp01(progress);
+                FillRect(area, color);
+            }
+        }
+
+        private static void FillRect(Rect area, Color color)
+        {
+            if (Event.current.type != EventType.Repaint)
+                return;
+            var saved = GUI.color;
+            GUI.color = color;
+            GUI.DrawTexture(area, Texture2D.whiteTexture);
+            GUI.color = saved;
+        }
+    }
+}

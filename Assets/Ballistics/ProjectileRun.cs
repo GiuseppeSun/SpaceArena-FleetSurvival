@@ -18,7 +18,7 @@ namespace FleetSurvival.Ballistics
         private enum ContactPolicy { EnemiesOnly, AllShips, Ordinary }
 
         Projectile[] active;
-        readonly int[] shortlist;
+        int[] shortlist;
         readonly TrajectoryGrid grid;
         readonly RunInstanceIds ids;
         readonly bool useGrid;
@@ -92,8 +92,10 @@ namespace FleetSurvival.Ballistics
 
         private void Advance(Body[] bodies, int bodyCount, ContactPolicy policy)
         {
-            if(bodyCount<0 || bodyCount>shortlist.Length || bodyCount>bodies.Length)
+            if(bodyCount<0 || bodyCount>bodies.Length || (bodyCount>shortlist.Length && !elasticCapacity))
                 throw new ArgumentOutOfRangeException(nameof(bodyCount));
+            if (bodyCount > shortlist.Length)
+                Array.Resize(ref shortlist, Math.Max(bodyCount, checked(shortlist.Length * 2)));
             long start=Stopwatch.GetTimestamp();
             TickMetrics m=default;
             if(useGrid) grid.Build(bodies,bodyCount);

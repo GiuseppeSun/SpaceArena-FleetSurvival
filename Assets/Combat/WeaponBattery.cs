@@ -51,8 +51,8 @@ namespace FleetSurvival.Combat
 
         internal readonly WeaponMount[] Mounts;
         internal readonly int InstallationCount, ProjectileSlots;
-        private readonly Candidate[] candidates;
-        private readonly CombatContact[] blockers;
+        private Candidate[] candidates;
+        private CombatContact[] blockers;
         private readonly Request[] requests;
         private readonly int mainTier;
         private readonly float searchRange;
@@ -82,6 +82,11 @@ namespace FleetSurvival.Combat
             ReadOnlySpan<CombatContact> contacts, CombatTask task, Bounds obstacle, ShotOrigin origin, bool trigger,
             double arenaRadius = ContinuousContact.Arena)
         {
+            if (contacts.Length > candidates.Length)
+            {
+                Array.Resize(ref candidates, contacts.Length);
+                Array.Resize(ref blockers, contacts.Length);
+            }
             if (step >= nextSearch)
             {
                 RefreshCandidates(own, contacts, task, obstacle);

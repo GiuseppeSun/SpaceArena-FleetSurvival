@@ -1,0 +1,8 @@
+{
+  "upgradeCost": 10000,
+  "upgradedMultiplier": 1.5,
+  "lines": [
+    { "hullId": "hull.test.laser.fighter", "workSeconds": 15, "side": 1, "localZ": -600 },
+    { "hullId": "hull.test.laser.frigate", "workSeconds": 120, "side": -1, "localZ": 600 }
+  ]
+}

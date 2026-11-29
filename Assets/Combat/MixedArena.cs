@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Collections.Generic;
 using FleetSurvival.Ballistics;
 using FleetSurvival.Core;
 using FleetSurvival.Presentation;
@@ -11,7 +12,7 @@ namespace FleetSurvival.Combat
 {
     [DisallowMultipleComponent]
     [DefaultExecutionOrder(10)]
-    public sealed class MixedArena : MonoBehaviour
+    public sealed partial class MixedArena : MonoBehaviour
     {
         [SerializeField] private Material unlitMaterial;
         [SerializeField] private bool autonomousBattle;
@@ -24,7 +25,7 @@ namespace FleetSurvival.Combat
         private FleetRightsHud fleetRightsHud;
         private EquipmentStockHud equipmentHud;
         private EquipmentLoadoutHud loadoutHud;
-        private int survivalPanel;
+        private readonly Dictionary<CameraTarget, MixedRun.Participant> viewTargets = new();
         private ArenaSkybox skybox;
         private ArenaBoundaryView boundaryView;
         private CombatShipView[] views;
@@ -79,6 +80,7 @@ namespace FleetSurvival.Combat
             observerView = CreateCamera("Observer camera");
             PlaceObserver(autonomousBattle);
             observer = observerView.gameObject.AddComponent<ObserverCamera>();
+            observer.BlockPointer = PointerOverSurvivalUi;
             pilotCamera = new MixedPilotCamera(CreateCamera("Pilot camera"));
             pilotCamera.View.enabled = false;
             if (Visible && skyboxShader != null)
@@ -130,7 +132,7 @@ namespace FleetSurvival.Combat
             fleetRightsHud = run.FleetRights == null ? null : new FleetRightsHud();
             equipmentHud = run.Equipment == null ? null : new EquipmentStockHud();
             loadoutHud = run.Loadouts == null ? null : new EquipmentLoadoutHud();
-            survivalPanel = 0;
+            ResetSurvivalHud();
             simulationTime = run.Survival?.Time ?? new SimulationTime();
             repairFraction = 1f;
             advanceStep = run.Combat.AdvanceStep;
@@ -171,7 +173,7 @@ namespace FleetSurvival.Combat
 
             if (battleAi)
             {
-                fleetHud = new FleetHud(views);
+                fleetHud = new FleetHud();
                 laserTracers = new LaserTracers(transform, unlitMaterial, run.Flights, run.Capacity.ProjectileSlots);
             }
             else
@@ -203,10 +205,13 @@ namespace FleetSurvival.Combat
         {
             var tint = participant.Motor.Snapshot.Side == ShipSide.Player
                 ? new Color(0.24f, 0.66f, 1f) : new Color(1f, 0.58f, 0.23f);
-            return new CombatShipView(transform, unlitMaterial, participant.Motor, tint,
+            var view = new CombatShipView(transform, unlitMaterial, participant.Motor, tint,
                 bluntHull: participant.Class == ShipContactClass.Large,
                 mounts: participant.Battery?.Mounts, weaponMesh: weaponMesh,
                 box: participant.Stationary ? Dreadnought.Size : null);
+            if (run.Survival != null)
+                viewTargets.Add(view.Target, participant);
+            return view;
         }
 
         private void Update()
@@ -261,6 +266,8 @@ namespace FleetSurvival.Combat
                 SetView(MixedView.Observer);
 
             var firstPersonShip = ViewMode == MixedView.FirstPerson ? run.Piloted?.Motor : null;
+            if (views.Length < run.Participants.Count)
+                Array.Resize(ref views, run.Participants.Count);
             for (int i = 0; i < views.Length; i++)
             {
                 var participant = run.Participants[i];
@@ -268,7 +275,11 @@ namespace FleetSurvival.Combat
                     continue;
                 if (views[i]?.Motor != participant.Motor)
                 {
-                    views[i]?.Dispose();
+                    if (views[i] != null)
+                    {
+                        viewTargets.Remove(views[i].Target);
+                        views[i].Dispose();
+                    }
                     views[i] = CreateShipView(participant);
                 }
                 if (run.Survival != null)
@@ -288,11 +299,16 @@ namespace FleetSurvival.Combat
 
         private void ReadTimeControls()
         {
+            var keys = Keyboard.current;
+            if (keys?.f6Key.wasPressedThisFrame == true)
+            {
+                if (run.Survival == null && run.Allows(RunAction.ChangeTime))
+                    SetTimeTestsVisible(!showTimeTests);
+                else if (run.Survival != null)
+                    ToggleSurvivalDiagnostics();
+            }
             if (!run.Allows(RunAction.ChangeTime))
                 return;
-            var keys = Keyboard.current;
-            if (run.Survival == null && keys?.f6Key.wasPressedThisFrame == true)
-                SetTimeTestsVisible(!showTimeTests);
             if (keys?.upArrowKey.wasPressedThisFrame == true)
                 simulationTime.ChangeSpeed(1);
             if (keys?.downArrowKey.wasPressedThisFrame == true)
@@ -354,12 +370,18 @@ namespace FleetSurvival.Combat
                 return;
             }
             if (keys?.f3Key.wasPressedThisFrame == true)
-                showPanel = !showPanel;
+            {
+                if (run.Survival != null)
+                    survivalHelp = !survivalHelp;
+                else
+                    showPanel = !showPanel;
+            }
             if (keys?.tKey.wasPressedThisFrame == true)
                 SetTrailsVisible(!showTrails);
             if (pilotInput.Enabled && !Application.isBatchMode && Cursor.lockState != CursorLockMode.Locked)
                 SetCapture(false);
-            else if (!pilotInput.Enabled && CanCapture && Mouse.current?.leftButton.wasPressedThisFrame == true)
+            else if (!pilotInput.Enabled && CanCapture && Mouse.current is { } mouse &&
+                mouse.leftButton.wasPressedThisFrame && !PointerOverSurvivalUi(mouse.position.ReadValue()))
                 SetCapture(true);
 
             if (wasCaptured && pilotInput.Enabled)
@@ -442,7 +464,7 @@ namespace FleetSurvival.Combat
         }
 
         private bool CanCapture => focused && ViewMode != MixedView.Observer &&
-            run?.Piloted != null && !run.Combat.Movement.Paused;
+            run?.Piloted != null && !run.Combat.Movement.Paused && !SurvivalOverlayOpen;
 
         private void SetCapture(bool capture)
         {
@@ -487,7 +509,7 @@ namespace FleetSurvival.Combat
                 return;
             long started = benchmark == null ? 0 : Clock.GetTimestamp();
             DrawGui();
-            if (AdaptiveTime)
+            if (AdaptiveTime && run.Survival == null)
                 DrawTime();
             if (benchmark == null && showTimeTests && run.Survival == null)
                 DrawTimeTests();
@@ -566,14 +588,19 @@ namespace FleetSurvival.Combat
         private void DrawGui()
         {
             var firstPersonShip = ViewMode == MixedView.FirstPerson ? run.Piloted?.Motor : null;
-            var selected = ViewMode == MixedView.Observer ? observer.Selected
-                : run.Piloted != null ? views[run.Piloted.Index].Target : null;
-            fleetHud?.Draw(ActiveCamera, selected, firstPersonShip);
+            var selected = ViewMode == MixedView.Observer || run.Survival != null
+                ? observer.Selected : run.Piloted != null ? views[run.Piloted.Index]?.Target : null;
+            var target = SelectedParticipant(selected);
+            string distance = target != null ? TargetDistanceLabel(
+                ViewMode != MixedView.Observer && run.Piloted != null
+                    ? run.Piloted.Motor.Snapshot.Kinematics.Position : ActiveCamera.transform.position,
+                target.Motor.Snapshot.Kinematics.Position) : null;
+            fleetHud?.Draw(views, ActiveCamera, selected, firstPersonShip, distance);
             if (ViewMode != MixedView.Observer)
                 DrawStick();
             if (run.Survival != null)
             {
-                DrawSurvival();
+                DrawSurvival(target, distance);
                 return;
             }
             if (!showPanel)
@@ -650,100 +677,6 @@ namespace FleetSurvival.Combat
                 ResetLane(next);
         }
 
-        private void DrawSurvival()
-        {
-            var state = run.Survival;
-            if (run.PilotBoundaryWarning || run.PilotAutopilot)
-            {
-                var color = GUI.color;
-                GUI.color = new Color(1f, 0.70f, 0.30f);
-                GUI.Box(new Rect((Screen.width - 340) / 2f, 46, 340, 28), run.PilotAutopilot
-                    ? "Автопилот возвращает корабль в арену"
-                    : "Граница арены ближе 2 000 м");
-                GUI.color = color;
-            }
-
-            var station = run.DreadnoughtUnit.Motor.Snapshot;
-            var resources = station.Resources;
-            var economy = state.Economy;
-            string phase = state.Phase switch
-            {
-                RunPhase.Active => "Активный бой",
-                RunPhase.Terminal => "Завершение",
-                _ => "Подготовка"
-            };
-            const int inset = 12;
-            int width = Mathf.Min(465, Screen.width - 2 * inset);
-            int height = showPanel ? 305 : 237;
-            GUILayout.BeginArea(new Rect(inset, inset, width, height), GUI.skin.box);
-            GUILayout.Label($"{phase}   |   {run.Combat.Movement.TimeSeconds:F1} с   |   Металлолом {economy.Balance:N0}");
-            GUILayout.Label($"База   |   Щит {resources.Shield:N0} / {station.Stats.MaxShield:N0} МДж   " +
-                $"Корпус {resources.Hull:N0} / {station.Stats.MaxHull:N0} HP");
-            GUILayout.Label($"За последнего врага: {economy.LastKillReward?.ToString("N0") ?? "—"}   |   " +
-                $"Бонус последнего боя: {economy.LastCompletionReward?.ToString("N0") ?? "—"}");
-            var allies = run.LiveStrength(ShipSide.Player).Composition;
-            GUILayout.Label($"Союзники {allies.Fighters + allies.Frigates}   |   Противники {run.EnemiesRemaining}");
-            bool enabled = GUI.enabled;
-            bool start = false, end = false, restart = false;
-            GUILayout.BeginHorizontal();
-            GUI.enabled = enabled && !pilotInput.Enabled;
-            if (run.Allows(RunAction.NewRun))
-            {
-                GUILayout.Label(state.End == RunEnd.BaseDestroyed ? "База уничтожена" : "Добровольное завершение");
-                restart = GUILayout.Button("Новый забег");
-            }
-            else
-            {
-                GUI.enabled = GUI.enabled && run.Allows(RunAction.StartBattle);
-                start = GUILayout.Button("Начать бой");
-                GUI.enabled = enabled && !pilotInput.Enabled && run.Allows(RunAction.EndRun);
-                end = GUILayout.Button("Завершить забег");
-            }
-            GUI.enabled = enabled;
-            GUILayout.EndHorizontal();
-            DrawBaseRepair(station);
-            if (showPanel)
-            {
-                var rating = BattleRatingCalculator.Stock;
-                var frigate = run.Loadouts.ReadConfirmed(MixedShipProfile.LaserFrigate.Configuration.Hull.Id);
-                var fighter = run.Loadouts.ReadConfirmed(MixedShipProfile.LaserFighter.Configuration.Hull.Id);
-                string frigateBr = frigate?.Rating.Actual.ToString("N2") ?? "—";
-                GUILayout.Label($"BR (факт / ном.)  |  Истребитель {fighter.Rating.Actual:N2} / {rating.NominalLight:N2}   " +
-                    $"Фрегат {frigateBr} / {rating.NominalHeavy:N2}");
-                GUILayout.Label(ViewMode == MixedView.Observer
-                    ? "Tab / ЛКМ выбрать    F следить    ПКМ обзор    J пилот"
-                    : "WASD / RF / QE полёт    X тормоз    ЛКМ огонь    Esc обзор");
-                GUILayout.Label("F4 камера    Space пауза    ↑ / ↓ скорость    F3 подсказки");
-            }
-            GUILayout.EndArea();
-
-            int panelTop = height + inset + 4;
-            int panelHeight = Screen.height - panelTop - inset;
-            if (panelHeight > 55)
-            {
-                GUI.enabled = enabled && !pilotInput.Enabled;
-                int panel = GUI.Toolbar(new Rect(inset, panelTop, width, 24), survivalPanel, SurvivalPanels);
-                GUI.enabled = enabled;
-                var area = new Rect(inset, panelTop + 28, width, Mathf.Min(survivalPanel == 2 ? 640 : 340, panelHeight - 28));
-                if (survivalPanel == 2)
-                    loadoutHud.Draw(run, area, !pilotInput.Enabled);
-                else if (survivalPanel == 1)
-                    equipmentHud.Draw(run.Equipment, area, !pilotInput.Enabled);
-                else
-                    fleetRightsHud.Draw(run.FleetRights, area, !pilotInput.Enabled);
-                survivalPanel = panel;
-            }
-
-            if (start && run.StartBattle())
-                RefreshSpawnViews();
-            if (end && run.EndRun())
-                SetView(MixedView.Observer);
-            if (restart && run.Allows(RunAction.NewRun))
-                ResetLane(MixedLane.Survival);
-        }
-
-        private static readonly string[] SurvivalPanels = { "Права флота", "Каталог и склад", "Оснащение" };
-
         private void DrawBaseRepair(in ShipSnapshot station)
         {
             double missing = (double)station.Stats.MaxHull - station.Resources.Hull;
@@ -763,13 +696,14 @@ namespace FleetSurvival.Combat
             double requested = Math.Ceiling(missing * repairFraction);
             var quote = run.Survival.Economy.QuoteRepair(station, requested);
             GUILayout.BeginHorizontal();
-            GUILayout.Label($"Ремонт {quote.RestoredHull:N0} HP   |   Цена {quote.Cost:N0}");
+            GUILayout.Label($"Восстановится {quote.RestoredHull:N0} HP   ·   Стоимость {quote.Cost:N0}");
             GUI.enabled = canSelect && quote.Availability == RepairAvailability.Available;
             if (GUILayout.Button("Оплатить ремонт", GUILayout.ExpandWidth(false)))
                 run.TryRepairBase(Guid.NewGuid(), requested);
             GUI.enabled = enabled;
             GUILayout.EndHorizontal();
 
+            GUILayout.Label($"Корпус после ремонта · {quote.TargetHull:N0} / {station.Stats.MaxHull:N0} HP");
             var reason = quote.Availability switch
             {
                 RepairAvailability.ActiveBattle => "Ремонт доступен после боя",
@@ -782,19 +716,6 @@ namespace FleetSurvival.Combat
                 _ => string.Empty
             };
             GUILayout.Label(reason);
-        }
-
-        private void RefreshSpawnViews()
-        {
-            for (int i = SurvivalRun.FirstEnemy; i < views.Length; i++)
-            {
-                var participant = run.Participants[i];
-                if (participant.Motor.Snapshot.Side != ShipSide.Enemy)
-                    continue;
-                views[i]?.Dispose();
-                views[i] = CreateShipView(participant);
-                views[i].Render();
-            }
         }
 
         private string LoadReadout(double gameTime)
@@ -867,6 +788,7 @@ namespace FleetSurvival.Combat
             if (baseView != null)
                 baseView.SetActive(false);
             views = null;
+            viewTargets.Clear();
             Destroy(baseView);
             Destroy(baseMaterial);
             Destroy(weaponMesh);

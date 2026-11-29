@@ -1,4 +1,6 @@
+using System;
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 namespace FleetSurvival.Presentation
 {
@@ -34,6 +36,8 @@ namespace FleetSurvival.Presentation
         private float yaw;
         private float pitch;
         private float orbitDistance;
+        private bool blockRotate;
+        public Func<Vector2, bool> BlockPointer { get; set; }
 
         public CameraTarget Selected => selected && selected.isActiveAndEnabled ? selected : null;
         public bool IsFollowing => following;
@@ -58,7 +62,27 @@ namespace FleetSurvival.Presentation
         private void OnDisable() => input.Disable();
         private void OnDestroy() => input.Dispose();
 
-        private void LateUpdate() => Step(Time.unscaledDeltaTime, input.Read());
+        private void LateUpdate()
+        {
+            var command = input.Read();
+            if (BlockPointer != null && Mouse.current is { } mouse)
+            {
+                bool overUi = BlockPointer(command.Pointer);
+                if (!mouse.rightButton.isPressed)
+                    blockRotate = false;
+                else if (mouse.rightButton.wasPressedThisFrame && overUi)
+                    blockRotate = true;
+
+                if (overUi)
+                {
+                    command.Select = false;
+                    command.Wheel = 0f;
+                }
+                if (overUi || blockRotate)
+                    command.Look = Vector2.zero;
+            }
+            Step(Time.unscaledDeltaTime, command);
+        }
 
         internal void Step(float seconds, in ObserverCommand command)
         {

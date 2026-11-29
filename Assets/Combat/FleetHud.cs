@@ -13,11 +13,10 @@ namespace FleetSurvival.Combat
         private static readonly Color Shield = new(0.39f, 0.83f, 1f, Opacity);
         private static readonly Color Hull = new(0.20f, 1f, 0.22f, Opacity);
         private static readonly Color Track = new(0.04f, 0.07f, 0.11f, Opacity);
-        private readonly CombatShipView[] views;
+        private GUIStyle distanceStyle;
 
-        internal FleetHud(CombatShipView[] views) => this.views = views;
-
-        internal void Draw(Camera camera, CameraTarget selected, ShipMotor hidden)
+        internal void Draw(CombatShipView[] views, Camera camera, CameraTarget selected, ShipMotor hidden,
+            string distance = null)
         {
             if (Event.current.type != EventType.Repaint)
                 return;
@@ -30,16 +29,15 @@ namespace FleetSurvival.Combat
                 if (views[i].Target == selected)
                     selectedIndex = i;
                 else
-                    DrawShip(i, camera, hidden, false);
+                    DrawShip(views[i], camera, hidden, false, null);
             }
             if (selectedIndex >= 0)
-                DrawShip(selectedIndex, camera, hidden, true);
+                DrawShip(views[selectedIndex], camera, hidden, true, distance);
             GUI.color = color;
         }
 
-        private void DrawShip(int index, Camera camera, ShipMotor hidden, bool selected)
+        private void DrawShip(CombatShipView view, Camera camera, ShipMotor hidden, bool selected, string distance)
         {
-            var view = views[index];
             var ship = view.Motor.Snapshot;
             if (view.Motor == hidden || !TryProject(camera, view.LocalBounds, ship, out var frame))
                 return;
@@ -62,6 +60,11 @@ namespace FleetSurvival.Combat
             float xMin = frame.center.x - width * 0.5f;
             DrawBar(xMin, frame.yMin - 10f, width, fractions.x, Shield);
             DrawBar(xMin, frame.yMin - 6f, width, fractions.y, Hull);
+            if (distance == null)
+                return;
+            distanceStyle ??= new GUIStyle(GUI.skin.box) { alignment = TextAnchor.MiddleCenter };
+            GUI.color = Color.white;
+            GUI.Box(new Rect(frame.center.x - 42f, frame.yMax + 5f, 84f, 21f), distance, distanceStyle);
         }
 
         internal static Vector2 ResourceFractions(in ShipSnapshot ship) =>

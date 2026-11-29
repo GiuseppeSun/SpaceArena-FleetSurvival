@@ -198,8 +198,10 @@ namespace FleetSurvival.Tests
             Assert.That(fleet.TrySetDesired(Fighter, 0), Is.True);
             Assert.That(fleet.TrySetDesired(Frigate, 1), Is.True);
             run.Combat.AdvanceStep();
-            AssertHull(fleet, Fighter, true, 3, 0, 1, 0, 2);
-            AssertHull(fleet, Frigate, true, 2, 1, 0, 1, 1);
+            AssertHull(fleet, Fighter, true, 3, 0, 1, 0, 1);
+            Assert.That(fleet.ReadHull(Fighter).BuildingCount, Is.EqualTo(1));
+            AssertHull(fleet, Frigate, true, 2, 1, 0, 0, 1);
+            Assert.That(run.FleetRights.ReadHull(Frigate).BuildingCount, Is.EqualTo(1));
             Assert.That(run.LiveShips, Is.EqualTo(2));
             AssertScrap(run, 4379);
         }

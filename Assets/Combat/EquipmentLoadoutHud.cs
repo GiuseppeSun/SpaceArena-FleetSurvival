@@ -10,8 +10,8 @@ namespace FleetSurvival.Combat
         private readonly Dictionary<DefinitionId, EquipmentDraft> drafts = new();
         private DefinitionId hull;
         private int selected, movingFrom = -1;
-        private string message;
-        private Vector2 scroll;
+        private string message, tooltip;
+        private Vector2 stockScroll, slotsScroll, previewScroll;
 
         internal void Draw(MixedRun run, Rect area, bool canInteract)
         {
@@ -36,18 +36,18 @@ namespace FleetSurvival.Combat
             Action edit = null;
             bool apply = false;
 
-            GUILayout.BeginArea(area, GUI.skin.box);
+            GUILayout.BeginArea(area);
             GUILayout.BeginHorizontal();
             foreach (var option in hulls)
             {
                 GUI.enabled = canUse && hull != option.Id && loadouts.ReadConfirmed(option.Id) != null;
-                if (GUILayout.Button(option.Name))
+                if (GUILayout.Button(option.Name, GUILayout.Height(28)))
                     edit = () =>
                     {
                         hull = option.Id;
                         selected = 0;
                         movingFrom = -1;
-                        scroll = Vector2.zero;
+                        stockScroll = slotsScroll = previewScroll = Vector2.zero;
                         message = null;
                     };
             }
@@ -56,36 +56,65 @@ namespace FleetSurvival.Combat
 
             bool canEdit = canUse && loadouts.CanEdit && draft != null && current == draft.Original;
             GUILayout.BeginHorizontal();
-            GUI.enabled = canUse && availability == RefitAvailability.Available;
-            apply = GUILayout.Button("Применить");
-            GUI.enabled = canUse && loadouts.CanEdit && draft != null &&
-                (draft.Changed || availability == RefitAvailability.StaleDraft);
-            if (GUILayout.Button("Отменить"))
-                edit = () => ResetDraft(loadouts, draft);
+            GUILayout.BeginVertical(GUILayout.Width(area.width * 0.22f));
+            GUILayout.Label("Склад");
+            stockScroll = GUILayout.BeginScrollView(stockScroll);
+            foreach (var item in run.Equipment.Catalog)
+            {
+                int available = run.Equipment.Count(item.Id);
+                foreach (var assigned in items)
+                    if (assigned?.Definition == item && assigned.Location == EquipmentLocation.Stock)
+                        available--;
+                string type = item.Weapon.HasValue ? "Оружие" : "Модуль";
+                GUI.enabled = canEdit && available > 0 && layout.Accepts(selected, item);
+                string marker = items[selected]?.Definition == item ? "▸ " : "";
+                var content = new GUIContent($"{marker}{item.Name}\n{type} · {available:N0}", EquipmentStockHud.Describe(item));
+                if (GUILayout.Button(content, GUILayout.Height(38)))
+                    edit = () =>
+                    {
+                        foreach (var instance in run.Equipment.Stock)
+                            if (instance.Definition == item && !Contains(draft.Items, instance))
+                            {
+                                Assign(loadouts, draft, instance);
+                                break;
+                            }
+                    };
+            }
             GUI.enabled = enabled;
-            GUILayout.EndHorizontal();
-            GUILayout.Label(draft?.Changed == true ? "Есть неподтверждённые изменения" : "Подтверждённое оснащение");
-            GUILayout.Label(message ?? Reason(availability) ?? (canUse
-                ? $"Применится к кораблям: {run.FleetRights.ReadHull(hull).AliveCount}"
-                : "Esc освобождает курсор"));
+            if (draft?.Changed == true)
+            {
+                foreach (var item in current.Items)
+                {
+                    if (item == null || Contains(items, item) || !layout.Accepts(selected, item.Definition))
+                        continue;
+                    GUI.enabled = canEdit;
+                    if (GUILayout.Button(new GUIContent($"{item.Definition.Name}\nСнято в черновике",
+                        EquipmentStockHud.Describe(item.Definition))))
+                        edit = () => Assign(loadouts, draft, item);
+                }
+                GUI.enabled = enabled;
+            }
+            GUILayout.EndScrollView();
+            GUILayout.EndVertical();
 
-            scroll = GUILayout.BeginScrollView(scroll, false, true);
+            float slotsWidth = area.width * 0.40f;
+            GUILayout.BeginVertical(GUILayout.Width(slotsWidth));
             GUILayout.Label("Оружейные ячейки");
+            slotsScroll = GUILayout.BeginScrollView(slotsScroll);
             GUI.enabled = canUse;
             for (int row = 0; row < layout.Weapons.Count; row += 2)
             {
                 GUILayout.BeginHorizontal();
                 for (int i = row; i < Mathf.Min(row + 2, layout.Weapons.Count); i++)
                 {
-                    var name = layout.Weapons[i].Name;
-                    if (PositionButton(i, name, items[i]?.Definition.Name))
+                    if (PositionButton(i, layout.Weapons[i].Name, items[i]?.Definition.Name))
                         edit = Select(loadouts, draft, i);
                 }
                 GUILayout.EndHorizontal();
             }
             GUI.enabled = enabled;
-            GUILayout.Label($"Модули {layout.Width}×{layout.Height}");
-            var moduleWidth = GUILayout.Width(Mathf.Max(30f, (area.width - 50f) / layout.Width));
+            GUILayout.Label($"Модульная сетка {layout.Width}×{layout.Height}");
+            var moduleWidth = GUILayout.Width((slotsWidth - 36f) / layout.Width);
             GUI.enabled = canUse;
             for (int row = 0; row < layout.Height; row++)
             {
@@ -102,7 +131,6 @@ namespace FleetSurvival.Combat
                 GUILayout.EndHorizontal();
             }
             GUI.enabled = enabled;
-
             string selectedName = selected < layout.Weapons.Count ? layout.Weapons[selected].Name :
                 $"Модуль {(selected - layout.Weapons.Count) / layout.Width + 1}." +
                 $"{(selected - layout.Weapons.Count) % layout.Width + 1}";
@@ -119,31 +147,30 @@ namespace FleetSurvival.Combat
                 };
             GUI.enabled = enabled;
             GUILayout.EndHorizontal();
+            GUILayout.EndScrollView();
+            GUILayout.EndVertical();
 
-            GUILayout.Label("Со склада в выбранную ячейку");
-            bool listed = DrawItems(loadouts, draft, layout, run.Equipment.Stock, canEdit, ref edit);
-            if (!listed)
-                GUILayout.Label("Нет подходящих свободных предметов");
-            if (draft?.Changed == true)
-            {
-                bool heading = false;
-                foreach (var item in current.Items)
-                {
-                    if (item == null || !loadouts.CanAssign(draft, selected, item) || item == items[selected])
-                        continue;
-                    if (!heading)
-                    {
-                        GUILayout.Label("Снято в черновике");
-                        heading = true;
-                    }
-                    GUI.enabled = canEdit;
-                    if (GUILayout.Button(item.Definition.Name))
-                        edit = () => Assign(loadouts, draft, item);
-                    GUI.enabled = enabled;
-                }
-            }
+            GUILayout.BeginVertical(GUILayout.Width(area.width - slotsWidth - area.width * 0.22f - 16f));
+            GUILayout.Label("Характеристики");
+            previewScroll = GUILayout.BeginScrollView(previewScroll);
             DrawPreview(current, pending);
             GUILayout.EndScrollView();
+            GUILayout.EndVertical();
+            GUILayout.EndHorizontal();
+
+            if (Event.current.type == EventType.Repaint)
+                tooltip = GUI.tooltip;
+            GUILayout.Label(string.IsNullOrEmpty(tooltip) ? " " : tooltip, GUILayout.Height(25));
+            GUILayout.BeginHorizontal();
+            GUILayout.Label(draft?.Changed == true ? "Есть неподтверждённые изменения" : "Подтверждённый пресет");
+            GUI.enabled = canUse && draft != null && (draft.Changed || availability == RefitAvailability.StaleDraft);
+            if (GUILayout.Button("Отменить", GUILayout.Width(105)))
+                edit = () => ResetDraft(loadouts, draft);
+            GUI.enabled = canUse && availability == RefitAvailability.Available;
+            apply = GUILayout.Button("Применить", GUILayout.Width(105));
+            GUI.enabled = enabled;
+            GUILayout.EndHorizontal();
+            GUILayout.Label(message ?? Reason(availability) ?? $"Живых кораблей этого класса · {run.FleetRights.ReadHull(hull).AliveCount}");
             GUILayout.EndArea();
 
             edit?.Invoke();
@@ -181,27 +208,6 @@ namespace FleetSurvival.Combat
             message = movingFrom < 0 ? null : "Выберите ячейку назначения";
         };
 
-        private bool DrawItems(EquipmentLoadouts loadouts, EquipmentDraft draft, EquipmentLayout layout,
-            IReadOnlyList<EquipmentInstance> stock, bool canEdit, ref Action edit)
-        {
-            bool enabled = GUI.enabled;
-            bool listed = false;
-            foreach (var item in stock)
-            {
-                if (!layout.Accepts(selected, item.Definition))
-                    continue;
-                // Draft items still belong to the warehouse. Show only unassigned ones here.
-                if (draft != null && Contains(draft.Items, item))
-                    continue;
-                listed = true;
-                GUI.enabled = canEdit && loadouts.CanAssign(draft, selected, item);
-                if (GUILayout.Button($"{item.Definition.Name} · {item.Id.ToString("N").Substring(0, 8)}"))
-                    edit = () => Assign(loadouts, draft, item);
-                GUI.enabled = enabled;
-            }
-            return listed;
-        }
-
         private static bool Contains(IReadOnlyList<EquipmentInstance> items, EquipmentInstance item)
         {
             foreach (var installed in items)
@@ -233,44 +239,47 @@ namespace FleetSurvival.Combat
         {
             var a = current.Stats;
             var b = pending.Stats;
-            GUILayout.Label("Характеристики · сейчас → после применения");
-            GUILayout.Label($"Корпус, HP   {a.MaxHull:N0} → {b.MaxHull:N0}");
-            GUILayout.Label($"Щит, МДж   {a.MaxShield:N2} → {b.MaxShield:N2}");
-            GUILayout.Label($"Восстановление щита, МДж/с   {a.ShieldRecoveryPerSecond:N2} → {b.ShieldRecoveryPerSecond:N2}");
-            GUILayout.Label($"Оружейная энергия, МДж   {a.MaxWeaponEnergyJoules / Laser.JoulesPerMegajoule:N0} → " +
-                $"{b.MaxWeaponEnergyJoules / Laser.JoulesPerMegajoule:N0}");
-            GUILayout.Label($"Генерация энергии, МВт   {a.WeaponEnergyRecoveryPerSecond / Laser.JoulesPerMegajoule:N0} → " +
-                $"{b.WeaponEnergyRecoveryPerSecond / Laser.JoulesPerMegajoule:N0}");
-            GUILayout.Label($"Скорость, м/с   {a.Motion.NominalSpeed:N0} → {b.Motion.NominalSpeed:N0}");
-            GUILayout.Label($"Ускорение, м/с²   {a.Motion.ForwardThrust / a.Motion.MassKilograms:N1} → " +
-                $"{b.Motion.ForwardThrust / b.Motion.MassKilograms:N1}");
-            GUILayout.Label($"Разворот, °/с   {a.Motion.MaxAngularSpeed * Mathf.Rad2Deg:N1} → " +
-                $"{b.Motion.MaxAngularSpeed * Mathf.Rad2Deg:N1}");
-            GUILayout.Label($"Фактическая BR   {current.Rating.Actual:N2} → {pending.Rating.Actual:N2}");
-            GUILayout.Label("Урон и DPS указаны по корпусу / щиту");
+            GUILayout.Label("Сейчас → после применения");
+            Metric("Корпус, HP", a.MaxHull, b.MaxHull, "N0");
+            Metric("Щиты, МДж", a.MaxShield, b.MaxShield);
+            Metric("Восстановление щитов, МДж/с", a.ShieldRecoveryPerSecond, b.ShieldRecoveryPerSecond);
+            Metric("Оружейная энергия, МДж", a.MaxWeaponEnergyJoules / Laser.JoulesPerMegajoule,
+                b.MaxWeaponEnergyJoules / Laser.JoulesPerMegajoule);
+            Metric("Генерация энергии, МВт", a.WeaponEnergyRecoveryPerSecond / Laser.JoulesPerMegajoule,
+                b.WeaponEnergyRecoveryPerSecond / Laser.JoulesPerMegajoule);
+            Metric("Скорость, м/с", a.Motion.NominalSpeed, b.Motion.NominalSpeed);
+            Metric("Ускорение, м/с²", a.Motion.ForwardThrust / a.Motion.MassKilograms,
+                b.Motion.ForwardThrust / b.Motion.MassKilograms);
+            Metric("Разворот, °/с", a.Motion.MaxAngularSpeed * Mathf.Rad2Deg, b.Motion.MaxAngularSpeed * Mathf.Rad2Deg);
+            Metric("Фактическая BR", current.Rating.Actual, pending.Rating.Actual);
             for (int i = 0; i < current.Layout.Weapons.Count; i++)
             {
                 var oldGun = current.GunAt(i);
                 var newGun = pending.GunAt(i);
                 if (oldGun == null && newGun == null)
                     continue;
+                GUILayout.Space(5);
                 GUILayout.Label($"{current.Layout.Weapons[i].Name} · {current.Items[i]?.Definition.Name ?? "—"} → " +
                     $"{pending.Items[i]?.Definition.Name ?? "—"}");
-                GUILayout.Label($"За выстрел   {Damage(oldGun)} → {Damage(newGun)}");
-                GUILayout.Label($"DPS   {Damage(oldGun, true)} → {Damage(newGun, true)}");
-                GUILayout.Label($"Дальность, м   {Range(oldGun)} → {Range(newGun)}");
+                double aRate = oldGun is FixedGun first ? 1000d / first.IntervalMilliseconds : 0d;
+                double bRate = newGun is FixedGun next ? 1000d / next.IntervalMilliseconds : 0d;
+                Metric("Урон по корпусу", oldGun?.HullDamage ?? 0, newGun?.HullDamage ?? 0);
+                Metric("Урон по щитам, МДж", oldGun?.ShieldDamageMegajoules ?? 0, newGun?.ShieldDamageMegajoules ?? 0);
+                Metric("DPS по корпусу", (oldGun?.HullDamage ?? 0) * aRate, (newGun?.HullDamage ?? 0) * bRate);
+                Metric("DPS по щитам", (oldGun?.ShieldDamageMegajoules ?? 0) * aRate,
+                    (newGun?.ShieldDamageMegajoules ?? 0) * bRate);
+                Metric("Дальность, м", oldGun?.Range ?? 0, newGun?.Range ?? 0, "N0");
             }
         }
 
-        private static string Damage(FixedGun? value, bool perSecond = false)
+        private static void Metric(string name, double current, double next, string format = "N2")
         {
-            if (value is not FixedGun gun)
-                return "—";
-            double rate = perSecond ? 1000d / gun.IntervalMilliseconds : 1d;
-            return $"{gun.HullDamage * rate:N2} / {gun.ShieldDamageMegajoules * rate:N2}";
+            var color = GUI.contentColor;
+            if (current != next)
+                GUI.contentColor = next > current ? new Color(0.46f, 1f, 0.63f) : new Color(1f, 0.48f, 0.45f);
+            GUILayout.Label($"{name}\n{current.ToString(format)} → {next.ToString(format)}");
+            GUI.contentColor = color;
         }
-
-        private static string Range(FixedGun? gun) => gun is FixedGun value ? $"{value.Range:N0}" : "—";
 
         private static string Reason(RefitAvailability reason) => reason switch
         {

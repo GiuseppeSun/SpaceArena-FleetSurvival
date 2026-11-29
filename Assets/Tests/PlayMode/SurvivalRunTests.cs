@@ -192,6 +192,7 @@ namespace FleetSurvival.Tests
                 Assert.That(spawn.Skip(i + 1).All(p => Vector3.Distance(p, spawn[i]) >= 430f), Is.True);
             }
 
+            Assert.That(run.FleetRights.TrySetDesired(run.Lead.Motor.Snapshot.HullId, 0), Is.True);
             Defeat(run, run.Lead);
             run.Combat.AdvanceStep();
             Assert.That(run.LiveStrength(ShipSide.Player).Composition.Fighters, Is.Zero);
