@@ -9,6 +9,8 @@ namespace FleetSurvival.Combat
 {
     internal enum RepairAvailability { Available, ActiveBattle, RunEnded, BaseDestroyed, FullHull, NoAmount, InsufficientScrap }
 
+    internal enum RunExpense { FleetRights, Weapons, Modules, BaseRepair, Shipyard }
+
     internal readonly struct RepairQuote
     {
         internal readonly float TargetHull;
@@ -47,6 +49,15 @@ namespace FleetSurvival.Combat
 
         private readonly SurvivalRun run;
         private readonly HashSet<Guid> spendingCommands = new();
+        private readonly BigInteger[] expenses = new BigInteger[Enum.GetValues(typeof(RunExpense)).Length];
+        internal BigInteger StartingCapital => settings.Value.startingScrap;
+        internal BigInteger KillIncome { get; private set; }
+        internal BigInteger CompletionIncome { get; private set; }
+        internal BigInteger DiagnosticAdjustment { get; private set; }
+        internal BigInteger TotalIncome => StartingCapital + KillIncome + CompletionIncome;
+        internal BigInteger TotalExpenses { get; private set; }
+        internal BigInteger Expense(RunExpense category) => expenses[(int)category];
+
         internal BigInteger Balance { get; private set; }
         internal BigInteger? LastKillReward { get; private set; }
         internal BigInteger? LastCompletionReward { get; private set; }
@@ -54,19 +65,23 @@ namespace FleetSurvival.Combat
         internal RunEconomy(SurvivalRun run)
         {
             this.run = run;
-            Balance = settings.Value.startingScrap;
+            Balance = StartingCapital;
         }
 
-        internal BigInteger AwardKill(double actualBr)
+        internal BigInteger AwardKill(double actualBr, bool diagnostic)
         {
             var reward = Credit(QuoteKill(actualBr));
+            if (diagnostic) DiagnosticAdjustment += reward;
+            else KillIncome += reward;
             LastKillReward = reward;
             return reward;
         }
 
-        internal BigInteger AwardCompletion(double totalBr)
+        internal BigInteger AwardCompletion(double totalBr, bool diagnostic)
         {
             var reward = Credit(QuoteCompletion(totalBr));
+            if (diagnostic) DiagnosticAdjustment += reward;
+            else CompletionIncome += reward;
             LastCompletionReward = reward;
             return reward;
         }
@@ -117,13 +132,13 @@ namespace FleetSurvival.Combat
             var ship = station.Snapshot;
             var quote = QuoteRepair(ship, requestedHull);
             var cost = quote.Availability == RepairAvailability.Available ? quote.Cost : BigInteger.Zero;
-            return TrySpend(command, cost, () => station.State.SetResources(ship.Resources.Shield, quote.TargetHull,
+            return TrySpend(command, cost, RunExpense.BaseRepair, () => station.State.SetResources(ship.Resources.Shield, quote.TargetHull,
                 ship.Resources.WeaponEnergyJoules, ship.Resources.LifeStatus));
         }
 
         internal static bool RequiresConfirmation(BigInteger cost) => cost >= settings.Value.confirmationThreshold;
 
-        internal bool TrySpend(Guid command, BigInteger cost, Action apply)
+        internal bool TrySpend(Guid command, BigInteger cost, RunExpense category, Action apply)
         {
             if (run.Phase == RunPhase.Terminal || command == Guid.Empty || !spendingCommands.Add(command) ||
                 cost <= BigInteger.Zero || cost > Balance)
@@ -133,6 +148,8 @@ namespace FleetSurvival.Combat
             var remaining = Balance - cost;
             apply();
             Balance = remaining;
+            expenses[(int)category] += cost;
+            TotalExpenses += cost;
             return true;
         }
     }

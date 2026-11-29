@@ -17,27 +17,31 @@ namespace FleetSurvival.Combat
         private bool leftPending, boxSelecting, rightPending, rightRotating, choosingGeneralTarget;
         private FleetCommand Commands => run?.Command;
         private bool CommandView => Commands != null && ViewMode == MixedView.Observer;
-        private bool CanCommand => CommandView && Commands.CanIssue;
+        private bool CanCommand => CommandView && !hudHidden && Commands.CanIssue;
 
         internal InstanceId FocusTarget => SelectedParticipant(observer.Selected)?.Id ?? default;
         internal InstanceId ControlledShip => run?.Piloted?.Id ?? default;
 
         private void ResetCommandInput()
         {
-            contextShip = lastClickedShip = default;
+            contextShip = lastClickedShip = rowRightShip = default;
             choosingGeneralTarget = false;
             leftPending = boxSelecting = rightPending = rightRotating = false;
             showBoxUntil = 0;
         }
 
-        private bool AllowObserverRotation() => !CommandView || rightRotating;
+        private bool AllowObserverRotation() => !CommandView || hudHidden || rightRotating;
 
         private void ReadCommandHotkey(Event input)
         {
             switch (input.keyCode)
             {
                 case KeyCode.Escape:
-                    if (contextShip.IsValid || choosingGeneralTarget)
+                    if (economyOpen && !hudHidden)
+                        economyOpen = false;
+                    else if (hudHidden && CommandView)
+                        OpenSurvivalMenu();
+                    else if (contextShip.IsValid || choosingGeneralTarget)
                     {
                         contextShip = default;
                         choosingGeneralTarget = false;
@@ -47,7 +51,7 @@ namespace FleetSurvival.Combat
                     else
                         SetView(MixedView.Observer);
                     break;
-                case KeyCode.A when input.control && CommandView && !choosingGeneralTarget:
+                case KeyCode.A when input.control && CommandView && !hudHidden && !choosingGeneralTarget:
                     Commands.SelectWhere(null, false);
                     break;
                 case KeyCode.Tab when CommandView:
@@ -76,15 +80,24 @@ namespace FleetSurvival.Combat
 
         private void ReadCommandInput(Event input)
         {
-            if (input.type == EventType.KeyDown && !survivalMenu && !resultsOpen)
+            if (ReadSurvivalKeys(input))
+                return;
+            if (input.type == EventType.KeyDown && !survivalMenu && (!resultsOpen || hudHidden))
                 ReadCommandHotkey(input);
-            if (!CommandView || survivalMenu || resultsOpen)
+            if (!CommandView || hudHidden || survivalMenu || resultsOpen)
             {
                 ResetCommandInput();
                 return;
             }
             if (!CanCommand)
                 choosingGeneralTarget = false;
+            if (economyOpen)
+            {
+                ResetCommandInput();
+                return;
+            }
+            if (contextShip.IsValid && !run.TryGetLiving(contextShip, out _))
+                contextShip = default;
 
             if (input.type is not (EventType.MouseDown or EventType.MouseDrag or EventType.MouseUp))
                 return;
@@ -96,6 +109,8 @@ namespace FleetSurvival.Combat
             {
                 if (input.type == EventType.MouseDown)
                 {
+                    if (contextShip.IsValid && !CommandMenuArea.Contains(input.mousePosition / HudScale))
+                        contextShip = default;
                     rightStart = commandPointer;
                     rightPressedAt = Time.unscaledTimeAsDouble;
                     rightPending = !overUi;
@@ -126,13 +141,11 @@ namespace FleetSurvival.Combat
             {
                 leftStart = commandPointer;
                 leftPending = !overUi && !rightPending && !contextShip.IsValid;
-                if (!overUi && contextShip.IsValid)
+                if (contextShip.IsValid && !CommandMenuArea.Contains(input.mousePosition / HudScale))
                 {
                     contextShip = default;
                     input.Use();
                 }
-                if (!leftPending)
-                    lastClickedShip = default;
             }
             if (leftPending && !choosingGeneralTarget)
                 boxSelecting |= (commandPointer - leftStart).sqrMagnitude >= threshold;
@@ -222,7 +235,7 @@ namespace FleetSurvival.Combat
             get
             {
                 const float width = 256f;
-                float height = Commands.IsEnemy(contextShip) ? 94f : 167f;
+                float height = Commands.IsEnemy(contextShip) ? 114f : 167f;
                 return new Rect(Mathf.Clamp(contextPointer.x, 0, Screen.width / HudScale - width),
                     Mathf.Clamp(contextPointer.y, 0, Screen.height / HudScale - height), width, height);
             }
@@ -298,10 +311,14 @@ namespace FleetSurvival.Combat
                     contextShip = default;
                 }
             }
+            if (!CanCommand)
+                GUILayout.Label("Забег завершён", hudSmall);
+            else if (enemy && Commands.Selection.Count == 0)
+                GUILayout.Label("Не выбраны союзные корабли", hudSmall);
             GUI.enabled = usable;
             if (GUILayout.Button("Выбрать целью"))
             {
-                observer.SetTarget(views[target.Index].Target);
+                observer.SetTarget(views[target.Index]?.Target);
                 contextShip = default;
             }
             GUI.enabled = enabled;
@@ -324,6 +341,8 @@ namespace FleetSurvival.Combat
             DrawOrderButtons(order => Commands.SetGeneral(order), "Отменить общий приказ");
             GUILayout.EndHorizontal();
             GUI.enabled = enabled;
+            if (!Commands.CanIssue)
+                GUILayout.Label("Забег завершён", hudSmall);
             GUILayout.EndArea();
         }
 

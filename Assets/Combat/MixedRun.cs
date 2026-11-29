@@ -130,6 +130,7 @@ namespace FleetSurvival.Combat
         internal Participant Piloted { get; private set; }
         internal Vector2 VirtualStick => pilotFlight.VirtualStick;
         internal event Action FlightAdvanced;
+        internal int RosterVersion { get; private set; }
 
         private static readonly FleetComposition PlayerBudget = new(2, 1);
         private static readonly FleetComposition EnemyBudget = new(1, 1);
@@ -333,6 +334,7 @@ namespace FleetSurvival.Combat
                 enemy.WaveEntry = entry;
                 participants[slot] = enemy;
                 battle.RegisterArrival(entry, enemy.Id, enemy.Rating.Actual);
+                RosterVersion++;
                 LiveShips++;
                 LiveMounts += enemy.Battery.InstallationCount;
                 MountCount += enemy.Battery.InstallationCount;
@@ -452,6 +454,7 @@ namespace FleetSurvival.Combat
             var ship = Add(profile, ShipSide.Player, pose, slot);
             participants[slot] = ship;
             ship.Launch = (pose.Position, pose.LinearVelocity.normalized, clearance);
+            RosterVersion++;
             MountCount += ship.Battery.InstallationCount;
             GunCount += ship.Battery.Mounts.Length;
             LiveMounts += ship.Battery.InstallationCount;
@@ -895,6 +898,7 @@ namespace FleetSurvival.Combat
         private void OnDestroyed(CombatDamage damage)
         {
             var participant = byId[damage.After.Id];
+            RosterVersion++;
             Command?.Remove(participant.Id);
             if (participant.Ai != null)
                 assignments.Release(participant.Ai, FindContact(participant.Ai.Target));

@@ -125,7 +125,7 @@ namespace FleetSurvival.Combat
         }
 
         internal bool TryUpgrade(Guid command) => CanOperate && !Upgraded &&
-            run.Survival.Economy.TrySpend(command, UpgradeCost, () => Upgraded = true);
+            run.Survival.Economy.TrySpend(command, UpgradeCost, RunExpense.Shipyard, () => Upgraded = true);
 
         internal void Step()
         {

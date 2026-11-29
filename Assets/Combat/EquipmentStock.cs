@@ -174,7 +174,7 @@ namespace FleetSurvival.Combat
             {
                 return false;
             }
-            return run.Economy.TrySpend(command, price, () =>
+            return run.Economy.TrySpend(command, price, item.Weapon.HasValue ? RunExpense.Weapons : RunExpense.Modules, () =>
             {
                 stock.AddRange(batch);
                 counts[item.Id] += quantity;

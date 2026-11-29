@@ -309,15 +309,10 @@ namespace FleetSurvival.Combat
         private void ReadTimeControls()
         {
             var keys = Keyboard.current;
-            if (keys?.f6Key.wasPressedThisFrame == true)
-            {
-                if (run.Survival == null && run.Allows(RunAction.ChangeTime))
-                    SetTimeTestsVisible(!showTimeTests);
-                else if (run.Survival != null)
-                    ToggleSurvivalDiagnostics();
-            }
-            if (!run.Allows(RunAction.ChangeTime))
+            if (run.Survival != null || !run.Allows(RunAction.ChangeTime))
                 return;
+            if (keys?.f6Key.wasPressedThisFrame == true)
+                SetTimeTestsVisible(!showTimeTests);
             if (keys?.upArrowKey.wasPressedThisFrame == true)
                 simulationTime.ChangeSpeed(1);
             if (keys?.downArrowKey.wasPressedThisFrame == true)
@@ -512,7 +507,9 @@ namespace FleetSurvival.Combat
             {
                 SetCapture(false);
                 ResetCommandInput();
-                run.LeadTriggerHeld = false;
+                survivalKeys.Clear();
+                if (run != null)
+                    run.LeadTriggerHeld = false;
             }
         }
 
@@ -609,6 +606,11 @@ namespace FleetSurvival.Combat
 
         private void DrawGui()
         {
+            if (run.Survival != null && hudHidden)
+            {
+                DrawSurvival(null, null);
+                return;
+            }
             var firstPersonShip = ViewMode == MixedView.FirstPerson ? run.Piloted?.Motor : null;
             var selected = ViewMode == MixedView.Observer || run.Survival != null
                 ? observer.Selected : run.Piloted != null ? views[run.Piloted.Index]?.Target : null;
@@ -819,8 +821,11 @@ namespace FleetSurvival.Combat
             run.Dispose();
         }
 
+        private void OnEnable() => Application.wantsToQuit += ConfirmApplicationQuit;
+
         private void OnDisable()
         {
+            Application.wantsToQuit -= ConfirmApplicationQuit;
             if (pilotInput != null)
                 SetCapture(false);
         }

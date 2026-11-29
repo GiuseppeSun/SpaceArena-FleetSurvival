@@ -64,7 +64,7 @@ namespace FleetSurvival.Combat
         internal int CompletedWaves { get; private set; }
         internal int EnemiesDestroyed { get; private set; }
         internal int AlliedLosses => lostAllies.Count;
-        internal BigInteger EarnedScrap { get; private set; }
+        internal BigInteger EarnedScrap => Economy.KillIncome + Economy.CompletionIncome;
         internal double Seconds => steps * MovementSimulation.StepSeconds;
         internal WaveCompletion? LastCompletion { get; private set; }
         internal RunSummary? Summary { get; private set; }
@@ -113,13 +113,10 @@ namespace FleetSurvival.Combat
         {
             if (Phase != RunPhase.Active || !Battle.TryDestroy(ship, out double actualBr))
                 return;
-            var reward = Economy.AwardKill(actualBr);
+            var reward = Economy.AwardKill(actualBr, Battle.Manifest == null);
             Battle.RecordReward(reward);
             if (Battle.Manifest != null)
-            {
-                EarnedScrap += reward;
                 EnemiesDestroyed++;
-            }
         }
 
         internal void AllyDestroyed(InstanceId ship)
@@ -148,10 +145,9 @@ namespace FleetSurvival.Combat
 
             var completed = Battle;
             Battle = null;
-            var bonus = Economy.AwardCompletion(completed.TotalEnemyBr());
+            var bonus = Economy.AwardCompletion(completed.TotalEnemyBr(), completed.Manifest == null);
             if (completed.Manifest != null)
             {
-                EarnedScrap += bonus;
                 LastCompletion = new WaveCompletion(completed, bonus);
                 CompletedWaves++;
                 if (completed.Manifest.IsFinal)

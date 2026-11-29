@@ -184,6 +184,10 @@ namespace FleetSurvival.Tests
             AssertScrap(economy.LastKillReward, 100);
             AssertScrap(economy.LastCompletionReward, 200);
             AssertScrap(economy.Balance, 2200);
+            AssertScrap(economy.KillIncome, 1000);
+            AssertScrap(economy.CompletionIncome, 200);
+            AssertScrap(economy.TotalIncome, 2200);
+            AssertScrap(economy.DiagnosticAdjustment, 0);
 
             DamageHull(run, station, 200_002f);
             Assert.That(run.TryRepairBase(Guid.NewGuid(), 2d), Is.True);
@@ -194,6 +198,8 @@ namespace FleetSurvival.Tests
             AssertScrap(quote.Cost, 100);
             Assert.That(run.TryRepairBase(Guid.NewGuid(), 1_000_000d), Is.True);
             AssertScrap(economy.Balance, 2099);
+            AssertScrap(economy.TotalExpenses, 101);
+            Assert.That(economy.Balance, Is.EqualTo(economy.TotalIncome - economy.TotalExpenses));
             Assert.That(station.Motor.Snapshot.Resources.Hull, Is.EqualTo(station.Motor.Snapshot.Stats.MaxHull));
             Assert.That(station.Motor.Snapshot.Resources.Shield, Is.Zero);
 
@@ -202,6 +208,70 @@ namespace FleetSurvival.Tests
             AssertScrap(fresh.Survival.Economy.Balance, 1000);
             Assert.That(fresh.Survival.Economy.LastKillReward, Is.Null);
             Assert.That(fresh.Survival.Economy.LastCompletionReward, Is.Null);
+        }
+
+        [Test]
+        public void SummaryUsesCommittedPurchasesAndSeparatesDiagnosticFunding()
+        {
+            using var run = new MixedRun(MixedLane.Survival, survivalSeed: 41);
+            var survival = run.Survival;
+            var economy = survival.Economy;
+            var fighter = MixedShipProfile.LaserFighter.Configuration.Hull.Id;
+            var frigate = MixedShipProfile.LaserFrigate.Configuration.Hull.Id;
+            var weapon = run.Equipment.Catalog.First(item => item.Category == EquipmentCategory.Weapon);
+            var module = run.Equipment.Catalog.First(item => item.Category == EquipmentCategory.Module);
+
+            var slot = Guid.NewGuid();
+            Assert.That(run.FleetRights.RequestPurchase(slot, fighter, HullPurchaseKind.AdditionalSlot),
+                Is.EqualTo(HullPurchaseResult.Applied));
+            Assert.That(run.FleetRights.RequestPurchase(slot, fighter, HullPurchaseKind.AdditionalSlot),
+                Is.EqualTo(HullPurchaseResult.Rejected));
+            Assert.That(run.Equipment.RequestCraft(Guid.NewGuid(), module.Id, 1), Is.EqualTo(CraftResult.Rejected));
+
+            var diagnosticEnemy = run.Combat.Movement.RunIds.Issue();
+            survival.StartDiagnosticBattle(new[] { (diagnosticEnemy, 50_000d) });
+            survival.EnemyDestroyed(diagnosticEnemy);
+            survival.CompleteStep(true);
+            AssertScrap(economy.DiagnosticAdjustment, 60_000);
+            AssertScrap(economy.TotalIncome, 1000);
+            Assert.That(run.Shipyard.TryUpgrade(Guid.NewGuid()), Is.True);
+            Assert.That(run.Shipyard.TryUpgrade(Guid.NewGuid()), Is.False);
+
+            var unlock = Guid.NewGuid();
+            Assert.That(run.FleetRights.RequestPurchase(unlock, frigate, HullPurchaseKind.Unlock),
+                Is.EqualTo(HullPurchaseResult.AwaitingConfirmation));
+            AssertScrap(economy.Expense(RunExpense.FleetRights), 500);
+            Assert.That(run.FleetRights.ConfirmPurchase(unlock), Is.True);
+            Assert.That(run.FleetRights.ConfirmPurchase(unlock), Is.False);
+
+            var batch = Guid.NewGuid();
+            int quantity = 15_000 / weapon.Price;
+            Assert.That(run.Equipment.RequestCraft(batch, weapon.Id, quantity),
+                Is.EqualTo(CraftResult.AwaitingConfirmation));
+            run.Equipment.CancelCraft(batch);
+            Assert.That(run.Equipment.ConfirmCraft(batch), Is.False);
+            AssertScrap(economy.Expense(RunExpense.Weapons), 0);
+            batch = Guid.NewGuid();
+            Assert.That(run.Equipment.RequestCraft(batch, weapon.Id, quantity),
+                Is.EqualTo(CraftResult.AwaitingConfirmation));
+            Assert.That(run.Equipment.ConfirmCraft(batch), Is.True);
+            Assert.That(run.Equipment.ConfirmCraft(batch), Is.False);
+            Assert.That(run.Equipment.RequestCraft(Guid.NewGuid(), module.Id, 1), Is.EqualTo(CraftResult.Crafted));
+
+            DamageHull(run, run.DreadnoughtUnit, 200_000f);
+            Assert.That(run.TryRepairBase(Guid.NewGuid(), 200_000), Is.True);
+            AssertScrap(economy.Expense(RunExpense.FleetRights), 20_500);
+            AssertScrap(economy.Expense(RunExpense.Weapons), 15_000);
+            AssertScrap(economy.Expense(RunExpense.Modules), 1500);
+            AssertScrap(economy.Expense(RunExpense.BaseRepair), 100);
+            AssertScrap(economy.Expense(RunExpense.Shipyard), 10_000);
+            AssertScrap(economy.TotalExpenses, 47_100);
+            Assert.That(economy.Balance, Is.EqualTo(economy.TotalIncome - economy.TotalExpenses + economy.DiagnosticAdjustment));
+
+            var fresh = new SurvivalRun(41).Economy;
+            Assert.That(fresh.Balance, Is.EqualTo(fresh.StartingCapital));
+            AssertScrap(fresh.TotalExpenses, 0);
+            AssertScrap(fresh.DiagnosticAdjustment, 0);
         }
 
         private static void DamageHull(MixedRun run, MixedRun.Participant ship, float hullDamage)

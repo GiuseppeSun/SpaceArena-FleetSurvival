@@ -220,6 +220,6 @@ namespace FleetSurvival.Combat
         }
 
         private bool Purchase(Guid command, HullPurchaseQuote quote) =>
-            run.Economy.TrySpend(command, quote.Cost, () => rights[quote.Hull].ApplyPurchase(quote.Kind));
+            run.Economy.TrySpend(command, quote.Cost, RunExpense.FleetRights, () => rights[quote.Hull].ApplyPurchase(quote.Kind));
     }
 }

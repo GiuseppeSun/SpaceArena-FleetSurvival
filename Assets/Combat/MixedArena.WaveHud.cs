@@ -17,6 +17,7 @@ namespace FleetSurvival.Combat
         private WaveManifest diagnosticWave;
         private Texture2D waveApproachMap;
         private Vector2 waveScroll;
+        private float enemyRosterTop = 300;
 
         private void ResetWaveHud()
         {
@@ -103,6 +104,12 @@ namespace FleetSurvival.Combat
         {
             var wave = battle.Manifest;
             GUILayout.BeginArea(area);
+            if (wave == null)
+            {
+                GUILayout.Label("Диагностический бой", hudTitle);
+                GUILayout.EndArea();
+                return;
+            }
             GUILayout.Label($"ВОЛНА {wave.Number} / {wave.WaveCount}", hudTitle);
             GUILayout.Label(wave.IsFinal ? "Финальный бой" : "Активный бой");
             GUILayout.Space(10);
@@ -123,7 +130,20 @@ namespace FleetSurvival.Combat
             StatRow("Время боя", GameClock(battle.Seconds));
             StatRow("Получено", Scrap(battle.KillReward));
             StatRow("Бонус за завершение", Scrap(wave.CompletionReward));
+            if (GUILayout.Button(enemiesExpanded ? "▾ Живые противники" : "▸ Живые противники", GUILayout.Height(26)))
+            {
+                enemiesExpanded = !enemiesExpanded;
+                nextRosterSample = 0;
+            }
+            var rosterSpace = GUILayoutUtility.GetRect(1, 1000, 1, 1000, GUILayout.ExpandWidth(true), GUILayout.ExpandHeight(true));
             GUILayout.EndArea();
+            if (Event.current.type == EventType.Repaint)
+                enemyRosterTop = rosterSpace.y;
+            if (enemiesExpanded)
+            {
+                var rosterArea = new Rect(area.x, area.y + enemyRosterTop, area.width, area.height - enemyRosterTop);
+                DrawEnemyRoster(rosterArea);
+            }
         }
 
         private void DrawApproaches(WaveManifest wave)

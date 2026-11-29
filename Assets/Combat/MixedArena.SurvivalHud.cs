@@ -21,9 +21,18 @@ namespace FleetSurvival.Combat
         private static readonly Color WorkColor = new(0.35f, 0.81f, 0.82f);
         private static readonly Color CautionColor = new(1f, 0.78f, 0.42f);
 
+        private static readonly (RunExpense Category, string Label, Color Color)[] ExpenseRows =
+        {
+            (RunExpense.FleetRights, "Права и открытие классов", ShieldColor),
+            (RunExpense.Weapons, "Изготовление вооружения", CautionColor),
+            (RunExpense.Modules, "Изготовление модулей", new Color(0.72f, 0.59f, 0.97f)),
+            (RunExpense.BaseRepair, "Ремонт базы", HullColor),
+            (RunExpense.Shipyard, "Улучшение верфи", WorkColor)
+        };
+
         private SurvivalSection section;
         private MenuAction menuAction;
-        private bool survivalMenu, survivalHelp, survivalDiagnostics;
+        private bool survivalMenu, survivalHelp, survivalDiagnostics, hudHidden, quitConfirmed;
         private bool resultsOpen, resultsShown;
         private WaveManifest notifiedWave;
         private double notificationUntil;
@@ -32,7 +41,7 @@ namespace FleetSurvival.Combat
         private string survivalFps;
         private double fpsSampleAt;
 
-        private bool SurvivalOverlayOpen => run?.Survival != null && (section != SurvivalSection.None || survivalMenu || resultsOpen);
+        private bool SurvivalOverlayOpen => run?.Survival != null && (survivalMenu || !hudHidden && (section != SurvivalSection.None || resultsOpen || economyOpen));
         private static float HudScale => Mathf.Clamp(Screen.height / 900f, 0.85f, 1.6f);
 
         private readonly struct HudLayout
@@ -60,7 +69,9 @@ namespace FleetSurvival.Combat
         {
             section = SurvivalSection.None;
             menuAction = MenuAction.None;
-            survivalMenu = survivalHelp = survivalDiagnostics = false;
+            survivalMenu = survivalHelp = survivalDiagnostics = hudHidden = quitConfirmed = false;
+            economyOpen = false;
+            ResetRosterHud();
             resultsOpen = resultsShown = false;
             notifiedWave = null;
             notificationUntil = 0;
@@ -76,13 +87,16 @@ namespace FleetSurvival.Combat
         {
             if (run?.Survival == null)
                 return false;
-            if (survivalMenu || resultsOpen)
+            if (survivalMenu || resultsOpen && !hudHidden)
                 return true;
             var layout = CurrentHudLayout;
             var gui = new Vector2(pointer.x, Screen.height - pointer.y) / HudScale;
-            return layout.Top.Contains(gui) || layout.Navigation.Contains(gui) || layout.Station.Contains(gui) ||
+            if (survivalDiagnostics && layout.Diagnostics.Contains(gui) || simulationTime.MemoryPause && MemoryAlertArea(layout).Contains(gui))
+                return true;
+            if (hudHidden)
+                return false;
+            return (economyOpen && EconomyArea(layout).Contains(gui)) || layout.Top.Contains(gui) || layout.Navigation.Contains(gui) || layout.Station.Contains(gui) ||
                 layout.Bottom.Contains(gui) || PointerOverCommandUi(gui) || (section != SurvivalSection.None && SectionArea(layout).Contains(gui)) ||
-                (survivalDiagnostics && layout.Diagnostics.Contains(gui)) ||
                 (survivalHelp && layout.Help.Contains(gui)) ||
                 (SelectedParticipant(observer.Selected) != null && SelectionArea(layout).Contains(gui));
         }
@@ -112,7 +126,7 @@ namespace FleetSurvival.Combat
             {
                 case SurvivalSection.Fleet:
                     area.width = Mathf.Min(area.width, 770);
-                    area.height = Mathf.Min(area.height, 400);
+                    area.height = Mathf.Min(area.height, 610);
                     break;
                 case SurvivalSection.Shipyard:
                 case SurvivalSection.Base:
@@ -132,7 +146,7 @@ namespace FleetSurvival.Combat
             hudTitle ??= new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold, fontSize = 16 };
             hudSmall ??= new GUIStyle(GUI.skin.label) { wordWrap = true };
             hudRight ??= new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleRight, wordWrap = false };
-            if (Time.unscaledTimeAsDouble >= fpsSampleAt)
+            if (survivalDiagnostics && Time.unscaledTimeAsDouble >= fpsSampleAt)
             {
                 survivalFps = $"{1f / Mathf.Max(0.001f, Time.unscaledDeltaTime):F0}";
                 fpsSampleAt = Time.unscaledTimeAsDouble + 0.35;
@@ -144,14 +158,24 @@ namespace FleetSurvival.Combat
             if (run.Survival.Summary.HasValue && !resultsShown)
             {
                 resultsShown = resultsOpen = true;
-                survivalMenu = false;
-                menuAction = MenuAction.None;
+            }
+            bool enabled = GUI.enabled;
+            if (hudHidden)
+            {
+                if (survivalDiagnostics)
+                    DrawSurvivalDiagnostics(layout.Diagnostics);
+                DrawMemoryAlert(layout);
+                var hiddenAction = survivalMenu ? DrawSurvivalMenu(layout.Menu) : MenuAction.None;
+                GUI.matrix = matrix;
+                if (hiddenAction != MenuAction.None)
+                    ApplyMenuAction(hiddenAction);
+                return;
             }
             var station = run.DreadnoughtUnit.Motor.Snapshot;
-            bool enabled = GUI.enabled;
             bool usable = enabled && !pilotInput.Enabled;
             GUI.enabled = usable && !survivalMenu && !resultsOpen && !contextShip.IsValid;
             bool openMenu = DrawSurvivalHeader(layout.Top);
+            GUI.enabled &= !economyOpen;
             var next = DrawSurvivalNavigation(layout.Navigation);
             DrawStationSummary(layout.Station, station);
             if (target != null)
@@ -178,19 +202,22 @@ namespace FleetSurvival.Combat
             }
 
             DrawWaveNotification(layout);
-            DrawCommandOverlay(usable && !survivalMenu && !resultsOpen);
+            if (economyOpen)
+            {
+                GUI.enabled = usable && !survivalMenu && !resultsOpen;
+                DrawEconomy(EconomyArea(layout));
+            }
+            DrawCommandOverlay(usable && !survivalMenu && !resultsOpen && !economyOpen);
+            DrawMemoryAlert(layout);
             GUI.enabled = usable;
-            MenuAction apply = resultsOpen ? DrawRunResults(layout) :
-                survivalMenu ? DrawSurvivalMenu(layout.Menu) : MenuAction.None;
+            MenuAction apply = survivalMenu ? DrawSurvivalMenu(layout.Menu) :
+                resultsOpen ? DrawRunResults(layout) : MenuAction.None;
             GUI.enabled = enabled;
             GUI.matrix = matrix;
 
             section = next;
             if (openMenu)
-            {
-                survivalMenu = true;
-                menuAction = MenuAction.None;
-            }
+                OpenSurvivalMenu();
             if (openResults)
                 resultsOpen = true;
             if (SurvivalOverlayOpen)
@@ -206,8 +233,8 @@ namespace FleetSurvival.Combat
             BeginPanel(area);
             GUILayout.BeginHorizontal();
             GUILayout.BeginVertical(GUILayout.Width(166));
-            GUILayout.Label("Металлолом");
-            GUILayout.Label(run.Survival.Economy.Balance.ToString("N0", Russian), hudTitle);
+            if (GUILayout.Button("Металлолом\n" + Scrap(run.Survival.Economy.Balance), GUILayout.Height(39)))
+                economyOpen = !economyOpen;
             GUILayout.EndVertical();
             GUILayout.BeginVertical(GUILayout.Width(142));
             GUILayout.Label("Фаза");
@@ -233,14 +260,12 @@ namespace FleetSurvival.Combat
 
         private void DrawTimeControls()
         {
-            GUILayout.BeginVertical(GUILayout.Width(394));
+            GUILayout.BeginVertical(GUILayout.Width(365));
             var color = GUI.contentColor;
             if (simulationTime.MemoryPause || simulationTime.CpuLimited)
                 GUI.contentColor = CautionColor;
-            GUILayout.Label(simulationTime.Stopped ? "Симуляция остановлена" :
-                simulationTime.MemoryPause ? "Аварийная пауза · мало памяти" :
-                simulationTime.TacticalPause ? "Тактическая пауза" :
-                simulationTime.CpuLimited ? "Адаптивное замедление" : "Скорость симуляции");
+            bool limited = !simulationTime.Paused && simulationTime.CpuLimited;
+            GUILayout.Label(limited ? "Скорость симуляции ограничена производительностью" : string.Empty);
             GUI.contentColor = color;
             GUILayout.BeginHorizontal();
             bool enabled = GUI.enabled;
@@ -252,13 +277,15 @@ namespace FleetSurvival.Combat
             if (GUILayout.Button(simulationTime.Paused ? "Возобновить" : "Пауза", GUILayout.Width(95)))
                 ToggleTimePause();
             GUI.enabled = enabled;
-            double actual = simulationTime.Paused ? 0 : simulationTime.Measured ?? simulationTime.Effective;
-            GUILayout.Label($"{Speed(simulationTime.Requested)} задано / {Speed(actual)} факт.", GUILayout.Width(218));
+            string requested = "×" + simulationTime.Requested.ToString("0.##", Russian);
+            string status = simulationTime.Stopped ? "Забег завершён" :
+                simulationTime.MemoryPause ? "Аварийная остановка" : simulationTime.TacticalPause ? "ПАУЗА" :
+                limited ? $"Время: ×{(simulationTime.Measured ?? simulationTime.Effective).ToString("0.##", Russian)} / {requested}" :
+                $"Время: {requested}";
+            GUILayout.Label(status, GUILayout.Width(194));
             GUILayout.EndHorizontal();
             GUILayout.EndVertical();
         }
-
-        private static string Speed(double value) => value.ToString(value is > 0 and < 0.01 ? "0.##e+0" : "0.##", Russian) + "×";
 
         private SurvivalSection DrawSurvivalNavigation(Rect area)
         {
@@ -295,12 +322,8 @@ namespace FleetSurvival.Combat
             string name = target.Stationary ? "Дредноут" : target.Class == ShipContactClass.Small ? "Истребитель" : "Фрегат";
             bool unarmed = target.Battery.Mounts.Length == 0;
             bool allied = ship.Side == ShipSide.Player;
-            bool automaticFrigateInBattle = allied && !target.Stationary && target.Class == ShipContactClass.Large &&
-                target != run.Piloted && run.Survival.Phase == RunPhase.Active;
-            string task = target.Launch.HasValue ? "Выход с верфи" : target.Returning ? "Возвращение в арену" :
-                target.Ai?.Task == CombatTask.Engage ? "Атака" :
-                automaticFrigateInBattle && unarmed ? "Укрытие у базы" :
-                automaticFrigateInBattle && !target.Ai.Target.IsValid ? "Ожидание цели" : "Защита базы";
+            string task = target.WaveEntry?.State == WaveParticipantState.Approaching ? "Прибытие" :
+                target.Ai?.Task == CombatTask.Engage ? "Атака" : "Защита базы";
             BeginPanel(area);
             GUILayout.Label($"{name}  #{ship.Id.Value}", hudTitle);
             string side = allied ? "Союзник" : "Противник";
@@ -316,20 +339,7 @@ namespace FleetSurvival.Combat
                 var general = Commands.General;
                 bool manual = target == run.Piloted;
                 bool protecting = !manual && target.Ai.Protecting;
-                var executing = target.Ai.Order;
-                if (run.Survival.Phase == RunPhase.Terminal)
-                    task = "Забег завершён";
-                else if (!target.Launch.HasValue && !target.Returning)
-                    task = manual ? "Пилотирование" : protecting ? "Восстановление ресурсов" :
-                        executing?.Kind switch
-                        {
-                            FleetOrderKind.AttackTarget when !target.Ai.Target.IsValid => "Ожидание доступности цели",
-                            FleetOrderKind.AttackEnemies when automaticFrigateInBattle && unarmed => "Укрытие у базы",
-                            FleetOrderKind.AttackEnemies when !target.Ai.Target.IsValid => "Ожидание противников у базы",
-                            FleetOrderKind.RetreatToBase when Vector3.Distance(ship.Kinematics.Position, run.BaseCenter)
-                                <= FleetCombatAi.RallyRadius => "Удержание района сбора",
-                            _ => OrderLabel(executing, task)
-                        };
+                task = ExecutingTask(target);
                 GUILayout.Label("Личный · " + OrderLabel(individual, general.HasValue ? "Общий приказ" : "Автономия"), hudSmall);
                 GUILayout.Label("Общий · " + OrderLabel(general, "Автономная защита"), hudSmall);
                 GUILayout.Label("Задача · " + task, hudSmall);
@@ -355,7 +365,6 @@ namespace FleetSurvival.Combat
             }), GUILayout.Width(182));
             if (run.Piloted != null)
                 GUILayout.Label($"Пилот · #{ControlledShip.Value}", GUILayout.Width(95));
-            GUILayout.Label($"{survivalFps} FPS", GUILayout.Width(74));
             GUILayout.Label($"{run.Combat.Movement.TimeSeconds:F1} игр. с", GUILayout.Width(118));
             GUILayout.FlexibleSpace();
             bool start = false;
@@ -374,7 +383,8 @@ namespace FleetSurvival.Combat
             {
                 var battle = run.Survival.Battle;
                 GUILayout.BeginVertical(GUILayout.Width(222));
-                GUILayout.Label($"Волна {battle.Manifest.Number}/{battle.Manifest.WaveCount}  ·  Противники {battle.Remaining}/{battle.Total}");
+                GUILayout.Label(battle.Manifest == null ? $"Диагностический бой · {battle.Remaining}/{battle.Total}" :
+                    $"Волна {battle.Manifest.Number}/{battle.Manifest.WaveCount}  ·  Противники {battle.Remaining}/{battle.Total}");
                 Bar(battle.Progress, WorkColor);
                 GUILayout.EndVertical();
             }
@@ -407,8 +417,11 @@ namespace FleetSurvival.Combat
             {
                 case SurvivalSection.Fleet:
                     DrawFleetCommand(new Rect(content.x, content.y, content.width, 58));
-                    content.yMin += 63;
-                    fleetRightsHud.Draw(run, content, canInteract && !contextShip.IsValid);
+                    content.yMin += 67;
+                    var rights = new Rect(content.x, content.y, content.width, 244);
+                    fleetRightsHud.Draw(run, rights, canInteract && !contextShip.IsValid);
+                    content.yMin = rights.yMax + 6;
+                    DrawAlliedRoster(content, canInteract && !contextShip.IsValid);
                     close |= choosingGeneralTarget;
                     break;
                 case SurvivalSection.Shipyard: DrawShipyard(content); break;
@@ -511,7 +524,7 @@ namespace FleetSurvival.Combat
                 ? "ЛКМ / рамка — выделение · ПКМ — меню / вращение · Tab / F — наблюдение · J — пилот"
                 : "WASD / RF / QE — полёт · X — тормоз · ЛКМ — огонь · Esc — обзор");
             GUILayout.Label("F4 — камера · Space — пауза · ↑ / ↓ — скорость");
-            GUILayout.Label("PgUp / PgDn — смена пилота · T — трассеры · F3 — скрыть");
+            GUILayout.Label("PgUp / PgDn — смена пилота · F6 — диагностика · F10 — HUD");
             GUILayout.EndArea();
         }
 
@@ -630,10 +643,12 @@ namespace FleetSurvival.Combat
                 if (GUILayout.Button("Завершить забег", GUILayout.Height(31)))
                     menuAction = MenuAction.End;
                 GUI.enabled = enabled;
+                if (!run.Allows(RunAction.EndRun))
+                    GUILayout.Label("Забег уже завершён", hudSmall);
                 if (GUILayout.Button("Новый забег", GUILayout.Height(31)))
-                    menuAction = MenuAction.Restart;
+                    apply = run.Allows(RunAction.NewRun) ? MenuAction.Restart : RequestMenuAction(MenuAction.Restart);
                 if (GUILayout.Button("Выход из игры", GUILayout.Height(31)))
-                    menuAction = MenuAction.Exit;
+                    apply = run.Allows(RunAction.NewRun) ? MenuAction.Exit : RequestMenuAction(MenuAction.Exit);
             }
             else
             {
@@ -641,7 +656,7 @@ namespace FleetSurvival.Combat
                 {
                     MenuAction.End => "Завершить текущий забег?",
                     MenuAction.Restart => "Начать новый забег? Текущий прогресс будет потерян.",
-                    _ => "Выйти из игры? Текущий прогресс будет потерян."
+                    _ => "Выйти из игры? Текущий забег не будет сохранён. Весь достигнутый прогресс будет потерян"
                 }, hudSmall);
                 if (GUILayout.Button("Подтвердить", GUILayout.Height(32)))
                     apply = menuAction;
@@ -673,6 +688,7 @@ namespace FleetSurvival.Combat
                         ResetLane(MixedLane.Survival);
                     break;
                 case MenuAction.Exit:
+                    quitConfirmed = true;
                     Application.Quit();
                     break;
             }
