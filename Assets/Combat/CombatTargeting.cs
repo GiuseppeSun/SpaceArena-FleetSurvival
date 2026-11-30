@@ -91,6 +91,9 @@ namespace FleetSurvival.Combat
         internal static bool HasFiringLine(Vector3 muzzle, Vector3 velocity, in CombatContact target,
             FixedGun gun, ReadOnlySpan<CombatContact> blockers, Bounds obstacle, double arenaRadius = ContinuousContact.Arena)
         {
+#if FS_TECH_01_PROFILE
+            using var probe = new FleetTechProbe(FleetTechProbe.Section.FiringLine);
+#endif
             if ((double)muzzle.x * muzzle.x + (double)muzzle.y * muzzle.y + (double)muzzle.z * muzzle.z >
                 arenaRadius * arenaRadius)
                 return false;

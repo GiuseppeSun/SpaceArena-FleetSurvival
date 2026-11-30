@@ -24,6 +24,7 @@ namespace FleetSurvival.Combat
         private readonly List<MemorySample> memory = new();
         private readonly List<(long wall, int step, ulong timestamp, double ms)> gpu;
         private readonly List<string> errors = new();
+        private readonly FleetBenchmarkDigest audit;
         private long started, presentation, nextMemory;
         private ulong lastGpuTimestamp;
         private int firstStep, finalStep, reportedMinute;
@@ -58,7 +59,7 @@ namespace FleetSurvival.Combat
 
         private struct MemorySample
         {
-            internal long Wall, Working, Private, Unity, Reserved, Managed, Heap;
+            internal long Wall, Working, Private, Unity, Reserved, Managed, Heap, MainThreadAllocated;
             internal int Step, Gc0, Gc1, Gc2, Actors, MovementShips, CombatShips, IndexedShips, CameraTargets;
         }
 
@@ -87,6 +88,10 @@ namespace FleetSurvival.Combat
             bool endurance = options.Scenario == "B04" || options.IsAcceptanceLoad;
             firstStep = endurance ? 0 : -1;
             finalStep = options.IsAcceptanceLoad ? 15000 : endurance ? EnduranceTicks : int.MaxValue;
+            if (options.ResearchSteps != 0)
+                finalStep = options.ResearchSteps;
+            if (options.ResearchAudit)
+                audit = new FleetBenchmarkDigest(finalStep);
             wallLimit = endurance ? 1200 : 180;
             ticks = new List<TickSample>(endurance ? EnduranceTicks : 5000);
             int frameCapacity = endurance ? 120000 : 16000;
@@ -108,6 +113,10 @@ namespace FleetSurvival.Combat
             if (started == 0)
             {
                 started = now;
+#if FS_TECH_01_PROFILE
+                if (options.ResearchProfile)
+                    FleetTechProbe.Begin();
+#endif
                 SampleMemory(0);
                 return false;
             }
@@ -191,6 +200,7 @@ namespace FleetSurvival.Combat
                 movement.ShipCount != run.LiveShips || movement.ActorCount != run.LiveShips))
                 throw new InvalidOperationException($"Fleet replacement accounting failed at step {step}.");
 
+            audit?.Record(run, step);
             ticks.Add(new TickSample
             {
                 Wall = Clock.GetTimestamp() - started, Total = elapsed, Ai = run.AiTicks, Weapons = run.WeaponTicks,
@@ -216,6 +226,7 @@ namespace FleetSurvival.Combat
                 Private = (long)native.Private.ToUInt64(), Unity = Profiler.GetTotalAllocatedMemoryLong(),
                 Reserved = Profiler.GetTotalReservedMemoryLong(), Managed = GC.GetTotalMemory(false),
                 Heap = Profiler.GetMonoHeapSizeLong(), Gc0 = GC.CollectionCount(0),
+                MainThreadAllocated = GC.GetAllocatedBytesForCurrentThread(),
                 Actors = run.Combat.Movement.ActorCount, MovementShips = run.Combat.Movement.ShipCount,
                 CombatShips = run.Combat.TrackedShipCount, IndexedShips = run.IndexedShips,
                 CameraTargets = Presentation.CameraTarget.Count
@@ -281,11 +292,24 @@ namespace FleetSurvival.Combat
             using (var file = Create("memory.csv"))
             {
                 file.WriteLine("wall,step,working,private,unity_allocated,unity_reserved,managed_used,managed_heap," +
-                    "gc0,gc1,gc2,actors,movement_ships,combat_ships,indexed_ships,camera_targets");
+                    "gc0,gc1,gc2,actors,movement_ships,combat_ships,indexed_ships,camera_targets,main_thread_allocated");
                 foreach (var m in memory)
                     file.WriteLine(FormattableString.Invariant(
-                        $"{m.Wall},{m.Step},{m.Working},{m.Private},{m.Unity},{m.Reserved},{m.Managed},{m.Heap},{m.Gc0},{m.Gc1},{m.Gc2},{m.Actors},{m.MovementShips},{m.CombatShips},{m.IndexedShips},{m.CameraTargets}"));
+                        $"{m.Wall},{m.Step},{m.Working},{m.Private},{m.Unity},{m.Reserved},{m.Managed},{m.Heap},{m.Gc0},{m.Gc1},{m.Gc2},{m.Actors},{m.MovementShips},{m.CombatShips},{m.IndexedShips},{m.CameraTargets},{m.MainThreadAllocated}"));
             }
+
+            if (audit != null)
+            {
+                using var file = Create("audit.csv");
+                audit.Save(file);
+            }
+#if FS_TECH_01_PROFILE
+            if (options.ResearchProfile)
+            {
+                using var file = Create("profile.csv");
+                FleetTechProbe.Save(file);
+            }
+#endif
 
             if (gpu.Count != 0)
             {
@@ -333,6 +357,10 @@ namespace FleetSurvival.Combat
 
         public void Dispose()
         {
+#if FS_TECH_01_PROFILE
+            if (options.ResearchProfile)
+                FleetTechProbe.Stop();
+#endif
             Application.logMessageReceived -= OnLog;
             run.Combat.Movement.MeasureStep = null;
         }

@@ -82,6 +82,9 @@ namespace FleetSurvival.Movement
             var measure = MeasureStep;
             long started = measure == null ? 0 : System.Diagnostics.Stopwatch.GetTimestamp();
             beforeStep?.Invoke(StepNumber);
+#if FS_TECH_01_PROFILE
+            var movementProbe = new FleetTechProbe(FleetTechProbe.Section.Movement);
+#endif
             foreach (var ship in ships)
                 ship.ApplyForces(FixedStep);
 
@@ -94,6 +97,9 @@ namespace FleetSurvival.Movement
                 ship.CaptureAfterStep(FixedStep);
             StepNumber++;
             PublishContacts();
+#if FS_TECH_01_PROFILE
+            movementProbe.Dispose();
+#endif
             afterStep?.Invoke(StepNumber);
             measure?.Invoke(System.Diagnostics.Stopwatch.GetTimestamp() - started);
         }
@@ -109,6 +115,9 @@ namespace FleetSurvival.Movement
 
         internal void RemoveDestroyedShip(ShipMotor ship)
         {
+#if FS_TECH_01_PROFILE
+            using var probe = new FleetTechProbe(FleetTechProbe.Section.ShipRemoval);
+#endif
             if (!ships.Remove(ship))
                 return;
 

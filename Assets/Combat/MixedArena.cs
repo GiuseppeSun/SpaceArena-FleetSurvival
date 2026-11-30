@@ -301,6 +301,9 @@ namespace FleetSurvival.Combat
             }
 
             var firstPersonShip = ViewMode == MixedView.FirstPerson ? run.Piloted?.Motor : null;
+#if FS_TECH_01_PROFILE
+            var shipViewProbe = new FleetTechProbe(FleetTechProbe.Section.ShipViewRender);
+#endif
             if (views.Length < run.Participants.Count)
                 Array.Resize(ref views, run.Participants.Count);
             for (int i = 0; i < views.Length; i++)
@@ -308,6 +311,9 @@ namespace FleetSurvival.Combat
                 var participant = run.Participants[i];
                 if (participant == null || views[i]?.Motor != participant.Motor)
                 {
+#if FS_TECH_01_PROFILE
+                    using var lifecycleProbe = new FleetTechProbe(FleetTechProbe.Section.ShipViewLifecycle);
+#endif
                     if (views[i] != null)
                     {
                         viewTargets.Remove(views[i].Target);
@@ -321,6 +327,10 @@ namespace FleetSurvival.Combat
                     views[i].SetWeapons(participant.Battery.Mounts);
                 views[i].Render(views[i].Motor == firstPersonShip);
             }
+#if FS_TECH_01_PROFILE
+            shipViewProbe.Dispose();
+            using var projectileProbe = new FleetTechProbe(FleetTechProbe.Section.ProjectileRender);
+#endif
             trails?.Render();
             benchmark?.EndPresentation(Clock.GetTimestamp() - started);
         }
@@ -373,6 +383,9 @@ namespace FleetSurvival.Combat
             long started = benchmark == null ? 0 : Clock.GetTimestamp();
             if (ViewMode != MixedView.Observer && run.Piloted != null)
                 pilotCamera.Render(ViewMode, run.Piloted, Time.unscaledDeltaTime);
+#if FS_TECH_01_PROFILE
+            using var projectileProbe = new FleetTechProbe(FleetTechProbe.Section.ProjectileRender);
+#endif
             laserTracers?.Render(ActiveCamera);
             if (benchmark != null)
             {
@@ -550,6 +563,9 @@ namespace FleetSurvival.Combat
         {
             if (run == null || !Visible)
                 return;
+#if FS_TECH_01_PROFILE
+            using var probe = new FleetTechProbe(FleetTechProbe.Section.Hud);
+#endif
             long started = benchmark == null ? 0 : Clock.GetTimestamp();
             if (run.Command != null)
                 ReadCommandInput(Event.current);

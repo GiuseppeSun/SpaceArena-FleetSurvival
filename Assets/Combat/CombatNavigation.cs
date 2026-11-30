@@ -23,6 +23,9 @@ namespace FleetSurvival.Combat
         internal Vector3 Route(int step, CombatContact own, Vector3 desiredVelocity, Bounds obstacle,
             ReadOnlySpan<CombatContact> contacts)
         {
+#if FS_TECH_01_PROFILE
+            using var probe = new FleetTechProbe(FleetTechProbe.Section.Navigation);
+#endif
             float speed = desiredVelocity.magnitude;
             if (speed < 1f)
             {

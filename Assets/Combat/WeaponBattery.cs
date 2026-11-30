@@ -96,6 +96,9 @@ namespace FleetSurvival.Combat
             blockerCount = 0;
             if (origin == ShotOrigin.Automatic)
             {
+#if FS_TECH_01_PROFILE
+                using var probe = new FleetTechProbe(FleetTechProbe.Section.BlockerCollection);
+#endif
                 // Large allies can block automatic fire. Use their current positions for permission on this tick.
                 foreach (ref readonly var contact in contacts)
                     if (contact.Available && contact.Id != own.Id && contact.Side == own.Side &&
@@ -150,6 +153,9 @@ namespace FleetSurvival.Combat
         internal void Resolve(CombatRun combat, ProjectileRun flights, in ShipSnapshot source, ShotOrigin origin,
             int step)
         {
+#if FS_TECH_01_PROFILE
+            using var probe = new FleetTechProbe(FleetTechProbe.Section.WeaponResolve);
+#endif
             Array.Sort(requests, 0, requestCount);
             for (int i = 0; i < requestCount; i++)
             {
@@ -169,6 +175,9 @@ namespace FleetSurvival.Combat
         private void RefreshCandidates(in CombatContact own, ReadOnlySpan<CombatContact> contacts,
             CombatTask task, Bounds obstacle)
         {
+#if FS_TECH_01_PROFILE
+            using var probe = new FleetTechProbe(FleetTechProbe.Section.CandidateRefresh);
+#endif
             candidateCount = 0;
             // Include the maximum relative travel before the next refresh, so a new in-range contact can be used.
             float range = searchRange + 40f;

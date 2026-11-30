@@ -90,6 +90,9 @@ namespace FleetSurvival.Combat
 
         internal void Track(int step, InstanceId target, Vector3 aim, bool fireAllowed)
         {
+#if FS_TECH_01_PROFILE
+            using var probe = new FleetTechProbe(FleetTechProbe.Section.MountTracking);
+#endif
             if (target != Target)
                 ReadySince = -1;
             Target = target;

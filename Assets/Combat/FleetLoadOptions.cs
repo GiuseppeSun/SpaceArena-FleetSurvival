@@ -47,12 +47,22 @@ namespace FleetSurvival.Combat
         internal bool Visible { get; private set; } = true;
         internal string Scenario { get; private set; }
         internal string Output { get; private set; }
+        internal int ResearchSteps { get; private set; }
+        internal bool ResearchAudit { get; private set; }
+#if FS_TECH_01_PROFILE
+        internal bool ResearchProfile { get; private set; }
+#endif
         internal bool IsBenchmark => Scenario != null;
         internal bool IsAcceptanceLoad => Scenario is "Load-100" or "Load-200" or "Load-500" or "Load-1000";
 
         internal static FleetLoadOptions FromArguments(string[] arguments, bool defaultLoad, bool continuousByDefault = false)
         {
             int? ships = null, spawnSeed = null;
+            int researchSteps = 0;
+            bool researchAudit = false;
+#if FS_TECH_01_PROFILE
+            bool researchProfile = false;
+#endif
             bool dense = false, replenish = false, visible = true;
             string scenario = null, output = null;
             for (int i = 0; i < arguments.Length; i++)
@@ -74,11 +84,30 @@ namespace FleetSurvival.Combat
                         break;
                     case "-fleet-benchmark": scenario = Value(arguments, ref i); break;
                     case "-fleet-results": output = Value(arguments, ref i); break;
+                    case "-fleet-tech-steps":
+                        if (!int.TryParse(Value(arguments, ref i), out researchSteps) ||
+                            researchSteps < 1 || researchSteps > 15000)
+                            throw new ArgumentException("-fleet-tech-steps requires 1–15000 steps.");
+                        break;
+                    case "-fleet-tech-audit": researchAudit = true; break;
+                    case "-fleet-tech-profile":
+#if FS_TECH_01_PROFILE
+                        researchProfile = true;
+                        break;
+#else
+                        throw new ArgumentException("-fleet-tech-profile requires the profiling build.");
+#endif
                 }
             }
 
             bool defaultB04 = continuousByDefault && !ships.HasValue && !dense && !replenish;
             bool acceptanceLoad = scenario is "Load-100" or "Load-200" or "Load-500" or "Load-1000";
+            if (!acceptanceLoad && (researchSteps != 0 || researchAudit
+#if FS_TECH_01_PROFILE
+                || researchProfile
+#endif
+                ))
+                throw new ArgumentException("FS-TECH-01 options require a Load benchmark.");
             if (spawnSeed.HasValue && !(acceptanceLoad || scenario == "B04" || (scenario == null && defaultB04)))
                 throw new ArgumentException("-fleet-seed requires B04.");
 
@@ -103,7 +132,11 @@ namespace FleetSurvival.Combat
                 {
                     Profile = acceptanceLoad || scenario == "B04" ? FleetLoadProfile.B04(spawnSeed ?? (acceptanceLoad ? (int?)41 : null), required)
                         : new FleetLoadProfile(required, scenario == "B03"),
-                    Visible = visible, Scenario = scenario, Output = output
+                    Visible = visible, Scenario = scenario, Output = output,
+                    ResearchSteps = researchSteps, ResearchAudit = researchAudit,
+#if FS_TECH_01_PROFILE
+                    ResearchProfile = researchProfile
+#endif
                 };
             }
 

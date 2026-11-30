@@ -25,6 +25,9 @@ namespace FleetSurvival.Core
         internal static bool TrySolve(Vector3 relativePosition, Vector3 relativeVelocity,
             float projectileSpeed, float lifetime, float barrelLength, out InterceptSolution solution)
         {
+#if FS_TECH_01_PROFILE
+            using var probe = new FleetTechProbe(FleetTechProbe.Section.LeadSolver);
+#endif
             solution = default;
             if (!IsFinite(relativePosition) || !IsFinite(relativeVelocity) ||
                 !float.IsFinite(projectileSpeed) || projectileSpeed <= 0f ||

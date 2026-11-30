@@ -52,9 +52,15 @@ namespace FleetSurvival.Editor
         public static void BuildP2Acceptance() => BuildAt("FS-P2-11", "Assets/Scenes/SurvivalArena.unity",
             "FS_P2_11_PLAYER");
 
+        public static void BuildTech01() => BuildAt("FS-TECH-01", "Assets/Scenes/SurvivalArena.unity",
+            "FS_P2_11_PLAYER");
+
+        public static void BuildTech01Profile() => BuildAt("FS-TECH-01-Profile", "Assets/Scenes/SurvivalArena.unity",
+            "FS_P2_11_PLAYER", "FS_TECH_01_PROFILE");
+
         public static void BuildP2Command() => BuildAt("FS-P2-09", "Assets/Scenes/SurvivalArena.unity");
 
-        private static void BuildAt(string stage, string startupScene, string define = null)
+        private static void BuildAt(string stage, string startupScene, params string[] defines)
         {
             if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.StandaloneWindows64 ||
                 PlayerSettings.GetScriptingBackend(NamedBuildTarget.Standalone) != ScriptingImplementation.Mono2x ||
@@ -72,7 +78,7 @@ namespace FleetSurvival.Editor
             bool frameTiming = PlayerSettings.enableFrameTimingStats;
             try
             {
-                if (define != null)
+                if (defines.Length != 0)
                     PlayerSettings.enableFrameTimingStats = true;
                 summary = BuildPipeline.BuildPlayer(new BuildPlayerOptions
                 {
@@ -80,7 +86,7 @@ namespace FleetSurvival.Editor
                     locationPathName = output,
                     target = BuildTarget.StandaloneWindows64,
                     options = BuildOptions.StrictMode,
-                    extraScriptingDefines = define == null ? System.Array.Empty<string>() : new[] { define }
+                    extraScriptingDefines = defines
                 }).summary;
             }
             finally

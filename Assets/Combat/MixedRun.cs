@@ -700,6 +700,9 @@ namespace FleetSurvival.Combat
             AiTicks = WeaponTicks = ReplenishTicks = 0;
             if (Survival?.Battle is { } battle)
                 PlaceWaveArrivals(battle);
+#if FS_TECH_01_PROFILE
+            var snapshotProbe = new FleetTechProbe(FleetTechProbe.Section.ContactSnapshot);
+#endif
             assignments?.BeginStep();
             for (int i = 0; i < participants.Length; i++)
             {
@@ -716,6 +719,9 @@ namespace FleetSurvival.Combat
                 }
             }
 
+#if FS_TECH_01_PROFILE
+            snapshotProbe.Dispose();
+#endif
             float phase = (float)(step * MovementSimulation.StepSeconds * 0.55);
             for (int i = 0; i < participants.Length; i++)
             {
@@ -932,6 +938,9 @@ namespace FleetSurvival.Combat
             if (vacantSlots.Count == 0)
                 return;
 
+#if FS_TECH_01_PROFILE
+            using var probe = new FleetTechProbe(FleetTechProbe.Section.Replacements);
+#endif
             long started = MeasureSubsystems ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
             foreach (int slot in vacantSlots)
             {

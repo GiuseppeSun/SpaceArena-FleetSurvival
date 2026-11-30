@@ -88,6 +88,9 @@ namespace FleetSurvival.Combat
         internal CombatContact RefreshTarget(int step, in CombatContact own, ReadOnlySpan<CombatContact> contacts,
             in CombatContact tracked, Vector3 defendedPoint, bool piloted = false, CombatContact direct = default)
         {
+#if FS_TECH_01_PROFILE
+            using var probe = new FleetTechProbe(FleetTechProbe.Section.TargetSelection);
+#endif
             if (step < nextTargetStep && own.Available && (!Target.IsValid || tracked.Available))
                 return tracked;
             var ledger = piloted ? null : assignments;
