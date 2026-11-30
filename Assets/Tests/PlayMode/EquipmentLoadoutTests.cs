@@ -90,8 +90,8 @@ namespace FleetSurvival.Tests
             var preview = draft.Preview;
             var old = run.Lead.Motor.Snapshot.Stats;
             var gun = preview.GunAt(0).Value;
-            Assert.That(gun.HullDamage, Is.EqualTo(115.2f).Within(0.0001f));
-            Assert.That(gun.ShieldDamageMegajoules, Is.EqualTo(1.088f).Within(0.0001f));
+            Assert.That(gun.HullDamage, Is.EqualTo(244.992f).Within(0.0001f));
+            Assert.That(gun.ShieldDamageMegajoules, Is.EqualTo(2.3138133f).Within(0.0001f));
             Assert.That((gun.Range, gun.Speed, gun.IntervalMilliseconds, gun.CostJoules, gun.Style),
                 Is.EqualTo((Autocannon.Range, Autocannon.Speed, Autocannon.IntervalMilliseconds, Autocannon.CostJoules,
                     ProjectileStyle.Autocannon)));
@@ -113,12 +113,12 @@ namespace FleetSurvival.Tests
             for (int i = 1; i < maxFighter.Items.Count; i++)
                 if (maxFighter.Items[i]?.Definition.Id != Damage)
                     Place(run, maxFighter, i, Craft(run, Damage));
-            Assert.That(maxFighter.Preview.GunAt(0).Value.HullDamage, Is.EqualTo(201.6f).Within(0.0001f));
+            Assert.That(maxFighter.Preview.GunAt(0).Value.HullDamage, Is.EqualTo(428.736f).Within(0.0001f));
             var maxFrigate = run.Loadouts.BeginDraft(Frigate);
             Place(run, maxFrigate, 7, Craft(run, CannonId));
             for (int i = 8; i < maxFrigate.Items.Count; i++)
                 Place(run, maxFrigate, i, Craft(run, Damage));
-            Assert.That(maxFrigate.Preview.GunAt(7).Value.HullDamage, Is.EqualTo(17_820f));
+            Assert.That(maxFrigate.Preview.GunAt(7).Value.HullDamage, Is.EqualTo(84_348f));
             Assert.That(maxFrigate.Preview.Stats.MaxShield, Is.EqualTo(1000f));
             Assert.That(BattleRatingCalculator.Stock.NominalLight, Is.EqualTo(100d));
             Assert.That(BattleRatingCalculator.Stock.NominalHeavy, Is.EqualTo(7804.02d));
@@ -232,7 +232,7 @@ namespace FleetSurvival.Tests
             Place(run, draft, 0, laser);
             Apply(run, draft);
             int installedAt = combat.Movement.StepNumber;
-            Assert.That(lead.Battery.Mounts[0].NextShotStep, Is.EqualTo(installedAt + 10));
+            Assert.That(lead.Battery.Mounts[0].NextShotStep, Is.EqualTo(installedAt + 20));
             Assert.That(lead.Ai.MainRange, Is.EqualTo(Laser.Range));
             draft = run.Loadouts.BeginDraft(Fighter);
             Place(run, draft, 0, null);
@@ -241,7 +241,7 @@ namespace FleetSurvival.Tests
             draft = run.Loadouts.BeginDraft(Fighter);
             Place(run, draft, 0, laser);
             Apply(run, draft);
-            Assert.That(lead.Battery.Mounts[0].NextShotStep, Is.EqualTo(installedAt + 11));
+            Assert.That(lead.Battery.Mounts[0].NextShotStep, Is.EqualTo(installedAt + 21));
             Assert.That((run.Flights.At(0).Id, run.Flights.At(0).Style, run.Flights.At(0).Hull, run.Flights.At(0).Shield),
                 Is.EqualTo((oldShot.Id, oldShot.Style, oldShot.Hull, oldShot.Shield)));
 
@@ -319,7 +319,7 @@ namespace FleetSurvival.Tests
                 Place(run, draft, i, Craft(run, i <= 2 ? Damage : Shield));
             var preview = draft.Preview;
             Assert.That(preview.Stats.MaxShield, Is.EqualTo(105f));
-            Assert.That(preview.GunAt(0).Value.HullDamage, Is.EqualTo(4158f));
+            Assert.That(preview.GunAt(0).Value.HullDamage, Is.EqualTo(19_681.2f));
             Assert.That(preview.Rating.Actual, Is.GreaterThan(100d));
             Apply(run, draft);
             Assert.That(run.Lead.Motor.Snapshot.Stats, Is.EqualTo(preview.Stats));

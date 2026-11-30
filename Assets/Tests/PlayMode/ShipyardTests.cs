@@ -358,8 +358,10 @@ namespace FleetSurvival.Tests
             Assert.That(run.TryGetLiving(frigate.Ai.Target, out var target), Is.True);
             Assert.That(target.Motor.Snapshot.Kinematics.Position.magnitude, Is.LessThanOrEqualTo(run.ArenaRadius));
             Until(run, () => Vector3.Distance(beforeWave, frigate.Motor.Snapshot.Kinematics.Position) > 30f, 750);
-            // Bring the acquired target within the turret's range without waiting for the full transit.
-            FleetMountTests.Place(target, frigate.Motor.Snapshot.Kinematics.Position + Vector3.up * 1800f);
+            // Keep the acquired target outside the dreadnought's range so its volley cannot mask the frigate's fire.
+            var testPosition = Vector3.right * 18_000f;
+            FleetMountTests.Place(frigate, testPosition);
+            FleetMountTests.Place(target, testPosition + new Vector3(0, 300f, 3500f));
             Until(run, () => FleetMountTests.SourceShots(run, frigate).Any(), 450);
         }
 

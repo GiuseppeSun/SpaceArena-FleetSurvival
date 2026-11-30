@@ -16,6 +16,53 @@ namespace FleetSurvival.Tests
         private const double Step = MovementSimulation.StepSeconds;
         private static readonly Bounds RemoteObstacle = new(Vector3.up * 10000f, Vector3.one);
 
+        [TestCase(ProjectileStyle.Autocannon, 638, 300, 72f, 0.68f, 138e6)]
+        [TestCase(ProjectileStyle.Laser, 300, 150, 1200f, 8f, 160e6)]
+        [TestCase(ProjectileStyle.Cannon, 142, 30, 2970f, 3.969f, 278e6 * 60 / 142)]
+        [TestCase(ProjectileStyle.CannonDreadnought, 30, 5, 14_058f, 18.7866f, 556e6)]
+        public void RebalancedBarrelRetainsNominalRatesAndFiresAtExpectedTicks(ProjectileStyle style,
+            int oldRpm, int rpm, float oldHull, float oldShield, double oldEnergy)
+        {
+            var gun = style switch
+            {
+                ProjectileStyle.Autocannon => Autocannon.Mount,
+                ProjectileStyle.Laser => Laser.Mount,
+                ProjectileStyle.Cannon => Cannon.Mount,
+                _ => CannonDreadnought.Mount
+            };
+            var configuration = style == ProjectileStyle.CannonDreadnought ? Dreadnought.Configuration :
+                MixedShipProfile.LaserFighter.Configuration;
+            var oldShotsPerSecond = oldRpm / 60d;
+            var shotsPerSecond = 1000d / gun.IntervalMilliseconds;
+            Assert.That(shotsPerSecond * 60, Is.EqualTo(rpm).Within(1e-9));
+            Assert.That(gun.HullDamage * shotsPerSecond, Is.EqualTo(oldHull * oldShotsPerSecond).Within(0.1).Percent);
+            Assert.That(gun.ShieldDamageMegajoules * shotsPerSecond,
+                Is.EqualTo(oldShield * oldShotsPerSecond).Within(0.1).Percent);
+            Assert.That(gun.CostJoules * shotsPerSecond, Is.EqualTo(oldEnergy * oldShotsPerSecond).Within(0.1).Percent);
+
+            using var combat = new CombatRun();
+            var pose = Pose(Vector3.zero);
+            var ship = combat.AddShip(configuration, pose, ShipSide.Player);
+            var source = ship.Snapshot;
+            Assert.That(source.Stats.MaxWeaponEnergyJoules, Is.GreaterThanOrEqualTo(gun.CostJoules));
+            var own = CombatContact.Observe(source, ShipContactClass.Small);
+            var target = Enemy(100, Vector3.forward * 1000f);
+            var contacts = new[] { target };
+            var battery = new WeaponBattery(new[] { new WeaponMountSpec(WeaponTraverse.Gimbal, Vector3.zero, 0, 1, gun) }, 1);
+            var flights = Flights(combat);
+            var launches = new List<int>();
+            int spacing = 3000 / rpm;
+            combat.StepStarting += step =>
+            {
+                Track(step, pose, own, target, contacts, battery);
+                battery.Resolve(combat, flights, ship.Snapshot, ShotOrigin.Automatic, step);
+                if (flights.Created > launches.Count)
+                    launches.Add(step);
+            };
+            combat.AdvanceFrame((4 * spacing + 1) * Step);
+            Assert.That(launches, Is.EqualTo(new[] { 0, spacing, 2 * spacing, 3 * spacing, 4 * spacing }));
+        }
+
         [Test]
         public void B04FighterFiresAutocannonBeyondLaserRangeAtItsOwnCadence()
         {
@@ -41,19 +88,19 @@ namespace FleetSurvival.Tests
                 if (SourceShots(run, fighter).Count() > launchSteps.Count)
                     launchSteps.Add(step);
             }
-            Assert.That(launchSteps, Is.EqualTo(Enumerable.Range(0, 11)
-                .Select(shot => (int)Math.Ceiling(shot * (60.0 / 638.0) / Step))));
+            Assert.That(launchSteps, Is.EqualTo(Enumerable.Range(0, 6)
+                .Select(shot => shot * 10)));
             foreach (var shot in SourceShots(run, fighter))
             {
                 Assert.That(shot.Style, Is.EqualTo(ProjectileStyle.Autocannon));
                 Assert.That(shot.Origin, Is.EqualTo(ShotOrigin.Manual));
                 Assert.That(math.length(shot.Velocity), Is.EqualTo(1560d).Within(0.001d));
-                Assert.That(shot.Shield, Is.EqualTo(0.68f));
-                Assert.That(shot.Hull, Is.EqualTo(72f));
+                Assert.That(shot.Shield, Is.EqualTo(1.4461333f).Within(1e-6f));
+                Assert.That(shot.Hull, Is.EqualTo(153.12f));
             }
             var snapshot = fighter.Motor.Snapshot;
             Assert.That(snapshot.Resources.WeaponEnergyJoules,
-                Is.EqualTo(snapshot.Stats.MaxWeaponEnergyJoules - 11 * 138_000_000f +
+                Is.EqualTo(snapshot.Stats.MaxWeaponEnergyJoules - 6 * 293_480_000f +
                     51 * snapshot.Stats.WeaponEnergyRecoveryPerSecond * (float)Step).Within(4096f));
 
             CombatDamage? impact = null;
@@ -65,7 +112,7 @@ namespace FleetSurvival.Tests
             run.SamplePilot(0, 0, Vector2.zero, 1000f);
             run.Combat.AdvanceFrame(1.6d);
             Assert.That(impact.HasValue, Is.True);
-            Assert.That(impact.Value.ShieldLost, Is.EqualTo(0.68f).Within(1e-5f));
+            Assert.That(impact.Value.ShieldLost, Is.EqualTo(1.4461333f).Within(1e-5f));
 
             Assert.That(run.Combat.QueueDiagnosticHit(fighter.Id, 1000f, 20000f), Is.True);
             run.Combat.AdvanceFrame(Step);
@@ -240,9 +287,9 @@ namespace FleetSurvival.Tests
             battery.Resolve(combat, flights, source, ShotOrigin.Automatic, 0);
             Assert.That(flights.Created, Is.EqualTo(affordable));
             Assert.That(ship.Snapshot.Resources.WeaponEnergyJoules, Is.Zero);
-            Assert.That(battery.Mounts[2].NextShotStep, Is.EqualTo(10));
-            Assert.That(battery.Mounts[1].NextShotStep, Is.EqualTo(affordable >= 2 ? 10 : 0));
-            Assert.That(battery.Mounts[0].NextShotStep, Is.EqualTo(affordable == 3 ? 10 : 0));
+            Assert.That(battery.Mounts[2].NextShotStep, Is.EqualTo(20));
+            Assert.That(battery.Mounts[1].NextShotStep, Is.EqualTo(affordable >= 2 ? 20 : 0));
+            Assert.That(battery.Mounts[0].NextShotStep, Is.EqualTo(affordable == 3 ? 20 : 0));
             Assert.That(flights.At(0).Velocity.z, Is.GreaterThan(549f));
             if (affordable >= 2)
                 Assert.That(flights.At(1).Velocity.x, Is.GreaterThan(549f));
@@ -252,7 +299,7 @@ namespace FleetSurvival.Tests
         public void EqualRequestsUseMountOrderThenOldestWaitAndResumeAfterRecharge()
         {
             using var combat = new CombatRun();
-            var ship = combat.AddShip(Profile(0f, Laser.CostJoules, Laser.CostJoules / 0.2f),
+            var ship = combat.AddShip(Profile(0f, Laser.CostJoules, Laser.CostJoules / 0.4f),
                 Pose(Vector3.zero), ShipSide.Player);
             var source = ship.Snapshot;
             var own = CombatContact.Observe(source, ShipContactClass.Small);
@@ -266,16 +313,16 @@ namespace FleetSurvival.Tests
                 battery.Resolve(combat, flights, ship.Snapshot, ShotOrigin.Automatic, step);
             };
             combat.AdvanceFrame(Step);
-            Assert.That(battery.Mounts[0].NextShotStep, Is.EqualTo(10));
+            Assert.That(battery.Mounts[0].NextShotStep, Is.EqualTo(20));
             Assert.That(battery.Mounts[1].ReadySince, Is.Zero);
-            combat.AdvanceFrame(9 * Step);
+            combat.AdvanceFrame(19 * Step);
             Assert.That(flights.Created, Is.EqualTo(1));
             Assert.That(battery.Mounts[1].Target, Is.EqualTo(target.Id));
             combat.AdvanceFrame(Step);
             Assert.That(flights.Created, Is.EqualTo(2));
-            Assert.That(battery.Mounts[1].NextShotStep, Is.EqualTo(20));
-            Assert.That(battery.Mounts[0].ReadySince, Is.EqualTo(10));
-            Assert.That(ship.Snapshot.Resources.WeaponEnergyJoules, Is.EqualTo(0.1f * Laser.CostJoules));
+            Assert.That(battery.Mounts[1].NextShotStep, Is.EqualTo(40));
+            Assert.That(battery.Mounts[0].ReadySince, Is.EqualTo(20));
+            Assert.That(ship.Snapshot.Resources.WeaponEnergyJoules, Is.EqualTo(0.05f * Laser.CostJoules));
         }
 
         [Test]
@@ -302,7 +349,7 @@ namespace FleetSurvival.Tests
             Assert.That(run.SetControl(run.Frigate.Id, ShotOrigin.Manual), Is.True);
             Assert.That((mount.Target, mount.LocalDirection, mount.NextShotStep, lead.Motor.Snapshot.Resources),
                 Is.EqualTo(before));
-            run.Combat.AdvanceFrame(10 * Step);
+            run.Combat.AdvanceFrame(20 * Step);
             Assert.That(SourceShots(run, lead).Any(shot => shot.Origin == ShotOrigin.Automatic), Is.True);
             Assert.That(SourceShots(run, lead).Any(shot => shot.Origin == ShotOrigin.Manual), Is.True);
         }
@@ -349,7 +396,7 @@ namespace FleetSurvival.Tests
         [Test]
         public void CannonTracksAndHitsWithItsOwnBallisticsCadenceAndEnergyCost()
         {
-            const float energy = 400_000_000f;
+            const float energy = 1_000_000_000f;
             using var combat = new CombatRun();
             var pose = Pose(Vector3.zero);
             var ship = combat.AddShip(Profile(0f, energy), pose, ShipSide.Player);
@@ -367,10 +414,10 @@ namespace FleetSurvival.Tests
             Assert.That(gun.Range, Is.EqualTo(6376f));
             Assert.That(gun.Speed, Is.EqualTo(2561f));
             Assert.That(gun.FlightLifetime, Is.EqualTo(6376.0 / 2561.0).Within(1e-9));
-            Assert.That(gun.IntervalMilliseconds, Is.EqualTo(60000.0 / 142.0).Within(1e-9));
-            Assert.That(gun.CostJoules, Is.EqualTo(278e6 * 60 / 142).Within(8));
-            Assert.That(gun.HullDamage, Is.EqualTo(2970f));
-            Assert.That(gun.ShieldDamageMegajoules, Is.EqualTo(3.969f));
+            Assert.That(gun.IntervalMilliseconds, Is.EqualTo(2000d).Within(1e-9));
+            Assert.That(gun.CostJoules, Is.EqualTo(556e6).Within(8));
+            Assert.That(gun.HullDamage, Is.EqualTo(14_058f));
+            Assert.That(gun.ShieldDamageMegajoules, Is.EqualTo(18.7866f));
 
             var contacts = new[] { target };
             Track(0, pose, own, target, contacts, battery);
@@ -383,14 +430,14 @@ namespace FleetSurvival.Tests
             Assert.That(flights.Created, Is.EqualTo(2));
             Assert.That(ship.Snapshot.Resources.WeaponEnergyJoules,
                 Is.EqualTo(energy - gun.CostJoules - Laser.CostJoules).Within(32));
-            Assert.That(battery.Mounts[0].NextShotStep, Is.EqualTo(90));
-            Assert.That(battery.Mounts[1].NextShotStep, Is.EqualTo(102));
+            Assert.That(battery.Mounts[0].NextShotStep, Is.EqualTo(100));
+            Assert.That(battery.Mounts[1].NextShotStep, Is.EqualTo(180));
             Assert.That(Vector3.Angle(battery.Mounts[0].HullDirection, battery.Mounts[1].HullDirection),
                 Is.GreaterThan(5f));
             var cannon = flights.At(0);
             Assert.That(cannon.Style, Is.EqualTo(ProjectileStyle.Cannon));
-            Assert.That(cannon.Hull, Is.EqualTo(2970f));
-            Assert.That(cannon.Shield, Is.EqualTo(3.969f));
+            Assert.That(cannon.Hull, Is.EqualTo(14_058f));
+            Assert.That(cannon.Shield, Is.EqualTo(18.7866f));
             Assert.That((Vector3)(float3)cannon.Position, Is.EqualTo(battery.Mounts[1].Muzzle(pose)));
             Assert.That(Vector3.Distance((Vector3)(float3)cannon.Velocity, battery.Mounts[1].HullDirection * 2561f),
                 Is.LessThan(0.001f));

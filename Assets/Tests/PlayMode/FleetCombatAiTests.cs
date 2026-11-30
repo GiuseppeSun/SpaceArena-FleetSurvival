@@ -396,8 +396,8 @@ namespace FleetSurvival.Tests
                 sides.Add(damage.Projectile.Value.Side);
                 firingClasses.Add(run.Participants.Single(ship => ship.Id == damage.Source).Class);
                 Assert.That(damage.Projectile.Value.Origin, Is.EqualTo(ShotOrigin.Automatic));
-                Assert.That(damage.PotentialShield, Is.EqualTo(8f));
-                Assert.That(damage.PotentialHull, Is.EqualTo(1200f));
+                Assert.That(damage.PotentialShield, Is.EqualTo(16f));
+                Assert.That(damage.PotentialHull, Is.EqualTo(2400f));
                 Assert.That(damage.ShieldLost > 0 || damage.HullLost > 0, Is.True);
                 if (firstLoss != 0 && damage.Step > firstLoss &&
                     run.LiveStrength(ShipSide.Player).Hull > 0 && run.LiveStrength(ShipSide.Enemy).Hull > 0)

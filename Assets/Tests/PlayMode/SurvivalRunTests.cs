@@ -63,12 +63,12 @@ namespace FleetSurvival.Tests
                 var cannons = mounts.Where(m => m.Spec.Gun.Style == ProjectileStyle.CannonDreadnought).ToArray();
                 Assert.That(cannons.Length, Is.EqualTo(24));
                 var gun = cannons[0].Spec.Gun;
-                Assert.That(gun.ShieldDamageMegajoules, Is.EqualTo(18.7866f).Within(0.00001f));
-                Assert.That(gun.HullDamage, Is.EqualTo(14_058f));
+                Assert.That(gun.ShieldDamageMegajoules, Is.EqualTo(112.7196f).Within(0.00001f));
+                Assert.That(gun.HullDamage, Is.EqualTo(84_348f));
                 Assert.That(gun.Speed, Is.EqualTo(2561f));
                 Assert.That(gun.Range, Is.EqualTo(6376f));
-                Assert.That(gun.IntervalMilliseconds, Is.EqualTo(2000d));
-                Assert.That(gun.CostJoules, Is.EqualTo(556e6f));
+                Assert.That(gun.IntervalMilliseconds, Is.EqualTo(12_000d));
+                Assert.That(gun.CostJoules, Is.EqualTo(3336e6f));
                 Assert.That(mounts.Sum(m => m.Spec.Gun.CostJoules / m.Spec.Gun.IntervalMilliseconds / 1000),
                     Is.EqualTo(25_872d).Within(0.001d));
                 Assert.That(arena.transform.Find("Arena boundary").GetComponent<Collider>(), Is.Null);

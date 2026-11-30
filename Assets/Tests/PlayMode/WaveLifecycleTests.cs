@@ -28,7 +28,7 @@ namespace FleetSurvival.Tests
             var first = survival.Wave;
             Assert.That(first.Count, Is.EqualTo(10));
             Assert.That(first.Directions.Count, Is.EqualTo(1));
-            Assert.That(first.ActualBr, Is.EqualTo(1000));
+            Assert.That(first.ActualBr, Is.EqualTo(Enumerable.Repeat(SurvivalEconomyTests.StarterFighterRating, 10).Sum()));
 
             for (int number = 1; number <= 20; number++)
             {

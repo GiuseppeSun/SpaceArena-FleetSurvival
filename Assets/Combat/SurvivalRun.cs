@@ -222,10 +222,10 @@ namespace FleetSurvival.Combat
 
     internal static class CannonDreadnought
     {
-        internal const float HullDamage = 14_058f, ShieldDamagePoints = 18_786.6f, PowerMegawatts = 278f;
-        internal const int RoundsPerMinute = 30;
+        internal const float HullDamage = 84_348f, ShieldDamagePoints = 112_719.6f, PowerMegawatts = 278f;
+        internal const int RoundsPerMinute = 5;
         internal const double IntervalMilliseconds = 60_000d / RoundsPerMinute;
-        internal const float CostJoules = 556f * Laser.JoulesPerMegajoule;
+        internal const float CostJoules = (float)(PowerMegawatts * Laser.JoulesPerMegajoule * IntervalMilliseconds / 1000d);
         internal static readonly FixedGun Mount = new(2, Cannon.Speed, Cannon.Lifetime, IntervalMilliseconds,
             CostJoules, ShieldDamagePoints / 1000f, HullDamage, ProjectileStyle.CannonDreadnought);
     }

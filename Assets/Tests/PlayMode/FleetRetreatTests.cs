@@ -45,7 +45,7 @@ namespace FleetSurvival.Tests
             Assert.That(ship.Ai.Maneuver, Is.EqualTo(CombatManeuver.Retreat));
             Assert.That(ship.Motor.Snapshot.Kinematics.Position.z, Is.LessThan(position.z - 80f));
 
-            run.Combat.AdvanceFrame(18d);
+            run.Combat.AdvanceFrame(18.04d);
             Assert.That(ship.Motor.Snapshot.Resources.WeaponEnergyJoules,
                 Is.GreaterThanOrEqualTo(0.60f * start.Stats.MaxWeaponEnergyJoules));
             Assert.That(ship.Motor.Snapshot.Resources.Shield, Is.LessThan(0.80f * start.Stats.MaxShield));
@@ -128,7 +128,7 @@ namespace FleetSurvival.Tests
             run.Combat.AdvanceFrame(10 * Step);
             Assert.That(FleetMountTests.SourceShots(run, enemy), Is.Empty);
             Assert.That(enemy.Ai.Maneuver, Is.EqualTo(CombatManeuver.AttackPass));
-            run.Combat.AdvanceFrame(65 * Step);
+            run.Combat.AdvanceFrame(110 * Step);
             Assert.That(enemy.Ai.Maneuver, Is.Not.EqualTo(CombatManeuver.Retreat));
             Assert.That(FleetMountTests.SourceShots(run, enemy).Any(shot => shot.Origin == ShotOrigin.Automatic),
                 Is.True);

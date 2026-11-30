@@ -15,6 +15,9 @@ namespace FleetSurvival.Tests
     {
         private const int ControlSeed = 41;
 
+        private static double ExpectedFighterRating(int ships) =>
+            Enumerable.Repeat(SurvivalEconomyTests.StarterFighterRating, ships).Sum();
+
         [Test]
         public void StockBudgetsPresetsAndManifestsAgreeForTwentyWaves()
         {
@@ -113,7 +116,7 @@ namespace FleetSurvival.Tests
                     {
                         Assert.That(wave.Groups.Single().Preset.Id, Is.EqualTo("Fighter-Autocannon"));
                         Assert.That(wave.Count, Is.EqualTo(10));
-                        Assert.That(wave.ActualBr, Is.EqualTo(1000d));
+                        Assert.That(wave.ActualBr, Is.EqualTo(ExpectedFighterRating(10)));
                         Assert.That(wave.TotalReward.ToString(), Is.EqualTo("1200"));
                     }
                     if (seed == ControlSeed)
@@ -145,7 +148,7 @@ namespace FleetSurvival.Tests
             var wave = new WaveGenerator(settings, classes).Generate(ControlSeed, 2);
             Assert.That(wave.Groups.Select(group => group.Class.Hierarchy), Is.EqualTo(new[] { 7, 6, 5, 4, 3, 2, 1 }));
             Assert.That(wave.Groups.Select(group => group.Count), Is.EqualTo(new[] { 62, 31, 16, 8, 4, 2, 2 }));
-            Assert.That(wave.ActualBr, Is.EqualTo(12500d));
+            Assert.That(wave.ActualBr, Is.EqualTo(ExpectedFighterRating(125)));
 
             settings.firstCount = 2;
             settings.initialBudget = 230;
@@ -153,11 +156,11 @@ namespace FleetSurvival.Tests
             var toppedUp = new WaveGenerator(settings, classes).Generate(ControlSeed, 2);
             Assert.That(toppedUp.Groups.Select(group => (group.Class.Hierarchy, group.Count)),
                 Is.EqualTo(new[] { (7, 1), (1, 2) }));
-            Assert.That(toppedUp.ActualBr, Is.EqualTo(300d));
+            Assert.That(toppedUp.ActualBr, Is.EqualTo(ExpectedFighterRating(3)));
 
             settings.initialBudget = 225;
             var belowBand = new WaveGenerator(settings, classes).Generate(ControlSeed, 2);
-            Assert.That(belowBand.ActualBr, Is.EqualTo(200d));
+            Assert.That(belowBand.ActualBr, Is.EqualTo(ExpectedFighterRating(2)));
 
             settings.growthMultiplier = double.NaN;
             Assert.That(() => new WaveGenerator(settings, classes), Throws.InvalidOperationException);

@@ -61,40 +61,40 @@ namespace FleetSurvival.Tests
             Assert.That(shot.Source, Is.EqualTo(lead.Id));
             Assert.That(math.length(shot.Velocity), Is.EqualTo(550d).Within(1e-4));
             Assert.That((shot.Lifetime + Step) * math.length(shot.Velocity), Is.EqualTo(2300d).Within(1e-3));
-            Assert.That(shot.Shield, Is.EqualTo(8f));
-            Assert.That(shot.Hull, Is.EqualTo(1200f));
+            Assert.That(shot.Shield, Is.EqualTo(16f));
+            Assert.That(shot.Hull, Is.EqualTo(2400f));
             Assert.That(run.Flights.Created, Is.EqualTo(2));
             Assert.That(lead.Motor.Snapshot.Resources.WeaponEnergyJoules,
-                Is.EqualTo(5_600_000_000f - 2 * 160_000_000f + 2_800_000f).Within(512f));
-            run.Combat.AdvanceFrame(9 * Step);
+                Is.EqualTo(5_600_000_000f - 2 * 320_000_000f + 2_800_000f).Within(512f));
+            run.Combat.AdvanceFrame(19 * Step);
             Assert.That(FleetMountTests.SourceShots(run, lead).Count(), Is.EqualTo(2));
             run.Combat.AdvanceFrame(Step);
             Assert.That(FleetMountTests.SourceShots(run, lead).Count(), Is.EqualTo(4));
             Assert.That(lead.Motor.Snapshot.Resources.WeaponEnergyJoules,
-                Is.EqualTo(5_600_000_000f - 4 * 160_000_000f + 11 * 2_800_000f).Within(512f));
+                Is.EqualTo(5_600_000_000f - 4 * 320_000_000f + 21 * 2_800_000f).Within(512f));
             Assert.That(Laser.CostJoules / (Laser.IntervalMilliseconds * 0.001d) / 1_000_000d,
                 Is.EqualTo(800d).Within(1e-6));
-            Assert.That(60000 / Laser.IntervalMilliseconds, Is.EqualTo(300));
+            Assert.That(60000 / Laser.IntervalMilliseconds, Is.EqualTo(150));
 
             run.SamplePilot(0, 0, Vector2.zero, 1000f);
             FleetMountTests.Place(run.EnemyFighter, opponentStart);
             Assert.That(run.Combat.QueueDiagnosticHit(lead.Id, shot.Shield, shot.Hull), Is.True);
             Assert.That(run.Combat.QueueDiagnosticHit(run.Frigate.Id, shot.Shield, shot.Hull), Is.True);
             run.Combat.AdvanceFrame(Step);
-            Assert.That(lead.Motor.Snapshot.Resources.Shield, Is.EqualTo(67f));
-            Assert.That(run.Frigate.Motor.Snapshot.Resources.Shield, Is.EqualTo(992f));
+            Assert.That(lead.Motor.Snapshot.Resources.Shield, Is.EqualTo(59f));
+            Assert.That(run.Frigate.Motor.Snapshot.Resources.Shield, Is.EqualTo(984f));
             run.Combat.AdvanceFrame(3d);
-            Assert.That(lead.Motor.Snapshot.Resources.Shield, Is.EqualTo(67f));
-            Assert.That(run.Frigate.Motor.Snapshot.Resources.Shield, Is.EqualTo(992f));
+            Assert.That(lead.Motor.Snapshot.Resources.Shield, Is.EqualTo(59f));
+            Assert.That(run.Frigate.Motor.Snapshot.Resources.Shield, Is.EqualTo(984f));
             run.Combat.AdvanceFrame(Step);
-            Assert.That(lead.Motor.Snapshot.Resources.Shield, Is.EqualTo(67.045f).Within(1e-4f));
-            Assert.That(run.Frigate.Motor.Snapshot.Resources.Shield, Is.EqualTo(992.6f).Within(1e-4f));
+            Assert.That(lead.Motor.Snapshot.Resources.Shield, Is.EqualTo(59.045f).Within(1e-4f));
+            Assert.That(run.Frigate.Motor.Snapshot.Resources.Shield, Is.EqualTo(984.6f).Within(1e-4f));
             run.Combat.AdvanceFrame(2d);
             Assert.That(run.Frigate.Motor.Snapshot.Resources.Shield, Is.EqualTo(1000f));
-            Assert.That(lead.Motor.Snapshot.Resources.Shield, Is.EqualTo(71.545f).Within(1e-4f));
-            Assert.That(lead.Motor.Snapshot.Resources.WeaponEnergyJoules, Is.EqualTo(5_600_000_000f));
-            run.Combat.AdvanceFrame(1.54d);
+            Assert.That(lead.Motor.Snapshot.Resources.Shield, Is.EqualTo(63.545f).Within(1e-4f));
+            run.Combat.AdvanceFrame(5.1d);
             Assert.That(lead.Motor.Snapshot.Resources.Shield, Is.EqualTo(75f));
+            Assert.That(lead.Motor.Snapshot.Resources.WeaponEnergyJoules, Is.EqualTo(5_600_000_000f));
         }
 
         [UnityTest]

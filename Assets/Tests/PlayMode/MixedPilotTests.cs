@@ -257,7 +257,7 @@ namespace FleetSurvival.Tests
                 Assert.That(run.RequestShot(lead.Id), Is.True);
                 arena.Advance(Step);
                 var mount = lead.Battery.Mounts[0];
-                Assert.That(mount.NextShotStep, Is.EqualTo(10));
+                Assert.That(mount.NextShotStep, Is.EqualTo(20));
                 var before = (mount.Target, mount.LocalDirection, mount.NextShotStep, lead.Motor.Snapshot.Resources);
                 Tap(arena, keys, Key.F4);
                 AssertView(arena, MixedView.ThirdPerson, "Pilot camera");

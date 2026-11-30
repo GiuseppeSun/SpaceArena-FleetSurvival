@@ -81,14 +81,14 @@ namespace FleetSurvival.Combat
     {
         internal const float Range = 6376f;
         internal const float Speed = 2561f;
-        internal const int RoundsPerMinute = 142;
+        internal const int RoundsPerMinute = 30;
         internal const double IntervalMilliseconds = 60000.0 / RoundsPerMinute;
         internal const float PowerMegawatts = 278f;
         internal const float CostJoules = (float)(PowerMegawatts * Laser.JoulesPerMegajoule * IntervalMilliseconds / 1000.0);
         internal const double Lifetime = Range / (double)Speed;
-        internal const float ShieldDamagePoints = 3969f;
+        internal const float ShieldDamagePoints = 18_786.6f;
         internal const float ShieldDamageMegajoules = ShieldDamagePoints / 1000f;
-        internal const float HullDamage = 2970f;
+        internal const float HullDamage = 14_058f;
         internal static readonly FixedGun Mount = new(2, Speed, Lifetime, IntervalMilliseconds,
             CostJoules, ShieldDamageMegajoules, HullDamage, ProjectileStyle.Cannon);
     }
@@ -97,11 +97,11 @@ namespace FleetSurvival.Combat
     {
         internal const float Range = 4000f;
         internal const float Speed = 1560f;
-        internal const int RoundsPerMinute = 638;
+        internal const int RoundsPerMinute = 300;
         internal const double IntervalMilliseconds = 60000.0 / RoundsPerMinute;
-        internal const float CostJoules = 138f * Laser.JoulesPerMegajoule;
-        internal const float ShieldDamageMegajoules = 680f / 1000f;
-        internal const float HullDamage = 72f;
+        internal const float CostJoules = 293.48f * Laser.JoulesPerMegajoule;
+        internal const float ShieldDamageMegajoules = 1.4461333f;
+        internal const float HullDamage = 153.12f;
         internal static readonly FixedGun Mount = new(1, Speed, Range / (double)Speed, IntervalMilliseconds,
             CostJoules, ShieldDamageMegajoules, HullDamage, ProjectileStyle.Autocannon);
     }
@@ -111,14 +111,15 @@ namespace FleetSurvival.Combat
         internal const float JoulesPerMegajoule = 1_000_000f;
         internal const float Range = 2300f;
         internal const float Speed = 550f;
-        internal const int IntervalMilliseconds = 200;
+        internal const int RoundsPerMinute = 150;
+        internal const int IntervalMilliseconds = 60_000 / RoundsPerMinute;
         internal const float PowerMegawatts = 800f;
         internal const float CostJoules = PowerMegawatts * JoulesPerMegajoule * IntervalMilliseconds / 1000f;
         internal const double Lifetime = Range / (double)Speed;
-        internal const float ShieldDamagePoints = 8000f;
+        internal const float ShieldDamagePoints = 16_000f;
         // One diagnostic shield damage point removes one kJ of shield energy.
         internal const float ShieldDamageMegajoules = ShieldDamagePoints / 1000f;
-        internal const float HullDamage = 1200f;
+        internal const float HullDamage = 2400f;
         internal static readonly FixedGun Mount = new(1, Speed, Lifetime);
     }
 }

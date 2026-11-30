@@ -9,6 +9,9 @@ namespace FleetSurvival.Tests
 {
     public sealed class SurvivalEconomyTests
     {
+        // Single-precision shell damage is rounded before the unchanged double-precision BR calculation.
+        internal const double StarterFighterRating = 99.999997602203607d;
+
         [Test]
         public void RatingUsesFinalStatsAndAllInstalledWeapons()
         {
@@ -18,8 +21,9 @@ namespace FleetSurvival.Tests
             var stats = lead.Motor.Snapshot.Stats;
             var light = lead.Rating;
             var heavy = run.DiagnosticHeavyRating;
-            Assert.That(light.Actual, Is.EqualTo(100d));
-            Assert.That(new[] { light.Firepower, light.Durability, light.Mobility }, Is.All.EqualTo(1d));
+            Assert.That(light.Actual, Is.EqualTo(StarterFighterRating));
+            Assert.That(light.Firepower, Is.EqualTo(0.9999999520440721d).Within(1e-12));
+            Assert.That(new[] { light.Durability, light.Mobility }, Is.All.EqualTo(1d));
             Assert.That(light.Energy, Is.EqualTo(0.2226159647d).Within(1e-9));
             Assert.That(heavy.Actual, Is.EqualTo(7804.02175d).Within(0.0001d));
             Assert.That(heavy.Energy, Is.EqualTo(0.760239966d).Within(1e-8));
@@ -47,7 +51,7 @@ namespace FleetSurvival.Tests
             var upgraded = ShipStats.Calculate(new ShipConfiguration(catalog, configuration.Hull.Id, shieldUpgrade.Id));
             var higher = calculator.Calculate(upgraded, FleetMounts.AutocannonLight);
             Assert.That(higher.Firepower, Is.EqualTo(light.Firepower));
-            Assert.That(higher.Actual, Is.EqualTo(114d).Within(1e-10));
+            Assert.That(higher.Actual, Is.EqualTo(StarterFighterRating + 14d).Within(1e-10));
 
             var noEnergy = ShipStats.Calculate(new ShipConfiguration(catalog, configuration.Hull.Id));
             var powered = FleetMounts.AutocannonLight[0];

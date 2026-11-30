@@ -106,7 +106,7 @@ namespace FleetSurvival.Tests
             Assert.That(equipment.Stock.All(item => item.Location == EquipmentLocation.Stock), Is.True);
             Assert.That(fighter.Motor.Snapshot.Stats, Is.EqualTo(originalStats));
             Assert.That(fighter.Battery.Mounts.Single().Spec.Gun, Is.EqualTo(originalGun));
-            Assert.That(fighter.Rating.Actual, Is.EqualTo(100d));
+            Assert.That(fighter.Rating.Actual, Is.EqualTo(SurvivalEconomyTests.StarterFighterRating));
             Assert.That(run.EndRun(), Is.True);
 
             using var fresh = new MixedRun(MixedLane.Survival);
