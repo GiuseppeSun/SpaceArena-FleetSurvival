@@ -99,7 +99,7 @@ foreach ($count in $Ships) {
             $run.graphicsApi -ne 'Direct3D12' -or $run.development -ne [bool]$Development -or
             $run.vSync -ne 0 -or $run.frameLimit -ne -1 -or
             $run.cameraPosition -ne '(2600.000, 6600.000, 0.000)' -or
-            $run.cameraRotation -ne '(0.38357, -0.59960, 0.39686, 0.57953)') {
+            $run.cameraRotation -ne '(0.39796, -0.58449, 0.39796, 0.58449)') {
             throw "Unexpected B04 status or settings. See $directory"
         }
         if (($Profile -and !(Test-Path -LiteralPath (Join-Path $directory 'profile.csv'))) -or
