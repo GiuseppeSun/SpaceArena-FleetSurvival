@@ -86,7 +86,7 @@ def summarize(directory):
         **utilization(directory, wall),
     }
     alloc = mem[-1].get("main_thread_allocated")
-    if alloc is not None:
+    if alloc is not None and int(alloc) > int(mem[0]["main_thread_allocated"]):
         allocated = int(alloc) - int(mem[0]["main_thread_allocated"])
         data["main_thread_alloc_mib_per_s"] = round(allocated / (wall * 2**20), 4)
         data["main_thread_alloc_mib_per_1000_ticks"] = round(allocated / (len(ticks) * 2**20) * 1000, 4)
@@ -99,6 +99,11 @@ def summarize(directory):
         data["profile_ms_per_tick"] = {
             row["section"]: round(int(row["clock_ticks"]) * ms / len(ticks), 4) for row in rows(profile)
         }
+    allocations = directory / "allocations.csv"
+    if allocations.exists():
+        sample = rows(allocations)[0]
+        data["development_gc_mib_per_1000_ticks"] = round(int(sample["bytes"]) * 1000 / (len(ticks) * 2**20), 4)
+        data["development_gc_kib_per_frame"] = round(int(sample["bytes"]) / (int(sample["frames"]) * 2**10), 4)
     return data
 
 

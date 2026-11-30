@@ -6,6 +6,9 @@ using FleetSurvival.Core;
 using FleetSurvival.Movement;
 using UnityEngine;
 using UnityEngine.Profiling;
+#if DEVELOPMENT_BUILD
+using Unity.Profiling;
+#endif
 using Clock = System.Diagnostics.Stopwatch;
 using Debug = UnityEngine.Debug;
 
@@ -25,6 +28,11 @@ namespace FleetSurvival.Combat
         private readonly List<(long wall, int step, ulong timestamp, double ms)> gpu;
         private readonly List<string> errors = new();
         private readonly FleetBenchmarkDigest audit;
+#if DEVELOPMENT_BUILD
+        private ProfilerRecorder managedAllocations;
+        private long managedAllocationBytes;
+        private int managedAllocationFrames;
+#endif
         private long started, presentation, nextMemory;
         private ulong lastGpuTimestamp;
         private int firstStep, finalStep, reportedMinute;
@@ -92,6 +100,10 @@ namespace FleetSurvival.Combat
                 finalStep = options.ResearchSteps;
             if (options.ResearchAudit)
                 audit = new FleetBenchmarkDigest(finalStep);
+#if DEVELOPMENT_BUILD
+            if (options.IsAcceptanceLoad)
+                managedAllocations = ProfilerRecorder.StartNew(ProfilerCategory.Memory, "GC Allocated In Frame");
+#endif
             wallLimit = endurance ? 1200 : 180;
             ticks = new List<TickSample>(endurance ? EnduranceTicks : 5000);
             int frameCapacity = endurance ? 120000 : 16000;
@@ -126,6 +138,13 @@ namespace FleetSurvival.Combat
                 int step = run.Combat.Movement.StepNumber;
                 frames.Add((elapsed, step, presentation));
                 presentation = 0;
+#if DEVELOPMENT_BUILD
+                if (managedAllocations.Valid && managedAllocations.Count > 0)
+                {
+                    managedAllocationBytes += managedAllocations.LastValue;
+                    managedAllocationFrames++;
+                }
+#endif
                 if (options.Visible && FrameTimingManager.GetLatestTimings(1, gpuTiming) != 0)
                 {
                     var timing = gpuTiming[0];
@@ -303,6 +322,14 @@ namespace FleetSurvival.Combat
                 using var file = Create("audit.csv");
                 audit.Save(file);
             }
+#if DEVELOPMENT_BUILD
+            if (managedAllocationFrames > 0)
+            {
+                using var file = Create("allocations.csv");
+                file.WriteLine("frames,bytes");
+                file.WriteLine(FormattableString.Invariant($"{managedAllocationFrames},{managedAllocationBytes}"));
+            }
+#endif
 #if FS_TECH_01_PROFILE
             if (options.ResearchProfile)
             {
@@ -357,6 +384,10 @@ namespace FleetSurvival.Combat
 
         public void Dispose()
         {
+#if DEVELOPMENT_BUILD
+            if (managedAllocations.Valid)
+                managedAllocations.Dispose();
+#endif
 #if FS_TECH_01_PROFILE
             if (options.ResearchProfile)
                 FleetTechProbe.Stop();

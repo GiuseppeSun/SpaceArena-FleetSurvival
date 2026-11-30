@@ -5,7 +5,8 @@ param(
     [int]$Seed = 41,
     [int]$Steps = 0,
     [switch]$Profile,
-    [switch]$Audit
+    [switch]$Audit,
+    [switch]$Development
 )
 
 $ErrorActionPreference = 'Stop'
@@ -95,11 +96,13 @@ foreach ($count in $Ships) {
         $expectedSteps = if ($Steps) { $Steps } else { 15000 }
         if ($run.status -ne 'complete' -or $run.lastStep -ne $expectedSteps -or $run.seed -ne $Seed -or
             $run.ships -ne $count -or $run.width -ne 1920 -or $run.height -ne 1080 -or
-            $run.graphicsApi -ne 'Direct3D12' -or $run.development -or $run.vSync -ne 0 -or $run.frameLimit -ne -1) {
+            $run.graphicsApi -ne 'Direct3D12' -or $run.development -ne [bool]$Development -or
+            $run.vSync -ne 0 -or $run.frameLimit -ne -1) {
             throw "Unexpected B04 status or settings. See $directory"
         }
         if (($Profile -and !(Test-Path -LiteralPath (Join-Path $directory 'profile.csv'))) -or
-            ($Audit -and !(Test-Path -LiteralPath (Join-Path $directory 'audit.csv')))) {
+            ($Audit -and !(Test-Path -LiteralPath (Join-Path $directory 'audit.csv'))) -or
+            ($Development -and !(Test-Path -LiteralPath (Join-Path $directory 'allocations.csv')))) {
             throw "Requested instrumentation output is missing. See $directory"
         }
         Write-Output "Load-$count completed ($($run.lastStep) ticks)."

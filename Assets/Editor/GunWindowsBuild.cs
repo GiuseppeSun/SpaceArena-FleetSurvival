@@ -58,9 +58,15 @@ namespace FleetSurvival.Editor
         public static void BuildTech01Profile() => BuildAt("FS-TECH-01-Profile", "Assets/Scenes/SurvivalArena.unity",
             "FS_P2_11_PLAYER", "FS_TECH_01_PROFILE");
 
+        public static void BuildTech01Allocations() => BuildAt("FS-TECH-01-Allocations", "Assets/Scenes/SurvivalArena.unity",
+            BuildOptions.StrictMode | BuildOptions.Development, "FS_P2_11_PLAYER");
+
         public static void BuildP2Command() => BuildAt("FS-P2-09", "Assets/Scenes/SurvivalArena.unity");
 
-        private static void BuildAt(string stage, string startupScene, params string[] defines)
+        private static void BuildAt(string stage, string startupScene, params string[] defines) =>
+            BuildAt(stage, startupScene, BuildOptions.StrictMode, defines);
+
+        private static void BuildAt(string stage, string startupScene, BuildOptions options, params string[] defines)
         {
             if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.StandaloneWindows64 ||
                 PlayerSettings.GetScriptingBackend(NamedBuildTarget.Standalone) != ScriptingImplementation.Mono2x ||
@@ -85,7 +91,7 @@ namespace FleetSurvival.Editor
                     scenes = scenes.ToArray(),
                     locationPathName = output,
                     target = BuildTarget.StandaloneWindows64,
-                    options = BuildOptions.StrictMode,
+                    options = options,
                     extraScriptingDefines = defines
                 }).summary;
             }

@@ -11,7 +11,8 @@ SETTINGS = (
     "fixedStepMs", "cellMetres", "seed", "cameraPosition", "cameraRotation", "arenaRadius",
     "renderScale", "dense", "replenish", "visible", "development",
 )
-WORKLOAD = ("step", "fired", "finished", "active", "ships", "mounts", "hits", "blocks", "lost", "replaced", "contacts")
+WORKLOAD = ("step", "fired", "finished", "active", "ships", "mounts", "hits", "blocks", "lost", "replaced",
+            "contacts", "raw", "exact")
 
 
 def verify(before_path, after_path):
