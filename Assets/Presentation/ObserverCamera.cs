@@ -40,6 +40,7 @@ namespace FleetSurvival.Presentation
         public Func<Vector2, bool> BlockPointer { get; set; }
         public bool ExternalViewCommands { get; set; }
         public Func<bool> AllowRotation { get; set; }
+        public bool InputSuspended { get; set; }
 
 
         public void SetTarget(CameraTarget target)
@@ -91,6 +92,11 @@ namespace FleetSurvival.Presentation
 
         private void LateUpdate()
         {
+            if (InputSuspended)
+            {
+                UpdateFieldOfView();
+                return;
+            }
             var command = input.Read();
             if (BlockPointer != null && Mouse.current is { } mouse)
             {

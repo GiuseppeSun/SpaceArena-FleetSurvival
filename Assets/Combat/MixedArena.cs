@@ -86,6 +86,7 @@ namespace FleetSurvival.Combat
             observer = observerView.gameObject.AddComponent<ObserverCamera>();
             observer.BlockPointer = PointerOverSurvivalUi;
             observer.AllowRotation = AllowObserverRotation;
+            observer.InputSuspended = load?.IsAcceptanceLoad == true;
             pilotCamera = new MixedPilotCamera(CreateCamera("Pilot camera"));
             pilotCamera.View.enabled = false;
             if (Visible && skyboxShader != null)
