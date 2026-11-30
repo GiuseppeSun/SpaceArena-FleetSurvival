@@ -326,8 +326,8 @@ namespace FleetSurvival.Tests
             Assert.That(battery.Mounts[0].Target.IsValid, Is.False);
             foreach (var ally in new[] { light, heavy })
             {
-                battery.Track(2, source.Kinematics, own, target, new[] { target, ally }, CombatTask.Engage,
-                    RemoteObstacle, ShotOrigin.Manual, true);
+                battery.Track(2, source.Kinematics, own, target, new[] { target, ally }, default, CombatTask.Engage,
+                    RemoteObstacle, true);
                 Assert.That(battery.Mounts[0].ReadySince, Is.EqualTo(2));
                 var flights = Flights(combat);
                 flights.Spawn(source.Id, ShipSide.Player, ShotOrigin.Manual, default, default,
@@ -344,6 +344,28 @@ namespace FleetSurvival.Tests
                 Assert.That(flights.Events[0].Target, Is.EqualTo(stranger.Id));
                 Assert.That(flights.Events[0].Reason, Is.EqualTo(EndReason.Hit));
             }
+        }
+
+        [Test]
+        public void SharedFiringBlockersExcludeTheShooterAndRefreshBeforeTheNextTick()
+        {
+            var hull = new CombatContact(new InstanceId(1), ShipSide.Player, ShipContactClass.Large,
+                Vector3.forward * 200f, Vector3.zero, 8f, 21f, true);
+            var ally = new CombatContact(new InstanceId(2), hull.Side, hull.Class,
+                hull.Position, hull.Velocity, hull.Radius, hull.HalfLength, true);
+            var dead = new CombatContact(ally.Id, ally.Side, ally.Class, ally.Position, ally.Velocity,
+                ally.Radius, ally.HalfLength, false);
+            var enemy = Enemy(100, Vector3.forward * 600f);
+            var blockers = new CombatBlockers();
+            bool Clear() => CombatTargeting.HasFiringLine(Vector3.zero, Vector3.forward * Laser.Speed,
+                enemy, Spec(1).Gun, blockers.For(hull.Side), RemoteObstacle, source: hull.Id);
+
+            blockers.Refresh(new[] { hull, enemy });
+            Assert.That(Clear(), Is.True);
+            blockers.Refresh(new[] { hull, ally, enemy });
+            Assert.That(Clear(), Is.False);
+            blockers.Refresh(new[] { hull, dead, enemy });
+            Assert.That(Clear(), Is.True);
         }
 
         [Test]
@@ -442,8 +464,13 @@ namespace FleetSurvival.Tests
             new(new InstanceId(id), ShipSide.Enemy, ShipContactClass.Small, position, velocity, 2.5f, 7.5f, available);
 
         private static void Track(int step, ShipKinematics pose, CombatContact own, CombatContact primary,
-            CombatContact[] contacts, WeaponBattery battery) =>
-            battery.Track(step, pose, own, primary, contacts, CombatTask.Engage, RemoteObstacle, ShotOrigin.Automatic, true);
+            CombatContact[] contacts, WeaponBattery battery)
+        {
+            var blockers = new CombatBlockers();
+            blockers.Refresh(contacts);
+            battery.Track(step, pose, own, primary, contacts, blockers.For(own.Side), CombatTask.Engage,
+                RemoteObstacle, true);
+        }
 
         private static ProjectileRun Flights(CombatRun combat) =>
             new(16, 2, combat.Movement.RunIds, Algorithm.Grid, 128);

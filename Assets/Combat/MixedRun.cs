@@ -151,6 +151,7 @@ namespace FleetSurvival.Combat
         private readonly Dictionary<InstanceId, Participant> byId = new();
         private ShipSnapshot[] starts;
         private CombatContact[] contacts;
+        private readonly CombatBlockers firingBlockers;
         private Body[] bodies;
         private readonly Body diagnosticBase;
         private readonly Bounds obstacle;
@@ -170,6 +171,8 @@ namespace FleetSurvival.Combat
             if (diagnosticAlliedFighters != null && Survival == null)
                 throw new ArgumentException("Diagnostic allies require a survival run.", nameof(diagnosticAlliedFighters));
             usesLaser = lane is MixedLane.Autonomous or MixedLane.Survival;
+            if (usesLaser)
+                firingBlockers = new CombatBlockers();
             mixedWeapons = Survival != null || load?.MixedWeapons == true;
             if (load.HasValue && lane != MixedLane.Autonomous)
                 throw new ArgumentException("A load profile requires the autonomous lane.", nameof(load));
@@ -722,6 +725,8 @@ namespace FleetSurvival.Combat
 #if FS_TECH_01_PROFILE
             snapshotProbe.Dispose();
 #endif
+            if (contacts != null)
+                firingBlockers.Refresh(contacts);
             float phase = (float)(step * MovementSimulation.StepSeconds * 0.55);
             for (int i = 0; i < participants.Length; i++)
             {
@@ -756,8 +761,8 @@ namespace FleetSurvival.Combat
             if (participant.Stationary)
             {
                 var target = CombatTargeting.Select(own, default, contacts, CombatTask.DefendArea, obstacle.center);
-                participant.Battery.Track(step, source.Kinematics, own, target, contacts, CombatTask.DefendArea,
-                    obstacle, ShotOrigin.Automatic, true, ArenaRadius);
+                participant.Battery.Track(step, source.Kinematics, own, target, contacts, firingBlockers.For(own.Side),
+                    CombatTask.DefendArea, obstacle, true, ArenaRadius);
                 participant.Battery.Resolve(Combat, Flights, source, ShotOrigin.Automatic, step);
                 return;
             }
@@ -825,8 +830,9 @@ namespace FleetSurvival.Combat
                 return;
             bool manual = piloted && participant.Class == ShipContactClass.Small;
             var origin = manual ? ShotOrigin.Manual : ShotOrigin.Automatic;
-            participant.Battery.Track(step, source.Kinematics, own, primary, contacts, ai.Task, obstacle,
-                origin, !manual || requested || pilotFlight.TriggerHeld, ArenaRadius,
+            participant.Battery.Track(step, source.Kinematics, own, primary, contacts,
+                manual ? default : firingBlockers.For(own.Side), ai.Task, obstacle,
+                !manual || requested || pilotFlight.TriggerHeld, ArenaRadius,
                 ai.Order is { Kind: FleetOrderKind.AttackTarget } && !ai.Protecting);
             participant.Battery.Resolve(Combat, Flights, source, origin, step);
             if (MeasureSubsystems)

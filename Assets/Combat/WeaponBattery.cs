@@ -52,11 +52,10 @@ namespace FleetSurvival.Combat
         internal readonly WeaponMount[] Mounts;
         internal readonly int InstallationCount, ProjectileSlots;
         private Candidate[] candidates;
-        private CombatContact[] blockers;
         private readonly Request[] requests;
         private readonly int mainTier;
         private readonly float searchRange;
-        private int candidateCount, blockerCount, requestCount, nextSearch;
+        private int candidateCount, requestCount, nextSearch;
 
         internal WeaponBattery(ReadOnlySpan<WeaponMountSpec> specs, int contactCapacity,
             WeaponMount[] previousByMount = null, int? installedAt = null)
@@ -64,7 +63,6 @@ namespace FleetSurvival.Combat
             Mounts = new WeaponMount[specs.Length];
             requests = new Request[specs.Length];
             candidates = new Candidate[contactCapacity];
-            blockers = new CombatContact[contactCapacity];
             for (int i = 0; i < specs.Length; i++)
             {
                 Mounts[i] = new WeaponMount(specs[i], previousByMount?[i], installedAt);
@@ -79,34 +77,18 @@ namespace FleetSurvival.Combat
         }
 
         internal void Track(int step, in ShipKinematics pose, in CombatContact own, in CombatContact primary,
-            ReadOnlySpan<CombatContact> contacts, CombatTask task, Bounds obstacle, ShotOrigin origin, bool trigger,
+            ReadOnlySpan<CombatContact> contacts, ReadOnlySpan<CombatContact> alliedBlockers,
+            CombatTask task, Bounds obstacle, bool trigger,
             double arenaRadius = ContinuousContact.Arena, bool directPrimary = false)
         {
             if (contacts.Length > candidates.Length)
-            {
                 Array.Resize(ref candidates, contacts.Length);
-                Array.Resize(ref blockers, contacts.Length);
-            }
             if (step >= nextSearch)
             {
                 RefreshCandidates(own, contacts, task, obstacle);
                 nextSearch = step + FleetCombatAi.TacticalTicks;
             }
 
-            blockerCount = 0;
-            if (origin == ShotOrigin.Automatic)
-            {
-#if FS_TECH_01_PROFILE
-                using var probe = new FleetTechProbe(FleetTechProbe.Section.BlockerCollection);
-#endif
-                // Large allies can block automatic fire. Use their current positions for permission on this tick.
-                foreach (ref readonly var contact in contacts)
-                    if (contact.Available && contact.Id != own.Id && contact.Side == own.Side &&
-                        contact.Class == ShipContactClass.Large && !contact.StationaryBase)
-                        blockers[blockerCount++] = contact;
-            }
-
-            var alliedBlockers = blockers.AsSpan(0, blockerCount);
             requestCount = 0;
             for (int i = 0; i < Mounts.Length; i++)
             {
@@ -141,7 +123,8 @@ namespace FleetSurvival.Combat
                 var actual = frame * mount.LocalDirection;
                 mount.CheckActualLine(ClearsBarrel(own, pivot, actual, spec.BarrelLength, obstacle) &&
                     CombatTargeting.HasFiringLine(pivot + actual * spec.BarrelLength,
-                    pose.LinearVelocity + actual * spec.Gun.Speed, target, spec.Gun, alliedBlockers, obstacle, arenaRadius));
+                    pose.LinearVelocity + actual * spec.Gun.Speed, target, spec.Gun, alliedBlockers, obstacle, arenaRadius,
+                    own.Id));
                 if (mount.ReadySince >= 0)
                 {
                     int priority = spec.Gun.Tier == mainTier ? (target.Id == primary.Id ? 0 : 1) : 2;
@@ -211,7 +194,8 @@ namespace FleetSurvival.Combat
             aim = Quaternion.Inverse(frame) * solution.Direction;
             return spec.Contains(aim) && ClearsBarrel(own, pivot, solution.Direction, spec.BarrelLength, obstacle) &&
                 CombatTargeting.HasFiringLine(pivot + solution.Direction * spec.BarrelLength,
-                pose.LinearVelocity + solution.Direction * spec.Gun.Speed, target, spec.Gun, blockers, obstacle, arenaRadius);
+                pose.LinearVelocity + solution.Direction * spec.Gun.Speed, target, spec.Gun, blockers, obstacle, arenaRadius,
+                own.Id);
         }
     }
 }

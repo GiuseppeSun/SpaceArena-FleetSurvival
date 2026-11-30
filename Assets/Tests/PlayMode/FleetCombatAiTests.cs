@@ -253,8 +253,7 @@ namespace FleetSurvival.Tests
                 var own = CombatContact.Observe(ship, ShipContactClass.Small);
                 var command = ai.Update(step, ship, own, contacts, target, RemoteObstacle);
                 fighter.Command = command;
-                battery.Track(step, ship.Kinematics, own, target, contacts, ai.Task, RemoteObstacle,
-                    ShotOrigin.Automatic, true);
+                battery.Track(step, ship.Kinematics, own, target, contacts, default, ai.Task, RemoteObstacle, true);
                 Assert.That(command.Translation.x, Is.Zero);
                 Assert.That(command.Translation.y, Is.Zero);
                 if (ai.Maneuver != states[^1])

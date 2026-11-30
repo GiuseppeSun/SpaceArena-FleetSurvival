@@ -204,8 +204,8 @@ namespace FleetSurvival.Tests
             var own = CombatContact.Observe(before, lead.Class);
             var target = new CombatContact(new InstanceId(900), ShipSide.Enemy, ShipContactClass.Small,
                 own.Position + new Vector3(0, 1.25f, 500), Vector3.zero, 2.5f, 7.5f, true);
-            lead.Battery.Track(0, before.Kinematics, own, target, new[] { target }, CombatTask.DefendArea,
-                new Bounds(Vector3.zero, Vector3.one), ShotOrigin.Manual, true);
+            lead.Battery.Track(0, before.Kinematics, own, target, new[] { target }, default, CombatTask.DefendArea,
+                new Bounds(Vector3.zero, Vector3.one), true);
             lead.Battery.Resolve(combat, run.Flights, before, ShotOrigin.Manual, 0);
             Assert.That(run.Flights.Count, Is.EqualTo(1));
             var oldShot = run.Flights.At(0);

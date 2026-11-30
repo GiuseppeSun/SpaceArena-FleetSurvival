@@ -52,6 +52,40 @@ namespace FleetSurvival.Combat
         }
     }
 
+    internal sealed class CombatBlockers
+    {
+        private CombatContact[] player = Array.Empty<CombatContact>();
+        private CombatContact[] enemy = Array.Empty<CombatContact>();
+        private int playerCount, enemyCount;
+
+        internal void Refresh(ReadOnlySpan<CombatContact> contacts)
+        {
+#if FS_TECH_01_PROFILE
+            using var probe = new FleetTechProbe(FleetTechProbe.Section.BlockerCollection);
+#endif
+            playerCount = enemyCount = 0;
+            foreach (ref readonly var contact in contacts)
+            {
+                if (!contact.Available || contact.Class != ShipContactClass.Large || contact.StationaryBase)
+                    continue;
+                if (contact.Side == ShipSide.Player)
+                    Append(ref player, ref playerCount, contact);
+                else
+                    Append(ref enemy, ref enemyCount, contact);
+            }
+        }
+
+        internal ReadOnlySpan<CombatContact> For(ShipSide side) =>
+            side == ShipSide.Player ? player.AsSpan(0, playerCount) : enemy.AsSpan(0, enemyCount);
+
+        private static void Append(ref CombatContact[] buffer, ref int count, in CombatContact contact)
+        {
+            if (count == buffer.Length)
+                Array.Resize(ref buffer, Math.Max(4, checked(buffer.Length * 2)));
+            buffer[count++] = contact;
+        }
+    }
+
     internal static class CombatTargeting
     {
         internal static CombatContact Select(CombatContact own, InstanceId current, ReadOnlySpan<CombatContact> contacts,
@@ -89,7 +123,8 @@ namespace FleetSurvival.Combat
         }
 
         internal static bool HasFiringLine(Vector3 muzzle, Vector3 velocity, in CombatContact target,
-            FixedGun gun, ReadOnlySpan<CombatContact> blockers, Bounds obstacle, double arenaRadius = ContinuousContact.Arena)
+            FixedGun gun, ReadOnlySpan<CombatContact> blockers, Bounds obstacle,
+            double arenaRadius = ContinuousContact.Arena, InstanceId source = default)
         {
 #if FS_TECH_01_PROFILE
             using var probe = new FleetTechProbe(FleetTechProbe.Section.FiringLine);
@@ -122,7 +157,7 @@ namespace FleetSurvival.Combat
             }
             foreach (ref readonly var contact in blockers)
                 if (contact.Available && CombatNavigation.CrossesSphere(muzzle - contact.Position,
-                    (velocity - contact.Velocity) * time, contact.HalfLength))
+                    (velocity - contact.Velocity) * time, contact.HalfLength) && (!source.IsValid || contact.Id != source))
                     return false;
             return true;
         }
