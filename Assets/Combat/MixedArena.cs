@@ -41,13 +41,15 @@ namespace FleetSurvival.Combat
         private bool showTrails = true;
         private FleetLoadOptions load;
         private FleetBenchmark benchmark;
+        private SurvivalTrial trial;
+        private SurvivalTrialOptions trialOptions;
         private SimulationTime simulationTime;
         internal MemoryPressure ResourcePressure { private get; set; } = new();
         private Action advanceStep;
         private bool showTimeTests, simulatedMemory;
         private float workMilliseconds, simulatedMilliseconds;
         private float repairFraction = 1f;
-        private bool AdaptiveTime => benchmark == null || load.Scenario == "P1-06";
+        private bool AdaptiveTime => benchmark == null || load.Scenario == "P1-06" || load.IsAcceptanceLoad;
         internal SimulationTime TimeControl => simulationTime;
         private string loadReadout;
         private double lastReadout, lastGameTime, lastTickMs;
@@ -76,6 +78,8 @@ namespace FleetSurvival.Combat
                 var arguments = Environment.GetCommandLineArgs();
                 bool b04 = Array.IndexOf(arguments, "-fleet-b04") >= 0;
                 load = FleetLoadOptions.FromArguments(arguments, defaultLoad, continuousByDefault || b04);
+                if (survivalGame && load == null)
+                    trialOptions = SurvivalTrialOptions.FromArguments(arguments);
             }
             observerView = CreateCamera("Observer camera");
             PlaceObserver(autonomousBattle);
@@ -129,7 +133,7 @@ namespace FleetSurvival.Combat
             }
             SetView(MixedView.Observer);
             ClearLane();
-            run = new MixedRun(lane, lane == MixedLane.Autonomous ? load?.Profile : null);
+            run = new MixedRun(lane, lane == MixedLane.Autonomous ? load?.Profile : null, trialOptions?.Seed);
             fleetRightsHud = run.FleetRights == null ? null : new FleetRightsHud();
             equipmentHud = run.Equipment == null ? null : new EquipmentStockHud();
             loadoutHud = run.Loadouts == null ? null : new EquipmentLoadoutHud();
@@ -142,7 +146,7 @@ namespace FleetSurvival.Combat
             repairFraction = 1f;
             advanceStep = run.Combat.AdvanceStep;
             if (load?.IsBenchmark == true)
-                benchmark = new FleetBenchmark(run, load);
+                benchmark = new FleetBenchmark(run, load, observerView.transform);
             if (AdaptiveTime)
             {
                 run.Combat.Movement.MeasureStep += MeasureAdaptiveStep;
@@ -154,6 +158,8 @@ namespace FleetSurvival.Combat
                     ApplyPause();
                 }
             }
+            if (trialOptions != null && run.Survival != null)
+                trial = new SurvivalTrial(run, trialOptions);
             loadReadout = null;
             lastReadout = Time.unscaledTimeAsDouble;
             lastReadoutFrame = Time.frameCount;
@@ -221,6 +227,20 @@ namespace FleetSurvival.Combat
 
         private void Update()
         {
+            if (trial != null)
+            {
+                try
+                {
+                    if (trial.BeforeFrame())
+                        Advance(Time.timeScale == 0 ? 0 : Time.unscaledDeltaTime);
+                }
+                catch (Exception exception)
+                {
+                    trial.Fail(exception);
+                }
+                return;
+            }
+
             if (benchmark == null)
             {
                 Advance(Time.timeScale == 0 ? 0 : Time.unscaledDeltaTime);
@@ -232,6 +252,7 @@ namespace FleetSurvival.Combat
             try
             {
                 Advance(AdaptiveTime ? Time.unscaledDeltaTime : benchmark.LimitDelta(Time.deltaTime));
+                benchmark.RecordFrameLimit(simulationTime.CpuLimited);
             }
             catch (Exception exception)
             {
@@ -246,9 +267,14 @@ namespace FleetSurvival.Combat
             {
                 simulationTime.EnterMemoryPause();
                 ApplyPause();
+                if (load?.IsAcceptanceLoad == true)
+                {
+                    benchmark.MemoryPause();
+                    return;
+                }
                 benchmark?.Fail(new InvalidOperationException("Critical system commit availability."));
             }
-            if (focused && benchmark == null)
+            if (focused && benchmark == null && trial == null)
             {
                 ReadTimeControls();
                 if (Visible)
@@ -793,6 +819,8 @@ namespace FleetSurvival.Combat
         {
             if (run == null)
                 return;
+            trial?.Dispose();
+            trial = null;
             benchmark?.Dispose();
             benchmark = null;
             run.Combat.Damaged -= OnDamage;

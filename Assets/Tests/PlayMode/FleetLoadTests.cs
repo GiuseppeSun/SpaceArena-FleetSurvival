@@ -11,6 +11,21 @@ namespace FleetSurvival.Tests
 {
     public sealed class FleetLoadTests
     {
+        [TestCase(100)]
+        [TestCase(200)]
+        [TestCase(500)]
+        [TestCase(1000)]
+        public void AcceptanceLoadUsesTheB04RosterAndSeed(int ships)
+        {
+            var options = FleetLoadOptions.FromArguments(
+                new[] { "-fleet-benchmark", $"Load-{ships}", "-fleet-results", "Benchmark" }, false);
+            Assert.That(options.IsAcceptanceLoad && options.Profile.Replenish &&
+                options.Profile.RandomSpawn && options.Profile.MixedWeapons, Is.True);
+            Assert.That(options.Profile.SpawnSeed, Is.EqualTo(41));
+            Assert.That(options.Profile.PerSide.Fighters, Is.EqualTo(ships * 4 / 10));
+            Assert.That(options.Profile.PerSide.Frigates, Is.EqualTo(ships / 10));
+        }
+
         [TestCase(100, 260)]
         [TestCase(500, 1300)]
         public void NominalLoadHasEqualFleetsWithExactCentresAndExistingMounts(int count, int mounts)

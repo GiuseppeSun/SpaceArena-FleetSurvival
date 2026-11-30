@@ -206,6 +206,27 @@ namespace FleetSurvival.Tests
         }
 
         [Test]
+        public void BaseDestroyedDuringFinalWaveStopsTheRunWithoutCompletionBonus()
+        {
+            using var run = new MixedRun(MixedLane.Survival, survivalSeed: 41, diagnosticWaveNumber: 20);
+            var survival = run.Survival;
+            Assert.That(survival.Wave.IsFinal, Is.True);
+            Assert.That(run.StartBattle(), Is.True);
+            run.Combat.AdvanceStep();
+            Kill(run, run.BaseId);
+            run.Combat.AdvanceStep();
+
+            Assert.That(survival.End, Is.EqualTo(RunEnd.Defeat));
+            Assert.That(survival.Battle.Remaining, Is.EqualTo(survival.Battle.Total));
+            Assert.That(survival.Economy.CompletionIncome, Is.Zero);
+            Assert.That(survival.Economy.KillIncome, Is.Zero);
+            int stopped = run.Combat.Movement.StepNumber;
+            run.Combat.AdvanceFrame(5);
+            Assert.That(run.Combat.Movement.StepNumber, Is.EqualTo(stopped));
+            Assert.That(run.Allows(RunAction.NewRun), Is.True);
+        }
+
+        [Test]
         public void AShotFromTheCompletedWaveCanDestroyTheBaseDuringPreparation()
         {
             using var run = NewRun();

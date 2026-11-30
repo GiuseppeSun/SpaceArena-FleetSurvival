@@ -264,6 +264,79 @@ namespace FleetSurvival.Tests
             Assert.That(run.Combat.Movement.StepNumber, Is.EqualTo(terminalStep));
         }
 
+        [UnityTest]
+        public IEnumerator RestartAfterVictoryDefeatAndVoluntaryEndCreatesAnEmptyRun()
+        {
+            var scene = EditorSceneManager.LoadSceneInPlayMode("Assets/Scenes/SurvivalArena.unity",
+                new LoadSceneParameters(LoadSceneMode.Additive));
+            yield return new WaitUntil(() => scene.isLoaded);
+            try
+            {
+                var arena = scene.GetRootGameObjects().Single().GetComponent<MixedArena>();
+                foreach (var end in new[] { RunEnd.Victory, RunEnd.Defeat, RunEnd.VoluntaryEnd })
+                {
+                    var old = arena.Run;
+                    var hull = old.Lead.Motor.Snapshot.HullId;
+                    var laser = new DefinitionId("equipment.weapon.laser");
+                    var cannon = new DefinitionId("equipment.weapon.cannon");
+                    Assert.That(old.Equipment.RequestCraft(System.Guid.NewGuid(), laser), Is.EqualTo(CraftResult.Crafted));
+                    var draft = old.Loadouts.BeginDraft(hull);
+                    Assert.That(old.Loadouts.Assign(draft, 0, old.Equipment.Stock.Single()), Is.True);
+                    Assert.That(old.Loadouts.Apply(draft), Is.EqualTo(RefitAvailability.Available));
+                    Assert.That(old.Command.SetGeneral(new FleetOrder(FleetOrderKind.AttackEnemies)), Is.True);
+                    old.Command.Select(old.Lead.Id);
+                    if (end == RunEnd.VoluntaryEnd)
+                        Assert.That(old.EndRun(), Is.True);
+                    else if (end == RunEnd.Defeat)
+                    {
+                        Assert.That(old.StartBattle(), Is.True);
+                        Defeat(old, old.DreadnoughtUnit);
+                        old.Combat.AdvanceStep();
+                    }
+                    else
+                    {
+                        for (int number = 1; number <= 20; number++)
+                        {
+                            Assert.That(old.StartBattle(), Is.True);
+                            old.Combat.AdvanceStep();
+                            foreach (var entry in old.Survival.Battle.Roster)
+                            {
+                                Assert.That(old.TryGetLiving(entry.Ship, out var enemy), Is.True);
+                                FleetMountTests.Place(enemy,
+                                    new Vector3((entry.Ordinal % 12 - 6) * 1500, (entry.Ordinal / 12 - 2) * 1500, 40_000));
+                                Defeat(old, enemy);
+                            }
+                            old.Combat.AdvanceStep();
+                        }
+                        Assert.That(old.Survival.CompletedWaves, Is.EqualTo(20));
+                        Assert.That(old.Equipment.Availability(cannon), Is.EqualTo(CraftAvailability.RunEnded));
+                    }
+
+                    Assert.That(old.Survival.End, Is.EqualTo(end));
+                    Assert.That(old.Allows(RunAction.NewRun), Is.True);
+                    arena.ResetLane(MixedLane.Survival);
+                    var fresh = arena.Run;
+                    Assert.That(fresh, Is.Not.SameAs(old));
+                    Assert.That(fresh.Survival.Phase, Is.EqualTo(RunPhase.Preparation));
+                    Assert.That(fresh.Survival.Wave.Number, Is.EqualTo(1));
+                    Assert.That(fresh.Survival.Battle, Is.Null);
+                    Assert.That(fresh.Survival.Summary, Is.Null);
+                    Assert.That(fresh.Survival.Economy.Balance, Is.EqualTo(new System.Numerics.BigInteger(1000)));
+                    Assert.That(fresh.AlliedShipCount, Is.EqualTo(1));
+                    Assert.That(fresh.Equipment.Stock, Is.Empty);
+                    Assert.That(fresh.Lead.Battery.Mounts.Single().Spec.Gun.Style, Is.EqualTo(ProjectileStyle.Autocannon));
+                    Assert.That(fresh.Command.General, Is.Null);
+                    Assert.That(fresh.Command.Selection, Is.Empty);
+                    Assert.That(fresh.Shipyard.Upgraded, Is.False);
+                }
+            }
+            finally
+            {
+                SceneManager.UnloadSceneAsync(scene);
+            }
+            yield return new WaitUntil(() => !scene.isLoaded);
+        }
+
         private static void Defeat(MixedRun run, MixedRun.Participant ship)
         {
             var resources = ship.Motor.Snapshot.Resources;

@@ -11,7 +11,7 @@ namespace FleetSurvival.Combat
         internal readonly bool Dense, Replenish, MixedWeapons;
         internal readonly bool RandomSpawn;
         internal readonly int? SpawnSeed;
-        internal static FleetLoadProfile B04(int? seed = null) => new(200, replenish: true, mixedWeapons: true,
+        internal static FleetLoadProfile B04(int? seed = null, int ships = 200) => new(ships, replenish: true, mixedWeapons: true,
             randomSpawn: true, spawnSeed: seed);
         internal FleetComposition PerSide => new(Ships / 5 * 2, Ships / 10);
 
@@ -48,6 +48,7 @@ namespace FleetSurvival.Combat
         internal string Scenario { get; private set; }
         internal string Output { get; private set; }
         internal bool IsBenchmark => Scenario != null;
+        internal bool IsAcceptanceLoad => Scenario is "Load-100" or "Load-200" or "Load-500" or "Load-1000";
 
         internal static FleetLoadOptions FromArguments(string[] arguments, bool defaultLoad, bool continuousByDefault = false)
         {
@@ -77,7 +78,8 @@ namespace FleetSurvival.Combat
             }
 
             bool defaultB04 = continuousByDefault && !ships.HasValue && !dense && !replenish;
-            if (spawnSeed.HasValue && !(scenario == "B04" || (scenario == null && defaultB04)))
+            bool acceptanceLoad = scenario is "Load-100" or "Load-200" or "Load-500" or "Load-1000";
+            if (spawnSeed.HasValue && !(acceptanceLoad || scenario == "B04" || (scenario == null && defaultB04)))
                 throw new ArgumentException("-fleet-seed requires B04.");
 
             if (scenario != null)
@@ -88,6 +90,10 @@ namespace FleetSurvival.Combat
                 {
                     "B01" or "P1-06" => 100,
                     "B02" or "B03" or "B04" => 200,
+                    "Load-100" => 100,
+                    "Load-200" => 200,
+                    "Load-500" => 500,
+                    "Load-1000" => 1000,
                     "B05" when ships is 300 or 400 or 500 => ships.Value,
                     _ => throw new ArgumentException("Unknown benchmark or missing B05 ship count.")
                 };
@@ -95,7 +101,7 @@ namespace FleetSurvival.Combat
                     throw new ArgumentException("Ship count does not match this benchmark.");
                 return new FleetLoadOptions
                 {
-                    Profile = scenario == "B04" ? FleetLoadProfile.B04(spawnSeed)
+                    Profile = acceptanceLoad || scenario == "B04" ? FleetLoadProfile.B04(spawnSeed ?? (acceptanceLoad ? (int?)41 : null), required)
                         : new FleetLoadProfile(required, scenario == "B03"),
                     Visible = visible, Scenario = scenario, Output = output
                 };

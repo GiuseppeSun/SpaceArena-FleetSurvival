@@ -17,11 +17,15 @@ namespace FleetSurvival.Combat
         public ShipSide Side { get; }
         public ShotOrigin Origin { get; }
 
-        public ProjectileAttribution(InstanceId id, ShipSide side, ShotOrigin origin)
+        public ProjectileStyle Style { get; }
+
+        public ProjectileAttribution(InstanceId id, ShipSide side, ShotOrigin origin,
+            ProjectileStyle style = ProjectileStyle.Laser)
         {
             Id = id;
             Side = side;
             Origin = origin;
+            Style = style;
         }
     }
 

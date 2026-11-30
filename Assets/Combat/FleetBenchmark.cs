@@ -30,6 +30,7 @@ namespace FleetSurvival.Combat
         private bool finished;
         private readonly int wallLimit;
         private double minimumEffectiveSpeed = 1;
+        private int limitedFrames;
         internal int StepsRemaining => finalStep - run.Combat.Movement.StepNumber;
 
         [Serializable]
@@ -39,7 +40,9 @@ namespace FleetSurvival.Combat
             public string[] errors;
             public int logicalCpus, ramMiB, gpuMiB, width, height, msaa, vSync, frameLimit, ships, mounts;
             public int firstStep, finalStep, lastStep, playerLight, playerHeavy, enemyLight, enemyHeavy;
-            public int fixedStepMs, cellMetres;
+            public int fixedStepMs, cellMetres, seed, limitedFrames;
+            public string cameraPosition, cameraRotation;
+            public long privateLimitBytes;
             public float renderScale, arenaRadius, timeScale, maxDeltaTime, lightShieldRate, heavyShieldRate, shieldDelay;
             public bool dense, replenish, visible, development, gpuTiming;
             public long clockFrequency, wallTicks;
@@ -74,13 +77,16 @@ namespace FleetSurvival.Combat
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool GetProcessMemoryInfo(IntPtr process, out ProcessMemory counters, uint size);
 
-        internal FleetBenchmark(MixedRun run, FleetLoadOptions options)
+        private readonly Transform camera;
+
+        internal FleetBenchmark(MixedRun run, FleetLoadOptions options, Transform camera = null)
         {
             this.run = run;
             this.options = options;
-            bool endurance = options.Scenario == "B04";
+            this.camera = camera;
+            bool endurance = options.Scenario == "B04" || options.IsAcceptanceLoad;
             firstStep = endurance ? 0 : -1;
-            finalStep = endurance ? EnduranceTicks : int.MaxValue;
+            finalStep = options.IsAcceptanceLoad ? 15000 : endurance ? EnduranceTicks : int.MaxValue;
             wallLimit = endurance ? 1200 : 180;
             ticks = new List<TickSample>(endurance ? EnduranceTicks : 5000);
             int frameCapacity = endurance ? 120000 : 16000;
@@ -141,6 +147,14 @@ namespace FleetSurvival.Combat
             Math.Min(seconds, (finalStep - run.Combat.Movement.StepNumber) * MovementSimulation.StepSeconds);
 
         internal void EndPresentation(long elapsed) => presentation += elapsed;
+
+        internal void RecordFrameLimit(bool limited)
+        {
+            if (limited)
+                limitedFrames++;
+        }
+
+        internal bool MemoryPause() => Finish("memory_pause", Clock.GetTimestamp() - started);
 
         internal void RecordEffectiveSpeed(double speed) =>
             minimumEffectiveSpeed = Math.Min(minimumEffectiveSpeed, speed);
@@ -307,7 +321,10 @@ namespace FleetSurvival.Combat
                 enemyHeavy = enemy.Frigates, dense = options.Profile.Dense, replenish = options.Profile.Replenish,
                 visible = options.Visible, development = Debug.isDebugBuild, gpuTiming = gpu.Count != 0,
                 clockFrequency = Clock.Frequency, wallTicks = elapsed, errors = errors.ToArray(),
-                minimumEffectiveSpeed = minimumEffectiveSpeed
+                minimumEffectiveSpeed = minimumEffectiveSpeed, limitedFrames = limitedFrames,
+                seed = options.Profile.SpawnSeed ?? -1, privateLimitBytes = PrivateLimitBytes,
+                cameraPosition = camera == null ? null : camera.position.ToString("F3"),
+                cameraRotation = camera == null ? null : camera.rotation.ToString("F5")
             };
             File.WriteAllText(Path.Combine(options.Output, "run.json"), JsonUtility.ToJson(metadata, true));
         }

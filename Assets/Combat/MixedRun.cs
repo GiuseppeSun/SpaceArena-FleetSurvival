@@ -130,6 +130,7 @@ namespace FleetSurvival.Combat
         internal Participant Piloted { get; private set; }
         internal Vector2 VirtualStick => pilotFlight.VirtualStick;
         internal event Action FlightAdvanced;
+        internal event Action<DefinitionId> ShipProduced;
         internal int RosterVersion { get; private set; }
 
         private static readonly FleetComposition PlayerBudget = new(2, 1);
@@ -459,6 +460,7 @@ namespace FleetSurvival.Combat
             GunCount += ship.Battery.Mounts.Length;
             LiveMounts += ship.Battery.InstallationCount;
             LiveShips++;
+            ShipProduced?.Invoke(hull);
             return true;
         }
 

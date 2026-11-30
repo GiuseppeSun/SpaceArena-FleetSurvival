@@ -66,6 +66,8 @@ namespace FleetSurvival.Ballistics
             return true;
         }
 
+        public event Action<Projectile> Launched;
+
         public InstanceId Spawn(InstanceId source,ShipSide side,ShotOrigin origin,double3 position,
             double3 carrier,double3 muzzle,double ttl,float shield=0,float hull=0,
             ProjectileStyle style=ProjectileStyle.Laser)
@@ -81,6 +83,7 @@ namespace FleetSurvival.Ballistics
             active[Count++]=new Projectile { Id=id, Source=source, Side=side, Origin=origin, Position=position,
                 Velocity=velocity,Lifetime=ttl,Shield=shield,Hull=hull,Style=style };
             Created++;
+            Launched?.Invoke(active[Count - 1]);
             return id;
         }
 

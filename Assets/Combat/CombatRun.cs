@@ -124,7 +124,7 @@ namespace FleetSurvival.Combat
             return end.Reason == EndReason.Hit &&
                 !(end.Target == ProtectedBase && shot.Side == ShipSide.Player) &&
                 QueueHit(end.Target, shot.Shield, shot.Hull, shot.Source, DamageCause.Projectile,
-                    new ProjectileAttribution(shot.Id, shot.Side, shot.Origin));
+                    new ProjectileAttribution(shot.Id, shot.Side, shot.Origin, shot.Style));
         }
 
         private bool QueueHit(InstanceId target, float ds, float dh, InstanceId? source, DamageCause cause,
