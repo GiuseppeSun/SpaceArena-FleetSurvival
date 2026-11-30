@@ -58,6 +58,7 @@ namespace FleetSurvival.Combat
             internal BattleRating Rating { get; private set; }
             internal InstanceId Id => Motor.Snapshot.Id;
             internal WaveBattle.Entry WaveEntry { get; set; }
+            internal readonly WaveEnemyPreset Preset;
             internal bool Returning;
             internal (Vector3 Origin, Vector3 Direction, float Distance)? Launch;
             internal bool Stationary => Motor.Stationary;
@@ -66,7 +67,7 @@ namespace FleetSurvival.Combat
             internal long NextShotMilliseconds;
 
             internal Participant(ShipMotor motor, ShipContactClass hullClass, int index, FleetCombatAi ai,
-                WeaponBattery battery, BattleRating rating = default)
+                WeaponBattery battery, BattleRating rating = default, WaveEnemyPreset preset = null)
             {
                 Motor = motor;
                 Class = hullClass;
@@ -74,6 +75,7 @@ namespace FleetSurvival.Combat
                 Ai = ai;
                 Battery = battery;
                 Rating = rating;
+                Preset = preset;
             }
 
             internal void Refit(WeaponBattery battery, EquipmentPreset preset)
@@ -160,7 +162,8 @@ namespace FleetSurvival.Combat
         private readonly MixedPilotFlight pilotFlight = new();
 
         internal MixedRun(MixedLane lane, FleetLoadProfile? load = null, int? survivalSeed = null,
-            IReadOnlyList<ShipKinematics> diagnosticAlliedFighters = null, int diagnosticWaveNumber = 1)
+            IReadOnlyList<ShipKinematics> diagnosticAlliedFighters = null, int diagnosticWaveNumber = 1,
+            B04Settings.Configuration manualB04 = null)
         {
             Lane = lane;
             if (lane == MixedLane.Survival)
@@ -173,8 +176,10 @@ namespace FleetSurvival.Combat
             mixedWeapons = Survival != null || load?.MixedWeapons == true;
             if (load.HasValue && lane != MixedLane.Autonomous)
                 throw new ArgumentException("A load profile requires the autonomous lane.", nameof(load));
+            if (manualB04 != null && (lane != MixedLane.Autonomous || load.HasValue))
+                throw new ArgumentException("Manual B04 requires its own autonomous run.", nameof(manualB04));
             ArenaRadius = Survival != null ? SurvivalRun.ArenaRadius :
-                load.HasValue ? FleetLoadProfile.ArenaRadius : (float)ContinuousContact.Arena;
+                load.HasValue || manualB04 != null ? FleetLoadProfile.ArenaRadius : (float)ContinuousContact.Arena;
             autonomousBudget = load?.PerSide ?? new FleetComposition(10, 3);
             if (Survival != null)
             {
@@ -211,11 +216,11 @@ namespace FleetSurvival.Combat
             else if (usesLaser)
             {
                 assignments = new PrimaryTargetAssignments();
-                if (load?.RandomSpawn == true)
-                    spawnZones = new FleetSpawnZones(load.Value.SpawnSeed);
+                if (manualB04 != null || load?.RandomSpawn == true)
+                    spawnZones = new FleetSpawnZones(manualB04?.Seed ?? load?.SpawnSeed);
                 int perSide = autonomousBudget.Fighters + autonomousBudget.Frigates;
-                participants = new Participant[2 * perSide];
-                if (load?.Replenish == true)
+                participants = new Participant[manualB04 == null ? 2 * perSide : manualB04.Allies + manualB04.Enemies];
+                if (manualB04?.Replenish == true || load?.Replenish == true)
                 {
                     vacantSlots = new List<int>(participants.Length);
                     if (spawnZones == null)
@@ -225,7 +230,12 @@ namespace FleetSurvival.Combat
                     }
                     Combat.StepCompleted += Replenish;
                 }
-                if (load is FleetLoadProfile profile)
+                if (manualB04 != null)
+                {
+                    AddB04Fleet(ShipSide.Player, 0, manualB04);
+                    AddB04Fleet(ShipSide.Enemy, manualB04.Allies, manualB04);
+                }
+                else if (load is FleetLoadProfile profile)
                 {
                     AddLoadFleet(ShipSide.Player, 0, profile);
                     AddLoadFleet(ShipSide.Enemy, perSide, profile);
@@ -299,7 +309,7 @@ namespace FleetSurvival.Combat
             LiveShips = byId.Count;
             LiveMounts = MountCount;
             Flights = new ProjectileRun(Capacity.ProjectileSlots, Capacity.BodySlots, ids, Algorithm.Grid, 128,
-                ArenaRadius, elasticCapacity: load.HasValue || Survival != null, protectOutsideEnemies: Survival != null);
+                ArenaRadius, elasticCapacity: load.HasValue || manualB04 != null || Survival != null, protectOutsideEnemies: Survival != null);
             Combat.StepStarting += BeforeMovement;
             Combat.FlightPhase += ResolveFlights;
             Combat.Destroyed += OnDestroyed;
@@ -631,6 +641,20 @@ namespace FleetSurvival.Combat
                     (column - (autonomousBudget.Frigates - 1) * 0.5f) * 640f, centerZ);
         }
 
+        private void AddB04Fleet(ShipSide side, int slot, B04Settings.Configuration configuration)
+        {
+            foreach (var entry in configuration.Entries)
+            {
+                int count = side == ShipSide.Player ? entry.Allies : entry.Enemies;
+                var preset = entry.Preset;
+                for (int i = 0; i < count; i++, slot++)
+                {
+                    var pose = spawnZones.FindFree(Combat.Movement, side, preset.Stats.Motion);
+                    participants[slot] = Add(preset.Layout.Profile, side, pose, slot, preset);
+                }
+            }
+        }
+
         private void AddLoadFleet(ShipSide side, int slot, FleetLoadProfile load)
         {
             foreach (var profile in new[] { MixedShipProfile.LaserFighter, MixedShipProfile.LaserFrigate })
@@ -663,7 +687,7 @@ namespace FleetSurvival.Combat
         }
 
         private Participant Add(MixedShipProfile profile, ShipSide side, ShipKinematics pose, int slot,
-            WaveEnemyPreset wavePreset = null)
+            WaveEnemyPreset catalogPreset = null)
         {
             FleetCombatAi ai = null;
             WeaponBattery battery = null;
@@ -675,17 +699,17 @@ namespace FleetSurvival.Combat
                     ? (mixedWeapons ? FleetMounts.AutocannonLight : FleetMounts.Light)
                     : (mixedWeapons ? FleetMounts.MixedHeavy : FleetMounts.Heavy);
                 bool allied = side == ShipSide.Player;
-                var mounts = wavePreset?.Mounts ?? preset?.Mounts ?? specs;
+                var mounts = catalogPreset?.Mounts ?? preset?.Mounts ?? specs;
                 ai = new FleetCombatAi(allied ? CombatTask.DefendArea : CombatTask.Engage, mounts,
                     allied ? RetreatPolicy.Allied : default, ArenaRadius, assignments);
                 if (Survival != null && !allied)
                     ai.PreferredTarget = BaseId;
                 battery = preset?.CreateBattery(participants.Length) ?? new WeaponBattery(mounts.Span, participants.Length);
             }
-            var motor = Combat.AddShip(profile.Configuration, pose, side, effective: wavePreset?.Stats ?? preset?.Stats);
-            var rating = wavePreset?.Rating ?? preset?.Rating ??
+            var motor = Combat.AddShip(profile.Configuration, pose, side, effective: catalogPreset?.Stats ?? preset?.Stats);
+            var rating = catalogPreset?.Rating ?? preset?.Rating ??
                 (Survival != null ? BattleRatingCalculator.Stock.Calculate(motor.Snapshot.Stats, specs) : default);
-            var participant = new Participant(motor, profile.ContactClass, slot, ai, battery, rating);
+            var participant = new Participant(motor, profile.ContactClass, slot, ai, battery, rating, catalogPreset);
             byId.Add(participant.Id, participant);
             if (Survival != null && side == ShipSide.Player)
             {
@@ -937,15 +961,16 @@ namespace FleetSurvival.Combat
             {
                 var retired = participants[slot];
                 var side = retired.Motor.Snapshot.Side;
-                var profile = retired.Class == ShipContactClass.Small
-                    ? MixedShipProfile.LaserFighter : MixedShipProfile.LaserFrigate;
-                var hull = profile.Configuration.Hull.Motion;
+                var preset = retired.Preset;
+                var profile = preset?.Layout.Profile ?? (retired.Class == ShipContactClass.Small
+                    ? MixedShipProfile.LaserFighter : MixedShipProfile.LaserFrigate);
+                var hull = preset?.Stats.Motion ?? profile.Configuration.Hull.Motion;
                 var pose = spawnZones != null
                     ? spawnZones.FindFree(Combat.Movement, side, hull, retired.Motor.Snapshot.Kinematics.Position)
                     : FindSlotSpawn(spawnSlots[slot], hull);
                 byId.Remove(retired.Id);
                 Combat.ForgetDestroyedShip(retired.Id);
-                var replacement = Add(profile, side, pose, slot);
+                var replacement = Add(profile, side, pose, slot, preset);
                 participants[slot] = replacement;
                 LiveShips++;
                 LiveMounts += replacement.Battery.InstallationCount;

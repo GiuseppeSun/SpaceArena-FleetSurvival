@@ -38,6 +38,7 @@ namespace FleetSurvival.Presentation
         private float orbitDistance;
         private bool blockRotate;
         public Func<Vector2, bool> BlockPointer { get; set; }
+        public Func<bool> BlockInput { get; set; }
         public bool ExternalViewCommands { get; set; }
         public Func<bool> AllowRotation { get; set; }
 
@@ -92,6 +93,8 @@ namespace FleetSurvival.Presentation
         private void LateUpdate()
         {
             var command = input.Read();
+            if (BlockInput?.Invoke() == true)
+                return;
             if (BlockPointer != null && Mouse.current is { } mouse)
             {
                 bool overUi = BlockPointer(command.Pointer);

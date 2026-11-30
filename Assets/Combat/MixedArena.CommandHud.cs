@@ -47,7 +47,7 @@ namespace FleetSurvival.Combat
                         choosingGeneralTarget = false;
                     }
                     else if (CommandView)
-                        observer.StopFollowing();
+                        OpenSurvivalMenu();
                     else
                         SetView(MixedView.Observer);
                     break;

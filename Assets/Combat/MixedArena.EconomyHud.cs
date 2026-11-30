@@ -21,7 +21,12 @@ namespace FleetSurvival.Combat
             else if (survivalKeys.Add(key))
             {
                 if (key == KeyCode.F6)
-                    ToggleSurvivalDiagnostics();
+                {
+                    if (manualB04 != null)
+                        SetTimeTestsVisible(!showTimeTests);
+                    else
+                        ToggleSurvivalDiagnostics();
+                }
                 else if (key == KeyCode.F10)
                     ToggleSurvivalHud();
                 else if (run.Allows(RunAction.ChangeTime))
@@ -101,7 +106,12 @@ namespace FleetSurvival.Combat
         private void OpenSurvivalMenu()
         {
             if (!survivalMenu)
+            {
                 menuAction = MenuAction.None;
+                b04Page = B04MenuPage.Menu;
+                survivalKeys.Clear();
+                ResetCommandInput();
+            }
             survivalMenu = true;
             SetCapture(false);
         }
@@ -118,6 +128,7 @@ namespace FleetSurvival.Combat
                 run?.Allows(RunAction.EndRun) != true || run.Survival == null)
                 return true;
             OpenSurvivalMenu();
+            b04Page = B04MenuPage.Menu;
             menuAction = MenuAction.Exit;
             return false;
         }

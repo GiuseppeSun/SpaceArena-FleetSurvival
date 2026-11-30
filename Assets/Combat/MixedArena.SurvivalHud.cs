@@ -10,7 +10,7 @@ namespace FleetSurvival.Combat
     public sealed partial class MixedArena
     {
         private enum SurvivalSection { None, Fleet, Shipyard, Equipment, Catalog, Base, Wave }
-        private enum MenuAction { None, End, Restart, Exit, Inspect }
+        private enum MenuAction { None, End, Restart, Exit, Inspect, EnterB04, LeaveB04 }
 
         private static readonly string[] SectionNames = { "", "Флот", "Верфь", "Оснащение", "Каталог", "База", "Волна" };
         private static readonly CultureInfo Russian = CultureInfo.GetCultureInfo("ru-RU");
@@ -69,6 +69,7 @@ namespace FleetSurvival.Combat
         {
             section = SurvivalSection.None;
             menuAction = MenuAction.None;
+            b04Page = B04MenuPage.Menu;
             survivalMenu = survivalHelp = survivalDiagnostics = hudHidden = quitConfirmed = false;
             economyOpen = false;
             ResetRosterHud();
@@ -85,9 +86,11 @@ namespace FleetSurvival.Combat
 
         private bool PointerOverSurvivalUi(Vector2 pointer)
         {
+            if (BlockMenuInput())
+                return true;
             if (run?.Survival == null)
-                return false;
-            if (survivalMenu || resultsOpen && !hudHidden)
+                return manualB04 != null && OverB04Hud(pointer);
+            if (resultsOpen && !hudHidden)
                 return true;
             var layout = CurrentHudLayout;
             var gui = new Vector2(pointer.x, Screen.height - pointer.y) / HudScale;
@@ -630,14 +633,20 @@ namespace FleetSurvival.Combat
 
         private MenuAction DrawSurvivalMenu(Rect area)
         {
-            FillRect(new Rect(0, 0, Screen.width / HudScale, Screen.height / HudScale), new Color(0, 0, 0, 0.48f));
+            if (b04Page == B04MenuPage.Setup)
+                return DrawB04Setup();
+            if (b04Page == B04MenuPage.Confirm)
+                return DrawB04Confirmation();
+            DrawMenuShade();
             BeginPanel(area, 14);
             GUILayout.Label("Меню забега", hudTitle);
             var apply = MenuAction.None;
             if (menuAction == MenuAction.None)
             {
                 if (GUILayout.Button("Продолжить", GUILayout.Height(31)))
-                    survivalMenu = false;
+                    CloseArenaMenu();
+                if (GUILayout.Button("Тестовая арена B04", GUILayout.Height(31)))
+                    ShowB04Page(B04MenuPage.Setup);
                 bool enabled = GUI.enabled;
                 GUI.enabled = enabled && run.Allows(RunAction.EndRun);
                 if (GUILayout.Button("Завершить забег", GUILayout.Height(31)))
@@ -669,8 +678,7 @@ namespace FleetSurvival.Combat
 
         private void ApplyMenuAction(MenuAction action)
         {
-            survivalMenu = false;
-            menuAction = MenuAction.None;
+            CloseArenaMenu();
             switch (action)
             {
                 case MenuAction.Inspect:
@@ -686,6 +694,13 @@ namespace FleetSurvival.Combat
                         run.EndRun();
                     if (run.Allows(RunAction.NewRun))
                         ResetLane(MixedLane.Survival);
+                    break;
+                case MenuAction.EnterB04:
+                    if (b04Settings.TryBuild(out var configuration))
+                        EnterB04(configuration);
+                    break;
+                case MenuAction.LeaveB04:
+                    LeaveB04();
                     break;
                 case MenuAction.Exit:
                     quitConfirmed = true;

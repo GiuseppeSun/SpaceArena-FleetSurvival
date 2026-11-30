@@ -85,6 +85,7 @@ namespace FleetSurvival.Combat
             PlaceObserver(autonomousBattle);
             observer = observerView.gameObject.AddComponent<ObserverCamera>();
             observer.BlockPointer = PointerOverSurvivalUi;
+            observer.BlockInput = BlockMenuInput;
             observer.AllowRotation = AllowObserverRotation;
             pilotCamera = new MixedPilotCamera(CreateCamera("Pilot camera"));
             pilotCamera.View.enabled = false;
@@ -133,13 +134,14 @@ namespace FleetSurvival.Combat
             }
             SetView(MixedView.Observer);
             ClearLane();
-            run = new MixedRun(lane, lane == MixedLane.Autonomous ? load?.Profile : null, trialOptions?.Seed);
+            run = new MixedRun(lane, lane == MixedLane.Autonomous ? load?.Profile : null, trialOptions?.Seed,
+                manualB04: lane == MixedLane.Autonomous ? manualB04 : null);
             fleetRightsHud = run.FleetRights == null ? null : new FleetRightsHud();
             equipmentHud = run.Equipment == null ? null : new EquipmentStockHud();
             loadoutHud = run.Loadouts == null ? null : new EquipmentLoadoutHud();
             ResetSurvivalHud();
             ResetCommandInput();
-            observer.ExternalViewCommands = run.Command != null;
+            observer.ExternalViewCommands = run.Command != null || manualB04 != null;
             if (observer.ExternalViewCommands)
                 observer.SetTarget(null);
             simulationTime = run.Survival?.Time ?? new SimulationTime();
@@ -274,7 +276,7 @@ namespace FleetSurvival.Combat
                 }
                 benchmark?.Fail(new InvalidOperationException("Critical system commit availability."));
             }
-            if (focused && benchmark == null && trial == null)
+            if (focused && benchmark == null && trial == null && !BlockMenuInput())
             {
                 ReadTimeControls();
                 if (Visible)
@@ -335,7 +337,7 @@ namespace FleetSurvival.Combat
         private void ReadTimeControls()
         {
             var keys = Keyboard.current;
-            if (run.Survival != null || !run.Allows(RunAction.ChangeTime))
+            if (run.Survival != null || manualB04 != null || !run.Allows(RunAction.ChangeTime))
                 return;
             if (keys?.f6Key.wasPressedThisFrame == true)
                 SetTimeTestsVisible(!showTimeTests);
@@ -393,7 +395,7 @@ namespace FleetSurvival.Combat
             var keys = Keyboard.current;
             var previousMode = ViewMode;
             bool wasCaptured = pilotInput.Enabled;
-            if (!simulationTime.MemoryPause && run.Allows(RunAction.NewRun) &&
+            if (manualB04 == null && !simulationTime.MemoryPause && run.Allows(RunAction.NewRun) &&
                 keys?.rKey.wasPressedThisFrame == true && previousMode == MixedView.Observer)
             {
                 ResetLane(run.Lane);
@@ -420,7 +422,7 @@ namespace FleetSurvival.Combat
                 run.SamplePilot(held, pressed, look, Screen.height);
             }
 
-            if (run.Command == null)
+            if (run.Command == null && manualB04 == null)
             {
                 if (keys?.jKey.wasPressedThisFrame == true)
                     ToggleSelectedPilot();
@@ -504,7 +506,7 @@ namespace FleetSurvival.Combat
         }
 
         private bool CanCapture => focused && ViewMode != MixedView.Observer &&
-            run?.Piloted != null && !run.Combat.Movement.Paused && !SurvivalOverlayOpen;
+            run?.Piloted != null && !run.Combat.Movement.Paused && !SurvivalOverlayOpen && !BlockMenuInput();
 
         private void SetCapture(bool capture)
         {
@@ -551,13 +553,20 @@ namespace FleetSurvival.Combat
             if (run == null || !Visible)
                 return;
             long started = benchmark == null ? 0 : Clock.GetTimestamp();
-            if (run.Command != null)
-                ReadCommandInput(Event.current);
+            if (benchmark == null && !ReadB04MenuInput(Event.current))
+            {
+                if (manualB04 != null)
+                    ReadB04Controls(Event.current);
+                else if (run.Command != null)
+                    ReadCommandInput(Event.current);
+            }
             DrawGui();
-            if (AdaptiveTime && run.Survival == null)
+            if (AdaptiveTime && run.Survival == null && (manualB04 == null || !hudHidden))
                 DrawTime();
-            if (benchmark == null && showTimeTests && run.Survival == null)
+            if (benchmark == null && showTimeTests && run.Survival == null && !survivalMenu)
                 DrawTimeTests();
+            if (manualB04 != null && survivalMenu)
+                DrawB04Menu();
             benchmark?.EndPresentation(Clock.GetTimestamp() - started);
         }
 
@@ -599,7 +608,14 @@ namespace FleetSurvival.Combat
         private void DrawTimeTests()
         {
             const int width = 288;
-            GUILayout.BeginArea(new Rect(Mathf.Max(12, Screen.width - width - 12), 42, width, 172), GUI.skin.box);
+            GUILayout.BeginArea(new Rect(Mathf.Max(12, Screen.width - width - 12), 42, width,
+                manualB04 != null ? 230 : 172), GUI.skin.box);
+            if (manualB04 != null)
+            {
+                GUILayout.Label(LoadReadout(run.Combat.Movement.TimeSeconds));
+                GUILayout.Label($"Корабли {run.LiveShips}   ·   Снаряды {run.Flights.Count}");
+                GUILayout.Label(TimeLabel());
+            }
             GUILayout.BeginHorizontal();
             if (GUILayout.Button("−"))
                 simulationTime.ChangeSpeed(-1);
@@ -637,6 +653,8 @@ namespace FleetSurvival.Combat
                 DrawSurvival(null, null);
                 return;
             }
+            if (manualB04 != null && hudHidden)
+                return;
             var firstPersonShip = ViewMode == MixedView.FirstPerson ? run.Piloted?.Motor : null;
             var selected = ViewMode == MixedView.Observer || run.Survival != null
                 ? observer.Selected : run.Piloted != null ? views[run.Piloted.Index]?.Target : null;
@@ -656,6 +674,15 @@ namespace FleetSurvival.Combat
             }
             if (!showPanel)
                 return;
+
+            if (manualB04 != null)
+            {
+                bool guiEnabled = GUI.enabled;
+                GUI.enabled = guiEnabled && !survivalMenu && !pilotInput.Enabled;
+                DrawB04Hud();
+                GUI.enabled = guiEnabled;
+                return;
+            }
 
             bool battleAi = run.Lane == MixedLane.Autonomous;
             bool loadLane = battleAi && load != null;
@@ -844,6 +871,8 @@ namespace FleetSurvival.Combat
             viewTargets.Clear();
             Destroy(baseView);
             Destroy(baseMaterial);
+            baseView = null;
+            baseMaterial = null;
             Destroy(weaponMesh);
             weaponMesh = null;
             run.Dispose();

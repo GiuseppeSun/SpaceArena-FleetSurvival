@@ -52,6 +52,9 @@ namespace FleetSurvival.Editor
         public static void BuildP2Acceptance() => BuildAt("FS-P2-11", "Assets/Scenes/SurvivalArena.unity",
             "FS_P2_11_PLAYER");
 
+        public static void BuildBalanceExperiment() => BuildAt("FS-BALANCE-01", "Assets/Scenes/SurvivalArena.unity",
+            "FS_P2_11_PLAYER");
+
         public static void BuildP2Command() => BuildAt("FS-P2-09", "Assets/Scenes/SurvivalArena.unity");
 
         private static void BuildAt(string stage, string startupScene, string define = null)
