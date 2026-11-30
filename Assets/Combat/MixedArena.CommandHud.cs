@@ -101,15 +101,21 @@ namespace FleetSurvival.Combat
 
             if (input.type is not (EventType.MouseDown or EventType.MouseDrag or EventType.MouseUp))
                 return;
-            commandPointer = ToGuiPoint(input.mousePosition);
+            if (ReadCommandPointer(input.type, input.button, input.mousePosition, input.shift))
+                input.Use();
+        }
+
+        internal bool ReadCommandPointer(EventType type, int button, Vector2 position, bool additive)
+        {
+            commandPointer = ToGuiPoint(position);
             bool overUi = PointerOverSurvivalUi(commandPointer);
             float threshold = commandDragPixels * commandDragPixels;
 
-            if (input.button == 1)
+            if (button == 1)
             {
-                if (input.type == EventType.MouseDown)
+                if (type == EventType.MouseDown)
                 {
-                    if (contextShip.IsValid && !CommandMenuArea.Contains(input.mousePosition / HudScale))
+                    if (contextShip.IsValid && !CommandMenuArea.Contains(position / HudScale))
                         contextShip = default;
                     rightStart = commandPointer;
                     rightPressedAt = Time.unscaledTimeAsDouble;
@@ -120,42 +126,42 @@ namespace FleetSurvival.Combat
                 }
                 if (rightPending)
                     rightRotating |= (commandPointer - rightStart).sqrMagnitude >= threshold;
-                if (input.type == EventType.MouseUp)
+                if (type == EventType.MouseUp)
                 {
                     if (rightPending && !rightRotating && !overUi &&
                         Time.unscaledTimeAsDouble - rightPressedAt <= commandContextSeconds)
                     {
                         var ship = PickCommandShip(commandPointer);
                         contextShip = ship?.Id ?? default;
-                        contextPointer = input.mousePosition / HudScale;
+                        contextPointer = position / HudScale;
                         choosingGeneralTarget = false;
                     }
                     rightPending = rightRotating = false;
                 }
-                return;
+                return false;
             }
 
-            if (input.button != 0)
-                return;
-            if (input.type == EventType.MouseDown)
+            if (button != 0)
+                return false;
+            if (type == EventType.MouseDown)
             {
                 leftStart = commandPointer;
                 leftPending = !overUi && !rightPending && !contextShip.IsValid;
-                if (contextShip.IsValid && !CommandMenuArea.Contains(input.mousePosition / HudScale))
+                if (contextShip.IsValid && !CommandMenuArea.Contains(position / HudScale))
                 {
                     contextShip = default;
-                    input.Use();
+                    return true;
                 }
             }
             if (leftPending && !choosingGeneralTarget)
                 boxSelecting |= (commandPointer - leftStart).sqrMagnitude >= threshold;
-            if (input.type != EventType.MouseUp)
-                return;
+            if (type != EventType.MouseUp)
+                return false;
 
             if (leftPending && boxSelecting)
             {
                 lastClickedShip = default;
-                releasedBox = ScreenBox(ToGuiPoint(leftStart), input.mousePosition);
+                releasedBox = ScreenBox(ToGuiPoint(leftStart), position);
                 showBoxUntil = Time.unscaledTimeAsDouble + 0.4;
                 var box = ScreenBox(leftStart, commandPointer);
                 var camera = ActiveCamera;
@@ -164,11 +170,12 @@ namespace FleetSurvival.Combat
                     var screen = camera.WorldToScreenPoint(ship.Motor.Snapshot.Kinematics.Position);
                     return screen.z >= camera.nearClipPlane && screen.z <= camera.farClipPlane &&
                         camera.pixelRect.Contains(screen) && box.Contains(screen);
-                }, input.shift);
+                }, additive);
             }
             else if (leftPending && !overUi)
-                ApplyCommandClick(PickCommandShip(commandPointer), input.shift);
+                ApplyCommandClick(PickCommandShip(commandPointer), additive);
             leftPending = boxSelecting = false;
+            return false;
         }
 
         private void ApplyCommandClick(MixedRun.Participant ship, bool additive)

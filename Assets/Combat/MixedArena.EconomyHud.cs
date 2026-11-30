@@ -114,7 +114,8 @@ namespace FleetSurvival.Combat
 
         private bool ConfirmApplicationQuit()
         {
-            if (quitConfirmed || Application.isBatchMode || run?.Allows(RunAction.EndRun) != true || run.Survival == null)
+            if (quitConfirmed || trial?.Finished == true || Application.isBatchMode ||
+                run?.Allows(RunAction.EndRun) != true || run.Survival == null)
                 return true;
             OpenSurvivalMenu();
             menuAction = MenuAction.Exit;

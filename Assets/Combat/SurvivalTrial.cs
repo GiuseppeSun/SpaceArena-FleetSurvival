@@ -39,6 +39,7 @@ namespace FleetSurvival.Combat
         private int rosterVersion = -1, maxFleet, peakShots, terminalStep;
         private long terminalStarted;
         private bool finished;
+        internal bool Finished => finished;
         private string fatalLog;
         private SurvivalRun Survival => run.Survival;
         private RunEconomy Economy => Survival.Economy;

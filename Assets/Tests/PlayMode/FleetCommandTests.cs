@@ -1,10 +1,15 @@
+using System.Collections;
 using System.Linq;
 using FleetSurvival.Ballistics;
 using FleetSurvival.Combat;
 using FleetSurvival.Core;
 using FleetSurvival.Movement;
+using FleetSurvival.Presentation;
 using NUnit.Framework;
+using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.SceneManagement;
+using UnityEngine.TestTools;
 
 namespace FleetSurvival.Tests
 {
@@ -13,6 +18,77 @@ namespace FleetSurvival.Tests
         private static readonly FleetOrder Defend = new(FleetOrderKind.DefendBase);
         private static readonly FleetOrder Attack = new(FleetOrderKind.AttackEnemies);
         private static readonly FleetOrder Rally = new(FleetOrderKind.RetreatToBase);
+
+        [UnityTest]
+        public IEnumerator ShiftClickAndShiftBoxUseTheObservedSelectionAndRightDragEnablesCamera()
+        {
+            var scene = EditorSceneManager.LoadSceneInPlayMode("Assets/Scenes/SurvivalArena.unity",
+                new LoadSceneParameters(LoadSceneMode.Additive));
+            yield return new WaitUntil(() => scene.isLoaded);
+            try
+            {
+                var arena = scene.GetRootGameObjects().Single().GetComponent<MixedArena>();
+                var run = arena.Run;
+                var camera = arena.ActiveCamera;
+
+                var first = new Vector2(Screen.width * 0.45f, Screen.height * 0.54f);
+                var second = new Vector2(Screen.width * 0.60f, first.y);
+                var third = new Vector2(Screen.width * 0.74f, first.y);
+                Place(run.Lead, first);
+                var hull = run.Lead.Motor.Snapshot.HullId;
+                var exit = new Shipyard.LineData { side = 1 };
+                Assert.That(run.TryLaunch(exit, hull), Is.True);
+                Place(Allies(run).Last(), second);
+                Assert.That(run.TryLaunch(exit, hull), Is.True);
+                Place(Allies(run).Last(), third);
+                arena.Advance(0d);
+
+                var ships = Allies(run).ToArray();
+                Click(first);
+                Assert.That(run.Command.Selection, Is.EquivalentTo(new[] { ships[0].Id }));
+                Click(second, EventModifiers.Shift);
+                Assert.That(run.Command.Selection, Is.EquivalentTo(new[] { ships[0].Id, ships[1].Id }));
+                yield return new WaitForSecondsRealtime(0.35f);
+                Click(second, EventModifiers.Shift);
+                Assert.That(run.Command.Selection, Is.EquivalentTo(new[] { ships[0].Id }));
+                var topLeft = third - new Vector2(22, 22);
+                var bottomRight = third + new Vector2(22, 22);
+                Send(EventType.MouseDown, topLeft, EventModifiers.Shift);
+                Send(EventType.MouseDrag, bottomRight, EventModifiers.Shift);
+                Send(EventType.MouseUp, bottomRight, EventModifiers.Shift);
+                Assert.That(run.Command.Selection, Is.EquivalentTo(new[] { ships[0].Id, ships[2].Id }));
+
+                Send(EventType.MouseDown, first, button: 1);
+                Assert.That(arena.Observer.AllowRotation(), Is.False);
+                Send(EventType.MouseDrag, first + new Vector2(35, 0), button: 1);
+                Assert.That(arena.Observer.AllowRotation(), Is.True);
+                var before = camera.transform.rotation;
+                arena.Observer.Step(0.02f, new ObserverCommand { Look = new Vector2(35, 0) });
+                Assert.That(Quaternion.Angle(before, camera.transform.rotation), Is.GreaterThan(0.1f));
+                Send(EventType.MouseUp, first + new Vector2(35, 0), button: 1);
+                Assert.That(arena.Observer.AllowRotation(), Is.False);
+                Assert.That(run.Command.Selection, Is.EquivalentTo(new[] { ships[0].Id, ships[2].Id }));
+
+                void Place(MixedRun.Participant ship, Vector2 gui) => FleetMountTests.Place(ship,
+                    camera.ScreenToWorldPoint(new Vector3(gui.x, Screen.height - gui.y, 2500)));
+
+                void Click(Vector2 position, EventModifiers modifiers = EventModifiers.None)
+                {
+                    Send(EventType.MouseDown, position, modifiers);
+                    Send(EventType.MouseUp, position, modifiers);
+                }
+
+                void Send(EventType type, Vector2 position, EventModifiers modifiers = EventModifiers.None, int button = 0)
+                {
+                    arena.ReadCommandPointer(type, button, position, (modifiers & EventModifiers.Shift) != 0);
+                }
+            }
+            finally
+            {
+                SceneManager.UnloadSceneAsync(scene);
+            }
+            yield return new WaitUntil(() => !scene.isLoaded);
+        }
 
         [Test]
         public void SelectionRemainsIndependentAndNeverInheritsLaunchSlots()
