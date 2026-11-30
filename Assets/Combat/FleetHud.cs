@@ -15,12 +15,34 @@ namespace FleetSurvival.Combat
         private static readonly Color Track = new(0.04f, 0.07f, 0.11f, Opacity);
         private GUIStyle distanceStyle;
 
+        private readonly struct Projection
+        {
+            internal readonly Camera Camera;
+            internal readonly Vector3 EyePosition, EyeForward;
+            internal readonly float Near, Far;
+            internal readonly Rect PixelRect;
+            internal readonly int ScreenHeight;
+
+            internal Projection(Camera camera)
+            {
+                Camera = camera;
+                var eye = camera.transform;
+                EyePosition = eye.position;
+                EyeForward = eye.forward;
+                Near = camera.nearClipPlane;
+                Far = camera.farClipPlane;
+                PixelRect = camera.pixelRect;
+                ScreenHeight = Screen.height;
+            }
+        }
+
         internal void Draw(CombatShipView[] views, Camera camera, CameraTarget selected, ShipMotor hidden,
             string distance = null, FleetCommand commands = null, InstanceId controlled = default)
         {
             if (Event.current.type != EventType.Repaint)
                 return;
             var color = GUI.color;
+            var projection = new Projection(camera);
             int selectedIndex = -1;
             for (int i = 0; i < views.Length; i++)
             {
@@ -29,18 +51,19 @@ namespace FleetSurvival.Combat
                 if (views[i].Target == selected)
                     selectedIndex = i;
                 else
-                    DrawShip(views[i], camera, hidden, false, null, commands, controlled);
+                    DrawShip(views[i], projection, hidden, false, null, commands, controlled);
             }
             if (selectedIndex >= 0)
-                DrawShip(views[selectedIndex], camera, hidden, true, distance, commands, controlled);
+                DrawShip(views[selectedIndex], projection, hidden, true, distance, commands, controlled);
             GUI.color = color;
         }
 
-        private void DrawShip(CombatShipView view, Camera camera, ShipMotor hidden, bool selected, string distance,
+        private void DrawShip(CombatShipView view, in Projection projection, ShipMotor hidden, bool selected, string distance,
             FleetCommand commands, InstanceId controlled)
         {
             var ship = view.Motor.Snapshot;
-            if (view.Motor == hidden || !TryProject(camera, view.LocalBounds, ship, out var frame))
+            if (view.Motor == hidden || ship.Resources.LifeStatus != ShipLifeStatus.Alive ||
+                !TryProject(projection, view.LocalBounds, ship.Kinematics, out var frame))
                 return;
 
             float thickness = selected ? 2f : 1f;
@@ -103,38 +126,45 @@ namespace FleetSurvival.Combat
 
         internal static bool TryProject(Camera camera, Bounds localBounds, ShipSnapshot ship, out Rect frame)
         {
-            frame = default;
             if (ship.Resources.LifeStatus != ShipLifeStatus.Alive)
+            {
+                frame = default;
                 return false;
-            var pose = ship.Kinematics;
+            }
+            return TryProject(new Projection(camera), localBounds, ship.Kinematics, out frame);
+        }
+
+        private static bool TryProject(in Projection projection, Bounds localBounds, in ShipKinematics pose, out Rect frame)
+        {
+            frame = default;
+            var camera = projection.Camera;
             var center = camera.WorldToScreenPoint(pose.Position + pose.Orientation * localBounds.center);
-            if (center.z <= camera.nearClipPlane || center.z >= camera.farClipPlane)
+            if (center.z <= projection.Near || center.z >= projection.Far)
                 return false;
 
             var min = new Vector2(float.PositiveInfinity, float.PositiveInfinity);
             var max = new Vector2(float.NegativeInfinity, float.NegativeInfinity);
             var extents = localBounds.extents;
             var localToWorld = Matrix4x4.TRS(pose.Position, pose.Orientation, Vector3.one);
-            var eye = camera.transform;
             for (int i = 0; i < 8; i++)
             {
                 var offset = new Vector3((i & 1) == 0 ? -extents.x : extents.x,
                     (i & 2) == 0 ? -extents.y : extents.y, (i & 4) == 0 ? -extents.z : extents.z);
                 var world = localToWorld.MultiplyPoint3x4(localBounds.center + offset);
-                float depth = Vector3.Dot(eye.forward, world - eye.position);
-                world += eye.forward * Mathf.Max(0f, camera.nearClipPlane - depth);
+                float depth = Vector3.Dot(projection.EyeForward, world - projection.EyePosition);
+                world += projection.EyeForward * Mathf.Max(0f, projection.Near - depth);
                 var point = (Vector2)camera.WorldToScreenPoint(world);
                 min = Vector2.Min(min, point);
                 max = Vector2.Max(max, point);
             }
 
-            var screen = camera.pixelRect;
+            var screen = projection.PixelRect;
             if (max.x < screen.xMin || min.x > screen.xMax || max.y < screen.yMin || min.y > screen.yMax)
                 return false;
             float width = Mathf.Clamp(max.x - min.x + 8f, 20f, 180f);
             float height = Mathf.Clamp(max.y - min.y + 8f, 17f, 140f);
             frame = new Rect((min.x + max.x - width) * 0.5f,
-                Screen.height - (min.y + max.y + height) * 0.5f, width, height);
+                projection.ScreenHeight - (min.y + max.y + height) * 0.5f, width, height);
             return true;
         }
 
