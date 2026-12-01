@@ -88,13 +88,14 @@ namespace FleetSurvival.Combat
                 nextShotMilliseconds = (double)step * MixedGun.StepMilliseconds + spec.Gun.IntervalMilliseconds;
         }
 
-        internal void Track(int step, InstanceId target, Vector3 aim, bool fireAllowed)
+        internal void Track(int step, InstanceId target, Vector3 aim, bool fireAllowed,
+            float traverseSeconds = MovementSimulation.FixedStep)
         {
             if (target != Target)
                 ReadySince = -1;
             Target = target;
             if (target.IsValid)
-                Slew(aim);
+                Slew(aim, traverseSeconds);
 
             if (!target.IsValid || !fireAllowed || step < NextShotStep ||
                 Vector3.Dot(LocalDirection, aim) < Spec.AimCosine)
@@ -118,9 +119,9 @@ namespace FleetSurvival.Combat
             ReadySince = -1;
         }
 
-        private void Slew(Vector3 aim)
+        private void Slew(Vector3 aim, float traverseSeconds)
         {
-            float maxStep = Spec.Rate * MovementSimulation.FixedStep;
+            float maxStep = Spec.Rate * traverseSeconds;
             if (Spec.Traverse == WeaponTraverse.Gimbal)
             {
                 // A short great-circle arc between two directions in this cone stays inside it.

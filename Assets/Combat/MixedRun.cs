@@ -64,6 +64,7 @@ namespace FleetSurvival.Combat
             internal bool Alive => Motor.Snapshot.Resources.LifeStatus == ShipLifeStatus.Alive;
             internal ShotOrigin? PendingShot;
             internal long NextShotMilliseconds;
+            internal int LastWeaponStep = -1;
 
             internal Participant(ShipMotor motor, ShipContactClass hullClass, int index, FleetCombatAi ai,
                 WeaponBattery battery, BattleRating rating = default)
@@ -685,7 +686,10 @@ namespace FleetSurvival.Combat
             var motor = Combat.AddShip(profile.Configuration, pose, side, effective: wavePreset?.Stats ?? preset?.Stats);
             var rating = wavePreset?.Rating ?? preset?.Rating ??
                 (Survival != null ? BattleRatingCalculator.Stock.Calculate(motor.Snapshot.Stats, specs) : default);
-            var participant = new Participant(motor, profile.ContactClass, slot, ai, battery, rating);
+            var participant = new Participant(motor, profile.ContactClass, slot, ai, battery, rating)
+            {
+                LastWeaponStep = Combat.Movement.StepNumber - 1
+            };
             byId.Add(participant.Id, participant);
             if (Survival != null && side == ShipSide.Player)
             {
@@ -724,15 +728,15 @@ namespace FleetSurvival.Combat
                 if (participant == null || snapshot.Resources.LifeStatus != ShipLifeStatus.Alive)
                     continue;
 
-                var requested = participant.PendingShot;
-                participant.PendingShot = null;
                 bool piloted = participant == Piloted;
                 if (usesLaser)
                 {
-                    UpdateAutonomous(participant, snapshot, contacts[i], piloted, requested.HasValue, step);
+                    UpdateAutonomous(participant, snapshot, contacts[i], piloted, step);
                     continue;
                 }
 
+                var requested = participant.PendingShot;
+                participant.PendingShot = null;
                 participant.Motor.Command = piloted ? pilotFlight.Consume(snapshot.Stats.Motion)
                     : Lane == MixedLane.Battle ? MoveLaterally(snapshot, phase) : default;
                 bool trigger = piloted ? pilotFlight.TriggerHeld
@@ -744,15 +748,18 @@ namespace FleetSurvival.Combat
         }
 
         private void UpdateAutonomous(Participant participant, in ShipSnapshot source, in CombatContact own,
-            bool piloted, bool requested, int step)
+            bool piloted, int step)
         {
+            // Replacements retain the slot's phase, so the five groups stay balanced as ships are lost.
+            bool weaponStep = step % WeaponBattery.UpdateTicks == participant.Index % WeaponBattery.UpdateTicks;
             long started = MeasureSubsystems ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
             if (participant.Stationary)
             {
+                if (!weaponStep)
+                    return;
                 var target = CombatTargeting.Select(own, default, contacts, CombatTask.DefendArea, obstacle.center);
-                participant.Battery.Track(step, source.Kinematics, own, target, contacts, CombatTask.DefendArea,
-                    obstacle, ShotOrigin.Automatic, true, ArenaRadius);
-                participant.Battery.Resolve(Combat, Flights, source, ShotOrigin.Automatic, step);
+                UpdateBattery(participant, source, own, target, CombatTask.DefendArea, ShotOrigin.Automatic,
+                    true, step);
                 return;
             }
 
@@ -815,16 +822,28 @@ namespace FleetSurvival.Combat
                 AiTicks += afterAi - started;
                 started = afterAi;
             }
-            if (participant.Battery.Mounts.Length == 0)
+            if (!weaponStep || participant.Battery.Mounts.Length == 0)
                 return;
             bool manual = piloted && participant.Class == ShipContactClass.Small;
             var origin = manual ? ShotOrigin.Manual : ShotOrigin.Automatic;
-            participant.Battery.Track(step, source.Kinematics, own, primary, contacts, ai.Task, obstacle,
-                origin, !manual || requested || pilotFlight.TriggerHeld, ArenaRadius,
+            bool trigger = !manual || participant.PendingShot.HasValue || pilotFlight.TriggerHeld;
+            participant.PendingShot = null;
+            UpdateBattery(participant, source, own, primary, ai.Task, origin, trigger, step,
                 ai.Order is { Kind: FleetOrderKind.AttackTarget } && !ai.Protecting);
-            participant.Battery.Resolve(Combat, Flights, source, origin, step);
             if (MeasureSubsystems)
                 WeaponTicks += System.Diagnostics.Stopwatch.GetTimestamp() - started;
+        }
+
+        private void UpdateBattery(Participant participant, in ShipSnapshot source, in CombatContact own,
+            in CombatContact primary, CombatTask task, ShotOrigin origin, bool trigger, int step,
+            bool directPrimary = false)
+        {
+            float traverseSeconds = Math.Min(WeaponBattery.UpdateTicks, step - participant.LastWeaponStep) *
+                MovementSimulation.FixedStep;
+            participant.LastWeaponStep = step;
+            participant.Battery.Track(step, source.Kinematics, own, primary, contacts, task, obstacle,
+                origin, trigger, ArenaRadius, directPrimary, traverseSeconds);
+            participant.Battery.Resolve(Combat, Flights, source, origin, step);
         }
 
         private CombatContact FindContact(InstanceId id) =>

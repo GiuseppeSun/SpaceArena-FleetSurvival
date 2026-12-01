@@ -1,6 +1,7 @@
 using System;
 using FleetSurvival.Ballistics;
 using FleetSurvival.Core;
+using FleetSurvival.Movement;
 using Unity.Mathematics;
 using UnityEngine;
 
@@ -8,6 +9,8 @@ namespace FleetSurvival.Combat
 {
     internal sealed class WeaponBattery
     {
+        internal const int UpdateTicks = 5;
+
         private readonly struct Candidate : IComparable<Candidate>
         {
             internal readonly int Index;
@@ -80,7 +83,8 @@ namespace FleetSurvival.Combat
 
         internal void Track(int step, in ShipKinematics pose, in CombatContact own, in CombatContact primary,
             ReadOnlySpan<CombatContact> contacts, CombatTask task, Bounds obstacle, ShotOrigin origin, bool trigger,
-            double arenaRadius = ContinuousContact.Arena, bool directPrimary = false)
+            double arenaRadius = ContinuousContact.Arena, bool directPrimary = false,
+            float traverseSeconds = MovementSimulation.FixedStep)
         {
             if (contacts.Length > candidates.Length)
             {
@@ -90,7 +94,7 @@ namespace FleetSurvival.Combat
             if (step >= nextSearch)
             {
                 RefreshCandidates(own, contacts, task, obstacle);
-                nextSearch = step + FleetCombatAi.TacticalTicks;
+                nextSearch = step + UpdateTicks;
             }
 
             blockerCount = 0;
@@ -131,7 +135,7 @@ namespace FleetSurvival.Combat
                     }
                 }
 
-                mount.Track(step, target.Id, aim, trigger);
+                mount.Track(step, target.Id, aim, trigger, traverseSeconds);
                 if (mount.ReadySince < 0)
                     continue;
 

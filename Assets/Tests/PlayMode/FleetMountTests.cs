@@ -16,6 +16,42 @@ namespace FleetSurvival.Tests
         private const double Step = MovementSimulation.StepSeconds;
         private static readonly Bounds RemoteObstacle = new(Vector3.up * 10000f, Vector3.one);
 
+        [TestCase(false, 12f)]
+        [TestCase(true, 6f)]
+        public void WeaponTraverseUsesItsRateAcrossTheFiveTickInterval(bool turret, float angle)
+        {
+            var spec = turret ? FleetMounts.Heavy[0] : FleetMounts.Light[0];
+            var mount = new WeaponMount(spec);
+            var target = new InstanceId(1);
+            var aim = Aim(29f, 0f);
+            var interval = WeaponBattery.UpdateTicks * MovementSimulation.FixedStep;
+            mount.Track(0, target, aim, true, interval);
+            Assert.That(Vector3.Angle(Vector3.forward, mount.LocalDirection), Is.EqualTo(angle).Within(0.01f));
+            Assert.That(mount.ReadySince, Is.EqualTo(-1));
+        }
+
+        [Test]
+        public void B04FighterFiresOnlyInItsScheduledWeaponPhase()
+        {
+            using var run = new MixedRun(MixedLane.Autonomous, FleetLoadProfile.B04(4217));
+            var fighter = run.Lead;
+            var target = run.EnemyFighter;
+            var position = new Vector3(1200f, 0f, -1200f);
+            Place(fighter, position);
+            Place(target, position + Vector3.forward * 3500f, Quaternion.Euler(0f, 180f, 0f));
+            Assert.That(run.SetControl(fighter.Id, ShotOrigin.Manual), Is.True);
+            run.SamplePilot(PilotButtons.Fire, PilotButtons.Fire, Vector2.zero, 1000f);
+            var launchSteps = new List<int>();
+            for (int step = 0; step < 15; step++)
+            {
+                run.Combat.AdvanceFrame(Step);
+                if (SourceShots(run, fighter).Count() > launchSteps.Count)
+                    launchSteps.Add(step);
+            }
+            int phase = fighter.Index % WeaponBattery.UpdateTicks;
+            Assert.That(launchSteps, Is.EqualTo(new[] { phase, phase + 5, phase + 10 }));
+        }
+
         [Test]
         public void B04FighterFiresAutocannonBeyondLaserRangeAtItsOwnCadence()
         {
