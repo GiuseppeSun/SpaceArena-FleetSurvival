@@ -15,6 +15,7 @@ namespace FleetSurvival.Presentation
         public static int Count => registered.Count;
         public string Identifier => string.IsNullOrWhiteSpace(identifier) ? gameObject.name : identifier;
         public Vector3 Center => transform.TransformPoint(localBounds.center);
+        public void SetLocalBounds(Bounds bounds) => localBounds = bounds;
 
         public float Radius
         {

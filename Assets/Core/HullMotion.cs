@@ -17,6 +17,23 @@ namespace FleetSurvival.Core
         public float DragRate { get; }
         public float MaxAngularSpeed { get; }
         public float AngularAcceleration { get; }
+        public HullFlightProfile Flight { get; }
+
+        public HullMotion(HullFlightProfile flight)
+        {
+            Flight = flight ?? throw new ArgumentNullException(nameof(flight));
+            // Compress the design mass range while retaining its ordering and the 10 t reference.
+            MassKilograms = MathF.Sqrt(flight.DesignMassKilograms) * 100f;
+            LengthMetres = flight.Size.z;
+            RadiusMetres = MathF.Max(flight.Size.x, flight.Size.y) * 0.5f;
+            NominalSpeed = flight.ForwardSpeed;
+            ForwardThrust = MassKilograms * flight.ForwardAcceleration;
+            LateralThrust = VerticalThrust = ForwardThrust * flight.LateralRatio;
+            ReverseThrust = ForwardThrust * flight.ReverseRatio;
+            BrakeThrust = ForwardThrust * flight.BrakeRatio;
+            MaxAngularSpeed = flight.MaxAngularSpeed;
+            AngularAcceleration = MaxAngularSpeed / flight.AngularRiseTime;
+        }
 
         public HullMotion(float massKilograms, float lengthMetres, float radiusMetres, float nominalSpeed,
             float forwardThrust, float reverseThrust, float lateralThrust, float verticalThrust,

@@ -102,6 +102,13 @@ namespace FleetSurvival.Movement
             float forwardClearance = 0f)
         {
             var forward = rotation * Vector3.forward;
+            if (hull.Flight is HullFlightProfile flight)
+            {
+                var half = flight.Size * 0.5f;
+                half.z += forwardClearance * 0.5f;
+                return physics.OverlapBox(position + forward * (forwardClearance * 0.5f), half, result,
+                    rotation, ~0, QueryTriggerInteraction.Ignore) == 0;
+            }
             var axis = forward * (hull.LengthMetres * 0.5f - hull.RadiusMetres);
             return physics.OverlapCapsule(position - axis, position + axis + forward * forwardClearance, hull.RadiusMetres,
                 result, ~0, QueryTriggerInteraction.Ignore) == 0;

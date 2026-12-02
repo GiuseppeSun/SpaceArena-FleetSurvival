@@ -78,6 +78,7 @@ namespace FleetSurvival.Combat
         internal readonly IReadOnlyList<FleetRights.Offer> Rights;
         internal readonly RunEconomy.Settings Economy;
         internal readonly Shipyard.Settings Yard;
+        internal FleetHullCatalog FleetHulls { get; }
 
         private SurvivalCatalog(Func<string, string> source, Func<string, bool> resourceExists)
         {
@@ -85,6 +86,7 @@ namespace FleetSurvival.Combat
 
             weapons = LoadWeapons(Read(WeaponCatalog));
             hulls = LoadHulls(Read(HullCatalog), weapons);
+            FleetHulls = new FleetHullCatalog(Read(FleetHullCatalog.ResourceName));
             Layouts = EquipmentLayout.Load(Read(EquipmentLayout.CatalogName), hulls);
             Equipment = EquipmentStock.LoadCatalog(Read(EquipmentStock.CatalogName), weapons, Layouts);
             Rating = new BattleRatingCalculator(Read(BattleRatingCalculator.CatalogName));
