@@ -169,7 +169,7 @@ try {
 
         if ($stage -eq 'Build') {
             foreach ($file in @($player, (Join-Path $run 'Windows-x64/UnityPlayer.dll'),
-                    (Join-Path $run 'Windows-x64/FleetSurvival_Data/Managed/Assembly-CSharp.dll'),
+                    (Join-Path $run 'Windows-x64/FleetSurvival_Data/Managed/FleetSurvival.Combat.dll'),
                     (Join-Path $run 'Windows-x64/MonoBleedingEdge/EmbedRuntime/mono-2.0-bdwgc.dll'))) {
                 if (!(Test-Path -LiteralPath $file -PathType Leaf) -or (Get-Item -LiteralPath $file).Length -eq 0) {
                     throw "Build output missing or empty: $file"
