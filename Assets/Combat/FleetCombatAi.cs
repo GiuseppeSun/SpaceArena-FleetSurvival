@@ -40,6 +40,7 @@ namespace FleetSurvival.Combat
 
         internal InstanceId Target { get; private set; }
         internal InstanceId PreferredTarget { get; set; }
+        internal long RallySeed { private get; set; }
         internal CombatManeuver Maneuver => retreating ? CombatManeuver.Retreat :
             moveOrder.HasValue ? CombatManeuver.MoveOrder : combatManeuver;
         internal float MainRange => main.Range;
@@ -202,20 +203,21 @@ namespace FleetSurvival.Combat
         {
             if (!rallyPoint.HasValue)
             {
+                long seed = RallySeed == 0 ? own.Id.Value : RallySeed;
                 var offset = own.Position - obstacle.center;
                 float minimum = obstacle.extents.magnitude + own.HalfLength + 350f;
                 float safeRadius = Mathf.Clamp(RallyRadius - own.Velocity.magnitude * 2f, 3000f, 4650f);
                 var direction = offset.normalized;
                 if (direction == Vector3.zero)
                 {
-                    float angle = (own.Id.Value % 360) * Mathf.Deg2Rad;
+                    float angle = (seed % 360) * Mathf.Deg2Rad;
                     direction = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle));
                 }
                 if (offset.magnitude > safeRadius)
                 {
-                    float lane = (own.Id.Value % 17 - 8) * 31f;
+                    float lane = (seed % 17 - 8) * 31f;
                     direction = (direction + CombatNavigation.Perpendicular(direction) * (lane / safeRadius)).normalized;
-                    safeRadius -= (own.Id.Value % 5) * 29f;
+                    safeRadius -= (seed % 5) * 29f;
                 }
                 rallyPoint = obstacle.center + direction * Mathf.Clamp(offset.magnitude, minimum, safeRadius);
             }

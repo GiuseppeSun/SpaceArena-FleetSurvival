@@ -36,7 +36,7 @@ namespace FleetSurvival.Tests
                 var third = new Vector2(Screen.width * 0.74f, first.y);
                 Place(run.Lead, first);
                 var hull = run.Lead.Motor.Snapshot.HullId;
-                var exit = new Shipyard.LineData { side = 1 };
+                var exit = new Shipyard.LineData(hull.Value, 0, 1, 0);
                 Assert.That(run.TryLaunch(exit, hull), Is.True);
                 Place(Allies(run).Last(), second);
                 Assert.That(run.TryLaunch(exit, hull), Is.True);
@@ -126,7 +126,7 @@ namespace FleetSurvival.Tests
             Assert.That(run.Piloted, Is.Null);
             Assert.That(command.General, Is.EqualTo(Defend));
             var hull = fighters[0].Motor.Snapshot.HullId;
-            Assert.That(run.TryLaunch(new Shipyard.LineData { side = 1 }, hull), Is.True);
+            Assert.That(run.TryLaunch(new Shipyard.LineData(hull.Value, 0, 1, 0), hull), Is.True);
             var replacement = Allies(run).Single();
             Assert.That(replacement.Id, Is.Not.EqualTo(lead));
             Assert.That(command.Individual(replacement.Id), Is.Null);

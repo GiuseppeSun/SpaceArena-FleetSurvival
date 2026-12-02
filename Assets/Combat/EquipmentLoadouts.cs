@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using FleetSurvival.Core;
 using UnityEngine;
+using static FleetSurvival.Combat.CatalogDocument;
+using static FleetSurvival.Combat.SurvivalCatalog;
 
 namespace FleetSurvival.Combat
 {
@@ -28,8 +30,8 @@ namespace FleetSurvival.Combat
             public int mount, installation;
         }
 
-        internal static IReadOnlyList<EquipmentLayout> All => layouts.Value;
-        private static readonly Lazy<IReadOnlyList<EquipmentLayout>> layouts = new(Load);
+        internal const string CatalogName = "SurvivalLoadouts";
+        internal static IReadOnlyList<EquipmentLayout> All => SurvivalCatalog.Stock.Layouts;
 
         internal readonly DefinitionId Id;
         internal readonly MixedShipProfile Profile;
@@ -40,12 +42,20 @@ namespace FleetSurvival.Combat
         internal DefinitionId Hull => Profile.Configuration.Hull.Id;
         internal int PositionCount => positions.Length;
 
-        private EquipmentLayout(HullData data, MixedShipProfile profile, WeaponMountSpec[] mounts)
+        private EquipmentLayout(HullData data, MixedShipProfile profile)
         {
-            if (data.width <= 0 || data.height <= 0 || data.weapons?.Length != mounts.Length)
-                throw new InvalidOperationException("Invalid survival equipment layout.");
+            var mounts = profile.Mounts.Span;
+            string key = data.presetId;
+            // The approved fleet and base grid definitions range from 3x3 through 16x16.
+            const int largestApprovedGridAxis = 16;
+            Require(CatalogName, key, "width", data.width is > 0 and <= largestApprovedGridAxis,
+                "width exceeds the supported grid envelope");
+            Require(CatalogName, key, "height", data.height is > 0 and <= largestApprovedGridAxis,
+                "height exceeds the supported grid envelope");
+            Require(CatalogName, key, "weapons", data.weapons.Length == mounts.Length,
+                "every physical weapon position requires a slot");
 
-            Id = new DefinitionId(data.presetId);
+            Id = CatalogDocument.Id(CatalogName, key, "presetId", key);
             Profile = profile;
             Baseline = ShipStats.Calculate(profile.Configuration);
             Width = data.width;
@@ -57,21 +67,27 @@ namespace FleetSurvival.Combat
             for (int i = 0; i < weapons.Length; i++)
             {
                 var slot = data.weapons[i];
-                var id = new DefinitionId(slot.id);
-                if (!usedIds.Add(id) || string.IsNullOrWhiteSpace(slot.name) ||
-                    (uint)slot.mount >= mounts.Length || !usedMounts.Add(slot.mount) ||
-                    (uint)slot.installation >= mounts.Length || mounts[slot.installation].AdditionalBarrel ||
-                    (mounts[slot.mount].AdditionalBarrel
-                        ? mounts[slot.mount].Traverse != mounts[slot.installation].Traverse
-                        : slot.installation != slot.mount))
-                    throw new InvalidOperationException($"Invalid physical mount for {id}.");
+                string path = $"weapons[{i}]";
+                var id = CatalogDocument.Id(CatalogName, key, path + ".id", slot.id);
+                Require(CatalogName, key, path + ".id", usedIds.Add(id), $"duplicate weapon slot '{id}'");
+                Require(CatalogName, key, path + ".name", !string.IsNullOrWhiteSpace(slot.name), "display name is empty");
+                Require(CatalogName, key, path + ".mount", (uint)slot.mount < mounts.Length && usedMounts.Add(slot.mount),
+                    "missing or duplicate physical mount index");
+                Require(CatalogName, key, path + ".installation", (uint)slot.installation < mounts.Length &&
+                    !mounts[slot.installation].AdditionalBarrel && (mounts[slot.mount].AdditionalBarrel
+                        ? mounts[slot.mount].Traverse == mounts[slot.installation].Traverse
+                        : slot.installation == slot.mount), "incompatible physical installation");
                 positions[i] = id;
                 weapons[i] = (slot.name, mounts[slot.mount], slot.installation, mounts[slot.installation].Pivot);
             }
             Weapons = Array.AsReadOnly(weapons);
             for (int row = 0; row < Height; row++)
                 for (int column = 0; column < Width; column++)
-                    positions[weapons.Length + row * Width + column] = new DefinitionId($"module-slot.r{row + 1}-c{column + 1}");
+                {
+                    var cell = new DefinitionId($"module-slot.r{row + 1}-c{column + 1}");
+                    Require(CatalogName, key, "weapons.id", usedIds.Add(cell), $"weapon slot collides with grid cell '{cell}'");
+                    positions[weapons.Length + row * Width + column] = cell;
+                }
         }
 
         internal int Find(DefinitionId position) => Array.IndexOf(positions, position);
@@ -80,30 +96,26 @@ namespace FleetSurvival.Combat
         internal bool Accepts(int position, EquipmentItemDefinition item) => (uint)position < positions.Length &&
             (position < Weapons.Count ? item.Weapon.HasValue : item.Module is { Width: 1, Height: 1 });
 
-        private static IReadOnlyList<EquipmentLayout> Load()
+        internal static IReadOnlyList<EquipmentLayout> Load(CatalogDocument document,
+            IReadOnlyDictionary<DefinitionId, MixedShipProfile> profiles)
         {
-            var asset = Resources.Load<TextAsset>("SurvivalLoadouts");
-            var data = asset == null ? null : JsonUtility.FromJson<LayoutData>(asset.text);
-            if (data?.hulls?.Length != 2)
-                throw new InvalidOperationException("SurvivalLoadouts requires both player hulls.");
-
-            var result = new EquipmentLayout[data.hulls.Length];
-            var ids = new HashSet<DefinitionId>();
+            var data = document.Read<LayoutData>();
+            var result = new List<EquipmentLayout>();
+            var presets = new HashSet<DefinitionId>();
             var hulls = new HashSet<DefinitionId>();
-            for (int i = 0; i < result.Length; i++)
+            foreach (var entry in data.hulls)
             {
-                string hull = data.hulls[i].hullId;
-                var fighter = MixedShipProfile.LaserFighter;
-                var frigate = MixedShipProfile.LaserFrigate;
-                var profile = hull == fighter.Configuration.Hull.Id.Value ? fighter :
-                    hull == frigate.Configuration.Hull.Id.Value ? frigate : throw new InvalidOperationException($"Unknown hull {hull}.");
-                var layout = new EquipmentLayout(data.hulls[i], profile,
-                    profile == fighter ? FleetMounts.AutocannonLight : FleetMounts.MixedHeavy);
-                if (!ids.Add(layout.Id) || !hulls.Add(layout.Hull))
-                    throw new InvalidOperationException("Duplicate survival equipment layout.");
-                result[i] = layout;
+                var hull = CatalogDocument.Id(CatalogName, entry.presetId, "hullId", entry.hullId);
+                Require(CatalogName, entry.presetId, "hullId", profiles.TryGetValue(hull, out var profile),
+                    $"unknown hull '{hull}'");
+                Require(CatalogName, entry.presetId, "hullId", hulls.Add(hull), $"duplicate hull '{hull}'");
+                var layout = new EquipmentLayout(entry, profile);
+                Require(CatalogName, entry.presetId, "presetId", presets.Add(layout.Id), "duplicate preset ID");
+                result.Add(layout);
             }
-            return Array.AsReadOnly(result);
+            foreach (string hull in new[] { "hull.test.laser.fighter", "hull.test.laser.frigate" })
+                Require(CatalogName, hull, "hullId", hulls.Contains(new DefinitionId(hull)), "required stock preset missing");
+            return result.AsReadOnly();
         }
     }
 
@@ -321,7 +333,7 @@ namespace FleetSurvival.Combat
                 return availability;
             var original = draft.Original;
             var layout = original.Layout;
-            var requested = new HashSet<Guid>();
+            var requested = new HashSet<InstanceId>();
             var installed = new List<(EquipmentInstance, EquipmentPlacement)>();
             var removed = new List<EquipmentInstance>();
             for (int i = 0; i < draft.Items.Count; i++)
@@ -330,14 +342,14 @@ namespace FleetSurvival.Combat
                     return RefitAvailability.InvalidEquipment;
                 if (draft.Items[i] is not { } item)
                     continue;
-                if (!requested.Add(item.Id) || !layout.Accepts(i, item.Definition) ||
+                if (!requested.Add(item.RuntimeId) || !layout.Accepts(i, item.Definition) ||
                     (!IsFromPreset(original, item) && !run.Equipment.Contains(item)))
                     return RefitAvailability.InvalidEquipment;
                 if (item != original.Items[i])
                     installed.Add((item, layout.Placement(i)));
             }
             foreach (var item in original.Items)
-                if (item != null && !requested.Contains(item.Id))
+                if (item != null && !requested.Contains(item.RuntimeId))
                     removed.Add(item);
 
             // Simulation and HUD commands share one thread. Validate and build every replacement before committing.

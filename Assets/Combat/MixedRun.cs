@@ -187,7 +187,7 @@ namespace FleetSurvival.Combat
                 for (int slot = firstLaunchSlot - 1; slot >= firstEnemySlot; slot--)
                     freeWaveSlots.Push(slot);
                 FleetRights = new FleetRights(Survival, CountLivingAllies, hull => Shipyard?.Reservations(hull) ?? default);
-                Equipment = new EquipmentStock(Survival);
+                Equipment = new EquipmentStock(Survival, Combat.Movement.RunIds);
                 Loadouts = new EquipmentLoadouts(this);
                 participants[0] = Add(MixedShipProfile.LaserFighter, ShipSide.Player, 0, -SurvivalRun.FighterDistance);
                 var basePose = new ShipKinematics(Vector3.zero, Quaternion.identity, Vector3.zero, Vector3.zero);
@@ -687,6 +687,8 @@ namespace FleetSurvival.Combat
                 battery = preset?.CreateBattery(participants.Length) ?? new WeaponBattery(mounts.Span, participants.Length);
             }
             var motor = Combat.AddShip(profile.Configuration, pose, side, effective: wavePreset?.Stats ?? preset?.Stats);
+            if (ai != null && Equipment != null)
+                ai.RallySeed = motor.Snapshot.Id.Value - Equipment.IssuedIds;
             var rating = wavePreset?.Rating ?? preset?.Rating ??
                 (Survival != null ? BattleRatingCalculator.Stock.Calculate(motor.Snapshot.Stats, specs) : default);
             var participant = new Participant(motor, profile.ContactClass, slot, ai, battery, rating)

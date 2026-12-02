@@ -1,0 +1,48 @@
+{
+  "weapons": [
+    {
+      "id": "laser",
+      "style": "Laser",
+      "tier": 1,
+      "speed": 550,
+      "costJoules": 160000000.0,
+      "shieldDamageMegajoules": 8,
+      "hullDamage": 1200,
+      "range": 2300,
+      "roundsPerMinute": 300
+    },
+    {
+      "id": "autocannon",
+      "style": "Autocannon",
+      "tier": 1,
+      "speed": 1560,
+      "costJoules": 138000000.0,
+      "shieldDamageMegajoules": 0.6800000071525574,
+      "hullDamage": 72,
+      "range": 4000,
+      "roundsPerMinute": 638
+    },
+    {
+      "id": "cannon",
+      "style": "Cannon",
+      "tier": 2,
+      "speed": 2561,
+      "costJoules": 117464792.0,
+      "shieldDamageMegajoules": 3.9690001010894775,
+      "hullDamage": 2970,
+      "range": 6376,
+      "roundsPerMinute": 142
+    },
+    {
+      "id": "cannon-dreadnought",
+      "style": "CannonDreadnought",
+      "tier": 2,
+      "speed": 2561,
+      "costJoules": 556000000.0,
+      "shieldDamageMegajoules": 18.78660011291504,
+      "hullDamage": 14058,
+      "range": 6376,
+      "roundsPerMinute": 30
+    }
+  ]
+}

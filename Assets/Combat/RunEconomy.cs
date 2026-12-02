@@ -5,6 +5,9 @@ using FleetSurvival.Core;
 using FleetSurvival.Movement;
 using UnityEngine;
 
+using static FleetSurvival.Combat.CatalogDocument;
+using static FleetSurvival.Combat.SurvivalCatalog;
+
 namespace FleetSurvival.Combat
 {
     internal enum RepairAvailability { Available, ActiveBattle, RunEnded, BaseDestroyed, FullHull, NoAmount, InsufficientScrap }
@@ -36,21 +39,45 @@ namespace FleetSurvival.Combat
             public double killMultiplier, completionMultiplier;
         }
 
-        private static readonly Lazy<Data> settings = new(() =>
+        internal const string CatalogName = "SurvivalEconomy";
+        private static Settings Stock => SurvivalCatalog.Stock.Economy;
+
+        internal sealed class Settings
         {
-            var asset = Resources.Load<TextAsset>("SurvivalEconomy");
-            var data = asset == null ? null : JsonUtility.FromJson<Data>(asset.text);
-            if (data == null || data.startingScrap < 0 || data.repairScrapPerPercent <= 0 || data.confirmationThreshold <= 0 ||
-                !double.IsFinite(data.killMultiplier) || data.killMultiplier < 0d ||
-                !double.IsFinite(data.completionMultiplier) || data.completionMultiplier < 0d)
-                throw new InvalidOperationException("SurvivalEconomy requires valid prices and reward multipliers.");
-            return data;
-        });
+            internal readonly int StartingScrap, RepairScrapPerPercent, ConfirmationThreshold;
+            internal readonly double KillMultiplier, CompletionMultiplier;
+
+            internal Settings(int startingScrap, int repairScrapPerPercent, int confirmationThreshold,
+                double killMultiplier, double completionMultiplier)
+            {
+                StartingScrap = startingScrap;
+                RepairScrapPerPercent = repairScrapPerPercent;
+                ConfirmationThreshold = confirmationThreshold;
+                KillMultiplier = killMultiplier;
+                CompletionMultiplier = completionMultiplier;
+            }
+
+            internal BigInteger QuoteKill(double actualBr) => RoundReward(actualBr * KillMultiplier);
+            internal BigInteger QuoteCompletion(double totalBr) => RoundReward(totalBr * CompletionMultiplier);
+        }
+
+        internal static Settings Load(CatalogDocument document)
+        {
+            var data = document.Read<Data>();
+            Require(CatalogName, "$", "startingScrap", data.startingScrap >= 0, "expected nonnegative scrap");
+            Require(CatalogName, "$", "repairScrapPerPercent", data.repairScrapPerPercent > 0, "expected positive price");
+            Require(CatalogName, "$", "confirmationThreshold", data.confirmationThreshold > 0, "expected positive threshold");
+            foreach (var (field, value) in new[] { ("killMultiplier", data.killMultiplier),
+                ("completionMultiplier", data.completionMultiplier) })
+                Require(CatalogName, "$", field, value >= 0, "expected nonnegative reward multiplier");
+            return new Settings(data.startingScrap, data.repairScrapPerPercent, data.confirmationThreshold,
+                data.killMultiplier, data.completionMultiplier);
+        }
 
         private readonly SurvivalRun run;
         private readonly HashSet<Guid> spendingCommands = new();
         private readonly BigInteger[] expenses = new BigInteger[Enum.GetValues(typeof(RunExpense)).Length];
-        internal BigInteger StartingCapital => settings.Value.startingScrap;
+        internal BigInteger StartingCapital => Stock.StartingScrap;
         internal BigInteger KillIncome { get; private set; }
         internal BigInteger CompletionIncome { get; private set; }
         internal BigInteger DiagnosticAdjustment { get; private set; }
@@ -87,10 +114,10 @@ namespace FleetSurvival.Combat
         }
 
         internal static BigInteger QuoteKill(double actualBr) =>
-            RoundReward(actualBr * settings.Value.killMultiplier);
+            Stock.QuoteKill(actualBr);
 
         internal static BigInteger QuoteCompletion(double totalBr) =>
-            RoundReward(totalBr * settings.Value.completionMultiplier);
+            Stock.QuoteCompletion(totalBr);
 
         private static BigInteger RoundReward(double reward) =>
             new(Math.Round(reward, MidpointRounding.AwayFromZero));
@@ -113,7 +140,7 @@ namespace FleetSurvival.Combat
                     target = BitConverter.Int32BitsToSingle(BitConverter.SingleToInt32Bits(target) - 1);
             }
             double restored = (double)target - current;
-            var cost = new BigInteger(Math.Ceiling(restored * (100d * settings.Value.repairScrapPerPercent) / maximum));
+            var cost = new BigInteger(Math.Ceiling(restored * (100d * Stock.RepairScrapPerPercent) / maximum));
             var availability = run.Phase switch
             {
                 RunPhase.Terminal => RepairAvailability.RunEnded,
@@ -136,7 +163,7 @@ namespace FleetSurvival.Combat
                 ship.Resources.WeaponEnergyJoules, ship.Resources.LifeStatus));
         }
 
-        internal static bool RequiresConfirmation(BigInteger cost) => cost >= settings.Value.confirmationThreshold;
+        internal static bool RequiresConfirmation(BigInteger cost) => cost >= Stock.ConfirmationThreshold;
 
         internal bool TrySpend(Guid command, BigInteger cost, RunExpense category, Action apply)
         {

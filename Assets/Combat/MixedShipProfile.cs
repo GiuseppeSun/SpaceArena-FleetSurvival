@@ -2,6 +2,7 @@ using System;
 using FleetSurvival.Ballistics;
 using FleetSurvival.Core;
 using FleetSurvival.Movement;
+using UnityEngine;
 
 namespace FleetSurvival.Combat
 {
@@ -11,10 +12,16 @@ namespace FleetSurvival.Combat
         internal ShipConfiguration Configuration { get; }
         internal ShipContactClass ContactClass { get; }
 
-        private MixedShipProfile(ShipConfiguration configuration, ShipContactClass contactClass)
+        internal ReadOnlyMemory<WeaponMountSpec> Mounts { get; }
+        internal Vector3 BoxSize { get; }
+
+        internal MixedShipProfile(ShipConfiguration configuration, ShipContactClass contactClass,
+            WeaponMountSpec[] mounts = null, Vector3 boxSize = default)
         {
             Configuration = configuration;
             ContactClass = contactClass;
+            Mounts = mounts;
+            BoxSize = boxSize;
         }
 
         internal static readonly MixedShipProfile Fighter = Create("fighter", "Fighter", ShipContactClass.Small,
@@ -27,29 +34,8 @@ namespace FleetSurvival.Combat
                 0.4f, 0.288f, 35f * RadiansPerDegree, 45f * RadiansPerDegree),
             hull: 300f, shield: 100f, energy: 100f, energyRecovery: 20f);
 
-        internal static readonly MixedShipProfile LaserFighter = WithLaser(Fighter, "laser.fighter",
-            180f, 27f, 129f, 75f, 5600f, 140f, 12000f);
-        internal static readonly MixedShipProfile LaserFrigate = WithLaser(Frigate, "laser.frigate",
-            100f, 10f, 24f, 1000f, 63000f, 1575f, 120000f);
-
-        private static MixedShipProfile WithLaser(MixedShipProfile source, string key, float speed,
-            float acceleration, float turnDegreesPerSecond, float shieldMegajoules,
-            float weaponMegajoules, float weaponMegawatts, float hullCapacity)
-        {
-            var hull = source.Configuration.Hull;
-            var old = hull.Motion;
-            float thrust = acceleration * old.MassKilograms;
-            // Keep the directional and braking ratios while setting the new peak acceleration.
-            float scale = thrust / old.ForwardThrust;
-            var motion = new HullMotion(old.MassKilograms, old.LengthMetres, old.RadiusMetres, speed, thrust,
-                old.ReverseThrust * scale, old.LateralThrust * scale, old.VerticalThrust * scale,
-                old.BrakeThrust / old.ForwardThrust, acceleration / speed,
-                turnDegreesPerSecond * RadiansPerDegree, old.AngularAcceleration);
-            // Shield is stored in MJ in this lane. The generic weapon reservoir is always in J.
-            return Create(key, hull.DisplayName, source.ContactClass, motion, hullCapacity,
-                shieldMegajoules, weaponMegajoules * Laser.JoulesPerMegajoule,
-                weaponMegawatts * Laser.JoulesPerMegajoule);
-        }
+        internal static MixedShipProfile LaserFighter => SurvivalCatalog.Stock.Hull("hull.test.laser.fighter");
+        internal static MixedShipProfile LaserFrigate => SurvivalCatalog.Stock.Hull("hull.test.laser.frigate");
 
         private static MixedShipProfile Create(string key, string name, ShipContactClass contactClass,
             HullMotion motion, float hull, float shield, float energy, float energyRecovery)
@@ -79,46 +65,29 @@ namespace FleetSurvival.Combat
 
     internal static class Cannon
     {
-        internal const float Range = 6376f;
-        internal const float Speed = 2561f;
-        internal const int RoundsPerMinute = 142;
-        internal const double IntervalMilliseconds = 60000.0 / RoundsPerMinute;
-        internal const float PowerMegawatts = 278f;
-        internal const float CostJoules = (float)(PowerMegawatts * Laser.JoulesPerMegajoule * IntervalMilliseconds / 1000.0);
-        internal const double Lifetime = Range / (double)Speed;
-        internal const float ShieldDamagePoints = 3969f;
-        internal const float ShieldDamageMegajoules = ShieldDamagePoints / 1000f;
-        internal const float HullDamage = 2970f;
-        internal static readonly FixedGun Mount = new(2, Speed, Lifetime, IntervalMilliseconds,
-            CostJoules, ShieldDamageMegajoules, HullDamage, ProjectileStyle.Cannon);
+        internal static FixedGun Mount => SurvivalCatalog.Stock.Weapon("cannon");
+        internal static float Range => Mount.Range;
     }
 
     internal static class Autocannon
     {
-        internal const float Range = 4000f;
-        internal const float Speed = 1560f;
-        internal const int RoundsPerMinute = 638;
-        internal const double IntervalMilliseconds = 60000.0 / RoundsPerMinute;
-        internal const float CostJoules = 138f * Laser.JoulesPerMegajoule;
-        internal const float ShieldDamageMegajoules = 680f / 1000f;
-        internal const float HullDamage = 72f;
-        internal static readonly FixedGun Mount = new(1, Speed, Range / (double)Speed, IntervalMilliseconds,
-            CostJoules, ShieldDamageMegajoules, HullDamage, ProjectileStyle.Autocannon);
+        internal static FixedGun Mount => SurvivalCatalog.Stock.Weapon("autocannon");
+        internal static float Range => Mount.Range;
+        internal static float Speed => Mount.Speed;
+        internal static double IntervalMilliseconds => Mount.IntervalMilliseconds;
+        internal static float CostJoules => Mount.CostJoules;
     }
 
     internal static class Laser
     {
         internal const float JoulesPerMegajoule = 1_000_000f;
-        internal const float Range = 2300f;
-        internal const float Speed = 550f;
-        internal const int IntervalMilliseconds = 200;
-        internal const float PowerMegawatts = 800f;
-        internal const float CostJoules = PowerMegawatts * JoulesPerMegajoule * IntervalMilliseconds / 1000f;
-        internal const double Lifetime = Range / (double)Speed;
-        internal const float ShieldDamagePoints = 8000f;
-        // One diagnostic shield damage point removes one kJ of shield energy.
-        internal const float ShieldDamageMegajoules = ShieldDamagePoints / 1000f;
-        internal const float HullDamage = 1200f;
-        internal static readonly FixedGun Mount = new(1, Speed, Lifetime);
+        internal static FixedGun Mount => SurvivalCatalog.Stock.Weapon("laser");
+        internal static float Range => Mount.Range;
+        internal static float Speed => Mount.Speed;
+        internal static double Lifetime => Mount.FlightLifetime;
+        internal static double IntervalMilliseconds => Mount.IntervalMilliseconds;
+        internal static float CostJoules => Mount.CostJoules;
+        internal static float ShieldDamageMegajoules => Mount.ShieldDamageMegajoules;
+        internal static float HullDamage => Mount.HullDamage;
     }
 }
