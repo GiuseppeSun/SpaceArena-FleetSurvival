@@ -428,6 +428,9 @@ namespace FleetSurvival.Tests
             run.SamplePilot(PilotButtons.Left, PilotButtons.Fire, new Vector2(100f, 0f), 1000f);
             run.Combat.AdvanceFrame(Step);
             Assert.That(lead.Motor.Command.Translation.x, Is.Negative);
+            run.Combat.AdvanceFrame(FleetMountTests.TicksBeforeWeaponUpdate(run, lead) * Step);
+            Assert.That(FleetMountTests.SourceShots(run, lead).Any(flight => flight.Origin == ShotOrigin.Manual), Is.False);
+            run.Combat.AdvanceFrame(Step);
             var shot = Enumerable.Range(0, run.Flights.Count).Select(i => run.Flights.At(i))
                 .First(flight => flight.Source == lead.Id && flight.Origin == ShotOrigin.Manual);
             Assert.That(shot.Origin, Is.EqualTo(ShotOrigin.Manual));
@@ -437,7 +440,9 @@ namespace FleetSurvival.Tests
             var frigate = run.Frigate;
             Assert.That(run.SetMoveOrder(frigate.Id, frigate.Motor.Snapshot.Kinematics.Position + Vector3.right * 500f),
                 Is.True);
+            Assert.That(run.RequestShot(lead.Id), Is.True);
             run.ReleasePilot();
+            Assert.That(lead.PendingShot, Is.Null);
             run.Combat.AdvanceFrame(Step);
             Assert.That(run.Piloted, Is.Null);
             Assert.That(lead.Motor.Command.Translation.x, Is.Zero);

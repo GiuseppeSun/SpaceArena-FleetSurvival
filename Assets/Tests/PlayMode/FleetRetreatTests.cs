@@ -33,12 +33,17 @@ namespace FleetSurvival.Tests
             run.ReleasePilot();
             run.Combat.AdvanceFrame(Step);
             Assert.That(ship.Ai.Maneuver, Is.EqualTo(CombatManeuver.Retreat));
+            int wait = FleetMountTests.TicksBeforeWeaponUpdate(run, ship);
+            run.Combat.AdvanceFrame(wait * Step);
+            Assert.That(FleetMountTests.SourceShots(run, ship), Is.Empty);
+            run.Combat.AdvanceFrame(Step);
+            Assert.That(ship.Ai.Maneuver, Is.EqualTo(CombatManeuver.Retreat));
             var shots = FleetMountTests.SourceShots(run, ship);
             Assert.That(shots, Has.Exactly(2).Matches<Projectile>(shot => shot.Origin == ShotOrigin.Automatic));
 
             FleetMountTests.Place(run.EnemyFighter, opponentPosition);
             Assert.That(run.SetMoveOrder(ship.Id, position + Vector3.left * 800f), Is.True);
-            run.Combat.AdvanceFrame(4.5d);
+            run.Combat.AdvanceFrame(4.5d - (wait + 1) * Step);
             Assert.That(ship.Motor.Snapshot.Resources.Shield, Is.LessThan(0.80f * start.Stats.MaxShield));
             Assert.That(ship.Motor.Snapshot.Resources.WeaponEnergyJoules,
                 Is.LessThan(0.60f * start.Stats.MaxWeaponEnergyJoules));

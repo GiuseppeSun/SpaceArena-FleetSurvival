@@ -529,7 +529,7 @@ namespace FleetSurvival.Combat
         private void OnApplicationFocus(bool hasFocus)
         {
             focused = hasFocus || Application.isBatchMode;
-            if (!focused && pilotInput != null)
+            if (!hasFocus && pilotInput != null)
             {
                 SetCapture(false);
                 ResetCommandInput();

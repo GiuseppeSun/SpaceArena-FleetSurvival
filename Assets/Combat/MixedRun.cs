@@ -584,17 +584,20 @@ namespace FleetSurvival.Combat
 
         internal void ReleasePilot()
         {
+            ClearPilotInput();
             if (Piloted != null)
             {
-                if (usesLaser)
-                    Piloted.PendingShot = null;
                 Piloted.Ai?.Resume();
                 Piloted = null;
             }
-            ClearPilotInput();
         }
 
-        internal void ClearPilotInput() => pilotFlight.ClearInput();
+        internal void ClearPilotInput()
+        {
+            if (usesLaser && Piloted?.PendingShot == ShotOrigin.Manual)
+                Piloted.PendingShot = null;
+            pilotFlight.ClearInput();
+        }
 
         internal void SamplePilot(PilotButtons held, PilotButtons pressed, Vector2 look, float screenHeight)
         {
@@ -924,7 +927,13 @@ namespace FleetSurvival.Combat
             if (participant.Ai != null)
                 assignments.Release(participant.Ai, FindContact(participant.Ai.Target));
             if (usesLaser)
+            {
                 assignments.RemoveTarget(participant.Id, damage.After.Side);
+                foreach (var shooter in participants)
+                    if (shooter?.Battery is { } battery)
+                        foreach (var mount in battery.Mounts)
+                            mount.ForgetTarget(participant.Id);
+            }
             participant.Ai?.ForgetTarget();
             if (damage.After.Side == ShipSide.Enemy)
                 Survival?.EnemyDestroyed(participant.Id);

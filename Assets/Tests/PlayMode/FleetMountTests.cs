@@ -61,6 +61,8 @@ namespace FleetSurvival.Tests
             var gun = fighter.Battery.Mounts.Single().Spec.Gun;
             Assert.That(gun.Style, Is.EqualTo(ProjectileStyle.Autocannon));
             Assert.That(gun.Range, Is.EqualTo(4000f));
+            Assert.That(gun.IntervalMilliseconds, Is.EqualTo(60_000d / 638d));
+            Assert.That(gun.CostJoules, Is.EqualTo(138_000_000f));
             var position = new Vector3(1200f, 0f, -1200f);
             FleetMountTests.Place(fighter, position);
             FleetMountTests.Place(target, position + Vector3.forward * 4100f, Quaternion.Euler(0f, 180f, 0f));
@@ -71,14 +73,17 @@ namespace FleetSurvival.Tests
 
             FleetMountTests.Place(target, position + Vector3.forward * 3500f, Quaternion.Euler(0f, 180f, 0f));
             var launchSteps = new List<int>();
-            for (int step = 0; step <= 50; step++)
+            const int observationTicks = 51;
+            int first = TicksBeforeWeaponUpdate(run, fighter);
+            for (int step = 0; step < observationTicks; step++)
             {
                 run.Combat.AdvanceFrame(Step);
                 if (SourceShots(run, fighter).Count() > launchSteps.Count)
                     launchSteps.Add(step);
             }
-            Assert.That(launchSteps, Is.EqualTo(Enumerable.Range(0, 11)
-                .Select(shot => (int)Math.Ceiling(shot * (60.0 / 638.0) / Step))));
+            var expected = Enumerable.Range(first, observationTicks - first)
+                .Where(step => (step - first) % WeaponBattery.UpdateTicks == 0).ToArray();
+            Assert.That(launchSteps, Is.EqualTo(expected));
             foreach (var shot in SourceShots(run, fighter))
             {
                 Assert.That(shot.Style, Is.EqualTo(ProjectileStyle.Autocannon));
@@ -89,8 +94,8 @@ namespace FleetSurvival.Tests
             }
             var snapshot = fighter.Motor.Snapshot;
             Assert.That(snapshot.Resources.WeaponEnergyJoules,
-                Is.EqualTo(snapshot.Stats.MaxWeaponEnergyJoules - 11 * 138_000_000f +
-                    51 * snapshot.Stats.WeaponEnergyRecoveryPerSecond * (float)Step).Within(4096f));
+                Is.EqualTo(snapshot.Stats.MaxWeaponEnergyJoules - expected.Length * 138_000_000f +
+                    (observationTicks - first) * snapshot.Stats.WeaponEnergyRecoveryPerSecond * (float)Step).Within(4096f));
 
             CombatDamage? impact = null;
             run.Combat.Damaged += damage =>
@@ -252,9 +257,38 @@ namespace FleetSurvival.Tests
             Assert.That(shots.Any(shot => shot.Velocity.x < -549f), Is.True);
             Assert.That(shots.Any(shot => shot.Velocity.x > 549f), Is.True);
             Assert.That(run.Combat.QueueDiagnosticHit(run.EnemyFighter.Id, 5000f, 100000f), Is.True);
-            run.Combat.AdvanceFrame(2 * Step);
+            run.Combat.AdvanceFrame(Step);
+            Assert.That(run.EnemyFighter.Alive, Is.False);
             Assert.That(mounts[3].Target.IsValid, Is.False);
             Assert.That(mounts[4].Target, Is.EqualTo(run.EnemyFrigate.Id));
+        }
+
+        [Test]
+        public void DestroyedTargetClearsOnlyItsMountAndReadinessBetweenWeaponPhases()
+        {
+            using var run = new MixedRun(MixedLane.Autonomous);
+            var ship = run.Frigate;
+            run.Combat.AdvanceFrame(Step);
+            Assert.That(TicksBeforeWeaponUpdate(run, ship), Is.Positive);
+            int step = run.Combat.Movement.StepNumber;
+            var cleared = ship.Battery.Mounts[0];
+            var retained = ship.Battery.Mounts[1];
+            var killed = run.EnemyFighter;
+            var survivor = run.EnemyFrigate;
+            cleared.Track(step, killed.Id, Vector3.forward, true);
+            retained.Track(step, survivor.Id, Vector3.forward, true);
+            Assert.That(cleared.ReadySince, Is.EqualTo(step));
+            Assert.That(retained.ReadySince, Is.EqualTo(step));
+
+            Assert.That(run.Combat.QueueDiagnosticHit(killed.Id, 5000f, 100000f), Is.True);
+            run.Combat.AdvanceFrame(Step);
+
+            Assert.That(killed.Alive, Is.False);
+            Assert.That(cleared.Target.IsValid, Is.False);
+            Assert.That(cleared.ReadySince, Is.EqualTo(-1));
+            Assert.That(retained.Target, Is.EqualTo(survivor.Id));
+            Assert.That(retained.ReadySince, Is.EqualTo(step));
+            Assert.That(SourceShots(run, ship), Is.Empty);
         }
 
         [TestCase(1)]
@@ -331,11 +365,15 @@ namespace FleetSurvival.Tests
             Assert.That(Vector3.Angle(mount.LocalDirection, Vector3.forward), Is.GreaterThan(10f));
             Assert.That(SourceShots(run, lead), Is.Empty);
             Assert.That(run.RequestShot(lead.Id), Is.True);
+            run.Combat.AdvanceFrame(TicksBeforeWeaponUpdate(run, lead) * Step);
+            Assert.That(SourceShots(run, lead), Is.Empty);
             run.Combat.AdvanceFrame(Step);
             Assert.That(SourceShots(run, lead).Count(), Is.EqualTo(2));
             Assert.That(SourceShots(run, lead).All(shot => shot.Origin == ShotOrigin.Manual), Is.True);
             var before = (mount.Target, mount.LocalDirection, mount.NextShotStep, lead.Motor.Snapshot.Resources);
+            Assert.That(run.RequestShot(lead.Id), Is.True);
             Assert.That(run.SetControl(run.Frigate.Id, ShotOrigin.Manual), Is.True);
+            Assert.That(lead.PendingShot, Is.Null);
             Assert.That((mount.Target, mount.LocalDirection, mount.NextShotStep, lead.Motor.Snapshot.Resources),
                 Is.EqualTo(before));
             run.Combat.AdvanceFrame(10 * Step);
@@ -467,6 +505,13 @@ namespace FleetSurvival.Tests
             motor.Body.linearVelocity = Vector3.zero;
             motor.Body.angularVelocity = Vector3.zero;
             motor.State.SetKinematics(pose);
+        }
+
+        internal static int TicksBeforeWeaponUpdate(MixedRun run, MixedRun.Participant ship)
+        {
+            const int period = WeaponBattery.UpdateTicks;
+            int current = run.Combat.Movement.StepNumber % period;
+            return (ship.Index % period - current + period) % period;
         }
 
         internal static IEnumerable<Projectile> SourceShots(MixedRun run, MixedRun.Participant ship) =>

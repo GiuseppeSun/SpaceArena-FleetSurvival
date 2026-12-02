@@ -110,6 +110,14 @@ namespace FleetSurvival.Combat
                 ReadySince = -1;
         }
 
+        internal void ForgetTarget(InstanceId target)
+        {
+            if (Target != target)
+                return;
+            Target = default;
+            ReadySince = -1;
+        }
+
         internal void Fired(int step)
         {
             long now = (long)step * MixedGun.StepMilliseconds;

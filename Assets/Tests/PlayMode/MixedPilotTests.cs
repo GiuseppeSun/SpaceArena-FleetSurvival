@@ -278,6 +278,68 @@ namespace FleetSurvival.Tests
             }
         }
 
+        [UnityTest]
+        public IEnumerator FleetManualInputIsCancelledOnFocusLossAndPause()
+        {
+            var fixture = new InputTestFixture();
+            fixture.Setup();
+            float timeScale = Time.timeScale;
+            Scene scene = default;
+            try
+            {
+                var keys = InputSystem.AddDevice<Keyboard>();
+                Time.timeScale = 0f;
+                scene = EditorSceneManager.LoadSceneInPlayMode(ArenaPath, new LoadSceneParameters(LoadSceneMode.Additive));
+                yield return new WaitUntil(() => scene.isLoaded);
+                var arena = scene.GetRootGameObjects().Single().GetComponent<MixedArena>();
+                arena.ResetLane(MixedLane.Autonomous);
+                arena.SendMessage("OnApplicationFocus", true);
+                var run = arena.Run;
+                var lead = run.Lead;
+                Select(arena.Observer, $"Player #{lead.Id.Value}");
+                Tap(arena, keys, Key.J);
+                Assert.That(run.Piloted, Is.SameAs(lead));
+                var position = lead.Motor.Snapshot.Kinematics.Position;
+                FleetMountTests.Place(run.EnemyFighter, position + Vector3.forward * 600f);
+                run.Combat.AdvanceFrame(Step);
+
+                Assert.That(FleetMountTests.TicksBeforeWeaponUpdate(run, lead), Is.Positive);
+                Assert.That(run.RequestShot(lead.Id), Is.True);
+                arena.SendMessage("OnApplicationFocus", false);
+                Assert.That(lead.PendingShot, Is.Null);
+                arena.SendMessage("OnApplicationFocus", true);
+                run.Combat.AdvanceFrame((FleetMountTests.TicksBeforeWeaponUpdate(run, lead) + 1) * Step);
+                Assert.That(FleetMountTests.SourceShots(run, lead), Is.Empty);
+
+                Tap(arena, keys, Key.Space);
+                Assert.That(run.Combat.Movement.Paused, Is.True);
+                Tap(arena, keys, Key.Space);
+                Assert.That(run.Combat.Movement.Paused, Is.False);
+                Assert.That(FleetMountTests.TicksBeforeWeaponUpdate(run, lead), Is.Positive);
+                Assert.That(run.RequestShot(lead.Id), Is.True);
+                Tap(arena, keys, Key.Space);
+                Assert.That(run.Combat.Movement.Paused, Is.True);
+                Assert.That(lead.PendingShot, Is.Null);
+                Tap(arena, keys, Key.Space);
+                Assert.That(run.Combat.Movement.Paused, Is.False);
+                run.Combat.AdvanceFrame((FleetMountTests.TicksBeforeWeaponUpdate(run, lead) + 1) * Step);
+                Assert.That(FleetMountTests.SourceShots(run, lead), Is.Empty);
+
+                Assert.That(run.RequestShot(lead.Id), Is.True);
+                run.Combat.AdvanceFrame((FleetMountTests.TicksBeforeWeaponUpdate(run, lead) + 1) * Step);
+                var shots = FleetMountTests.SourceShots(run, lead).ToArray();
+                Assert.That(shots, Has.Length.EqualTo(2));
+                Assert.That(shots.All(shot => shot.Origin == ShotOrigin.Manual), Is.True);
+            }
+            finally
+            {
+                Time.timeScale = timeScale;
+                if (scene.isLoaded)
+                    SceneManager.UnloadSceneAsync(scene);
+                fixture.TearDown();
+            }
+        }
+
         private static void Sample(MixedRun run, MixedPilotInput input, double seconds)
         {
             var (held, pressed, look) = input.Read();
