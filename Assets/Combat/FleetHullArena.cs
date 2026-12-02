@@ -75,11 +75,10 @@ namespace FleetSurvival.Combat
                 var model = new GameObject(hull.Configuration.Hull.DisplayName);
                 model.transform.SetParent(transform, false);
                 model.transform.position = position;
-                Render(model.transform, Silhouette(size, i), Colours[i]);
-                AddMark(model.transform, new Vector3(0, size.y * 0.5f, size.z * 0.28f),
-                    Quaternion.identity, size.y * 0.22f, Color.white);
+                Render(model.transform, Silhouette(size, hull.Class), Colours[i]);
+                AddBowMark(model.transform, size);
                 foreach (var mount in hull.Installations)
-                    AddMark(model.transform, mount.Position, mount.Orientation, size.y * 0.16f,
+                    AddMark(model.transform, mount.Position, mount.Orientation, size.y * 0.12f,
                         mount.Kind == InstallationKind.Gimbal ? new Color(1f, 0.63f, 0.13f) : new Color(0.2f, 1f, 1f));
 
                 var target = model.AddComponent<CameraTarget>();
@@ -188,17 +187,34 @@ namespace FleetSurvival.Combat
                 GUI.Label(new Rect(point.x - 56, Screen.height - point.y - 20, 112, 22), entry.View.Identifier, nameStyle);
             }
             GUI.color = Color.white;
+            float scale = 250f * Screen.height / (2f * view.orthographicSize);
+            float y = Screen.height - 44f;
+            GUI.Label(new Rect(24, y - 25, 100, 25), "250 м");
+            GUI.DrawTexture(new Rect(24, y, scale, 2), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(24, y - 3, 2, 8), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(24 + scale - 2, y - 3, 2, 8), Texture2D.whiteTexture);
         }
 
-        private Mesh Silhouette(Vector3 size, int shape)
+        private Mesh Silhouette(Vector3 size, FleetHullClass hullClass)
         {
             // Different bow tapers retain the same X, Y and Z extents as the physical box.
-            float bow = 0.18f + (shape % 4) * 0.15f;
-            float shoulder = 0.42f - (shape / 2) * 0.12f;
+            float bow = hullClass switch
+            {
+                FleetHullClass.F => 0.18f,
+                FleetHullClass.D => 0.57f,
+                FleetHullClass.C => 0.60f,
+                FleetHullClass.U => 0.68f,
+                FleetHullClass.O => 0.24f,
+                FleetHullClass.E => 0.50f,
+                _ => 0.46f
+            };
+            bool broadside = hullClass is FleetHullClass.O or FleetHullClass.A;
+            float shoulder = broadside ? 0.33f : 0.36f;
+            float aftShoulder = broadside ? -0.33f : -0.25f;
             var outline = new Vector2[]
             {
-                new(-0.4f, -0.5f), new(-0.5f, -0.25f), new(-0.5f, shoulder), new(-bow * 0.5f, 0.5f),
-                new(bow * 0.5f, 0.5f), new(0.5f, shoulder), new(0.5f, -0.25f), new(0.4f, -0.5f)
+                new(-0.4f, -0.5f), new(-0.5f, aftShoulder), new(-0.5f, shoulder), new(-bow * 0.5f, 0.5f),
+                new(bow * 0.5f, 0.5f), new(0.5f, shoulder), new(0.5f, aftShoulder), new(0.4f, -0.5f)
             };
             var vertices = new Vector3[16];
             var triangles = new List<int>();
@@ -216,6 +232,22 @@ namespace FleetSurvival.Combat
             mesh.RecalculateNormals();
             meshes.Add(mesh);
             return mesh;
+        }
+
+        private void AddBowMark(Transform parent, Vector3 size)
+        {
+            var mark = new GameObject("Bow marker");
+            mark.transform.SetParent(parent, false);
+            mark.transform.localPosition = new Vector3(0, size.y * 0.502f, size.z * 0.17f);
+            var mesh = new Mesh
+            {
+                name = "Bow direction",
+                vertices = new[] { new Vector3(-size.x * 0.08f, 0, 0), new Vector3(0, 0, size.z * 0.10f),
+                    new Vector3(size.x * 0.08f, 0, 0) },
+                triangles = new[] { 0, 1, 2, 2, 1, 0 }
+            };
+            meshes.Add(mesh);
+            Render(mark.transform, mesh, Color.white);
         }
 
         private void AddMark(Transform parent, Vector3 position, Quaternion rotation, float size, Color colour)
