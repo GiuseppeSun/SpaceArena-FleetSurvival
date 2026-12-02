@@ -4,6 +4,9 @@ using FleetSurvival.Core;
 using FleetSurvival.Movement;
 using UnityEngine;
 
+using static FleetSurvival.Combat.CatalogDocument;
+using static FleetSurvival.Combat.SurvivalCatalog;
+
 namespace FleetSurvival.Combat
 {
     internal enum LineState { Locked, Waiting, Building, Ready, Blocked, Stopped, Ended }
@@ -11,20 +14,50 @@ namespace FleetSurvival.Combat
     internal sealed class Shipyard
     {
         [Serializable]
-        private sealed class Settings
+        private sealed class SettingsData
         {
             public int upgradeCost;
             public double upgradedMultiplier;
-            public LineData[] lines;
+            public LineDocument[] lines;
         }
 
         [Serializable]
-        internal sealed class LineData
+        private sealed class LineDocument
         {
             public string hullId;
             public double workSeconds;
             public int side;
             public float localZ;
+        }
+
+        internal sealed class Settings
+        {
+            internal readonly int upgradeCost;
+            internal readonly double upgradedMultiplier;
+            internal readonly IReadOnlyList<LineData> lines;
+
+            internal Settings(int upgradeCost, double upgradedMultiplier, List<LineData> lines)
+            {
+                this.upgradeCost = upgradeCost;
+                this.upgradedMultiplier = upgradedMultiplier;
+                this.lines = lines.AsReadOnly();
+            }
+        }
+
+        internal sealed class LineData
+        {
+            internal readonly string hullId;
+            internal readonly double workSeconds;
+            private readonly int side;
+            private readonly float localZ;
+
+            internal LineData(string hullId, double workSeconds, int side, float localZ)
+            {
+                this.hullId = hullId;
+                this.workSeconds = workSeconds;
+                this.side = side;
+                this.localZ = localZ;
+            }
 
             internal (ShipKinematics Pose, float Clearance) LaunchPose(in ShipKinematics station, HullMotion hull)
             {
@@ -68,41 +101,47 @@ namespace FleetSurvival.Combat
             }
         }
 
-        private static readonly Lazy<Settings> settings = new(() =>
+        internal const string CatalogName = "SurvivalShipyard";
+        private static Settings StockSettings => SurvivalCatalog.Stock.Yard;
+
+        internal static Settings Load(CatalogDocument document, IReadOnlyList<EquipmentLayout> layouts, float baseLength)
         {
-            var asset = Resources.Load<TextAsset>("SurvivalShipyard");
-            var data = asset == null ? null : JsonUtility.FromJson<Settings>(asset.text);
-            if (data?.lines == null || data.upgradeCost <= 0 ||
-                !double.IsFinite(data.upgradedMultiplier) || data.upgradedMultiplier <= 1)
-                throw new InvalidOperationException("Invalid SurvivalShipyard settings.");
-            return data;
-        });
+            var data = document.Read<SettingsData>();
+            Require(CatalogName, "$", "upgradeCost", data.upgradeCost > 0, "expected positive price");
+            Require(CatalogName, "$", "upgradedMultiplier", data.upgradedMultiplier > 1, "expected multiplier above one");
+            var entries = new List<LineData>();
+            var sides = new HashSet<(int, float)>();
+            var remaining = new HashSet<DefinitionId>();
+            foreach (var layout in layouts)
+                remaining.Add(layout.Hull);
+            foreach (var line in data.lines)
+            {
+                string key = line.hullId;
+                var hull = Id(CatalogName, key, "hullId", key);
+                Require(CatalogName, key, "hullId", remaining.Remove(hull), "unknown or duplicate hull");
+                Require(CatalogName, key, "workSeconds", line.workSeconds > 0, "expected positive work duration");
+                Require(CatalogName, key, "side", line.side is 1 or -1, "side must be 1 or -1");
+                Require(CatalogName, key, "localZ", Mathf.Abs(line.localZ) < baseLength * 0.5f &&
+                    sides.Add((line.side, line.localZ)), "position is outside the base or overlaps another line");
+                entries.Add(new LineData(key, line.workSeconds, line.side, line.localZ));
+            }
+            foreach (var id in remaining)
+                throw Error(CatalogName, id.Value, "hullId", "missing shipyard line");
+            return new Settings(data.upgradeCost, data.upgradedMultiplier, entries);
+        }
 
         private readonly MixedRun run;
         private readonly Dictionary<DefinitionId, Line> lines = new();
         internal bool Upgraded { get; private set; }
-        internal double Multiplier => Upgraded ? settings.Value.upgradedMultiplier : 1d;
-        internal int UpgradeCost => settings.Value.upgradeCost;
+        internal double Multiplier => Upgraded ? StockSettings.upgradedMultiplier : 1d;
+        internal int UpgradeCost => StockSettings.upgradeCost;
         internal bool CanOperate => run.DreadnoughtUnit.Alive && run.Survival.Phase != RunPhase.Terminal;
 
         internal Shipyard(MixedRun run)
         {
             this.run = run;
-            var sides = new HashSet<(int, float)>();
-            foreach (var data in settings.Value.lines)
-            {
-                var hull = new DefinitionId(data.hullId);
-                if (!double.IsFinite(data.workSeconds) || data.workSeconds <= 0 ||
-                    data.side is not (1 or -1) || !float.IsFinite(data.localZ) ||
-                    Mathf.Abs(data.localZ) >= Dreadnought.Size.z * 0.5f || !sides.Add((data.side, data.localZ)))
-                    throw new InvalidOperationException($"Invalid shipyard line for {hull}.");
-                lines.Add(hull, new Line(data));
-            }
-            foreach (var (id, _) in run.FleetRights.Hulls)
-                if (!lines.ContainsKey(id))
-                    throw new InvalidOperationException($"Missing shipyard line for {id}.");
-            if (lines.Count != run.FleetRights.Hulls.Count)
-                throw new InvalidOperationException("Shipyard contains an unknown hull.");
+            foreach (var data in StockSettings.lines)
+                lines.Add(new DefinitionId(data.hullId), new Line(data));
         }
 
         internal Snapshot Read(DefinitionId hull)

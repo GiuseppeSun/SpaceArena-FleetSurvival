@@ -16,7 +16,8 @@ namespace FleetSurvival.Combat
         internal ReadOnlyMemory<WeaponMountSpec> Mounts { get; }
         internal int ProjectileSlots { get; }
 
-        internal WaveEnemyPreset(string id, EquipmentLayout layout, EquipmentItemDefinition[] weapons)
+        internal WaveEnemyPreset(string id, EquipmentLayout layout, EquipmentItemDefinition[] weapons,
+            BattleRatingCalculator rating = null)
         {
             if (string.IsNullOrWhiteSpace(id) || weapons.Length != layout.Weapons.Count || weapons.Length == 0)
                 throw new InvalidOperationException($"Invalid weapon positions for enemy preset {id}.");
@@ -25,18 +26,22 @@ namespace FleetSurvival.Combat
             Layout = layout;
             Weapons = Array.AsReadOnly((EquipmentItemDefinition[])weapons.Clone());
             var mounts = new WeaponMountSpec[weapons.Length];
+            long slots = 0;
             for (int i = 0; i < mounts.Length; i++)
             {
                 if (weapons[i]?.Weapon is not FixedGun gun)
                     throw new InvalidOperationException($"Unknown weapon in enemy preset {id}, position {i + 1}.");
                 var mount = layout.Weapons[i].Mount;
                 mounts[i] = new WeaponMountSpec(mount, gun, mount.AdditionalBarrel, mount.InstallationPivot);
-                ProjectileSlots += MixedGun.SlotsPerMount(gun.FlightLifetime, gun.IntervalMilliseconds);
+                slots += MixedGun.SlotsPerMount(gun.FlightLifetime, gun.IntervalMilliseconds);
             }
+            SurvivalCatalog.Require(WaveGenerator.CatalogName, id, "weapons", slots <= int.MaxValue,
+                "projectile capacity overflows");
+            ProjectileSlots = (int)slots;
             Mounts = mounts;
-            Rating = BattleRatingCalculator.Stock.Calculate(Stats, mounts);
+            Rating = (rating ?? BattleRatingCalculator.Stock).Calculate(Stats, mounts);
             if (!double.IsFinite(Rating.Actual) || Rating.Actual <= 0d)
-                throw new InvalidOperationException($"Enemy preset {id} must have a finite positive BR.");
+                throw CatalogDocument.Error(WaveGenerator.CatalogName, id, "weapons", "effective BR must be finite and positive");
         }
     }
 
@@ -96,7 +101,7 @@ namespace FleetSurvival.Combat
         internal bool IsFinal => Number == WaveCount;
 
         internal WaveManifest(int number, int waveCount, int seed, int version, double target,
-            WaveEnemyGroup[] groups, Vector3[] directions)
+            WaveEnemyGroup[] groups, Vector3[] directions, RunEconomy.Settings economy)
         {
             Id = FormattableString.Invariant($"wave-v{version}-{seed}-{number}");
             Number = number;
@@ -122,10 +127,10 @@ namespace FleetSurvival.Combat
             Directions = Array.AsReadOnly(entries);
             foreach (var group in groups)
             {
-                KillReward += group.Count * RunEconomy.QuoteKill(group.Preset.Rating.Actual);
+                KillReward += group.Count * economy.QuoteKill(group.Preset.Rating.Actual);
                 ProjectileSlots = checked(ProjectileSlots + group.Count * group.Preset.ProjectileSlots);
             }
-            CompletionReward = RunEconomy.QuoteCompletion(ActualBr);
+            CompletionReward = economy.QuoteCompletion(ActualBr);
         }
     }
 }

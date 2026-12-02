@@ -163,9 +163,7 @@ namespace FleetSurvival.Combat
         };
 
         internal static readonly WeaponMountSpec[] AutocannonLight =
-        {
-            new(WeaponTraverse.Gimbal, new Vector3(0f, 1.25f, 5.5f), 0f, 2f, Autocannon.Mount)
-        };
+            MixedShipProfile.LaserFighter.Mounts.ToArray();
 
         internal static readonly WeaponMountSpec[] Heavy =
         {
@@ -176,13 +174,6 @@ namespace FleetSurvival.Combat
             new(WeaponTraverse.Gimbal, new Vector3(8.05f, 0f, 0f), 90f, 4f, Laser.Mount)
         };
 
-        internal static readonly WeaponMountSpec[] MixedHeavy =
-        {
-            Heavy[0], Heavy[1], Heavy[2], Heavy[3], Heavy[4],
-            CannonBarrel(Heavy[0]), CannonBarrel(Heavy[1]), CannonBarrel(Heavy[2])
-        };
-
-        private static WeaponMountSpec CannonBarrel(WeaponMountSpec turret) =>
-            new(turret.Traverse, turret.Pivot + Vector3.right, 0f, turret.BarrelLength, Cannon.Mount, additionalBarrel: true);
+        internal static readonly WeaponMountSpec[] MixedHeavy = MixedShipProfile.LaserFrigate.Mounts.ToArray();
     }
 }

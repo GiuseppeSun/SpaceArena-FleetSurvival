@@ -1,7 +1,7 @@
 #requires -Version 5.1
 [CmdletBinding()]
 param(
-    [ValidateSet('All', 'Tests', 'EditMode', 'PlayMode', 'Build')]
+    [ValidateSet('All', 'Tests', 'EditMode', 'PlayMode', 'Build', 'Catalogs')]
     [string]$Mode = 'All',
     [string]$UnityPath,
     [string]$OutputPath,
@@ -13,7 +13,7 @@ $ErrorActionPreference = 'Stop'
 $project = Split-Path -Parent $PSScriptRoot
 $testModes = @('EditMode', 'PlayMode')
 $selectedStages = switch ($Mode) {
-    'All' { 'EditMode', 'PlayMode', 'Build' }
+    'All' { 'Catalogs'; 'EditMode'; 'PlayMode'; 'Build' }
     'Tests' { $testModes }
     default { $Mode }
 }
@@ -96,7 +96,7 @@ $report = [ordered]@{
     error = $null
     stages = [ordered]@{}
 }
-foreach ($name in @('Environment', 'EditMode', 'PlayMode', 'Build')) {
+foreach ($name in @('Environment', 'Catalogs', 'EditMode', 'PlayMode', 'Build')) {
     $status = if ($name -eq 'Environment' -or $name -in $selectedStages) { 'NOT_RUN' } else { 'NOT_REQUESTED' }
     $report.stages[$name] = [ordered]@{ status = $status }
 }
@@ -151,7 +151,9 @@ try {
         $details.log = Join-Path $run "$stage.log"
         $unityArgs = $commonArgs + @('-logFile', $details.log)
         Write-Host "Running $stage"
-        if ($stage -eq 'Build') {
+        if ($stage -eq 'Catalogs') {
+            $unityArgs += @('-quit', '-executeMethod', 'FleetSurvival.Editor.GunWindowsBuild.ValidateCatalogs')
+        } elseif ($stage -eq 'Build') {
             $player = Join-Path $run 'Windows-x64/FleetSurvival.exe'
             $unityArgs += @('-quit', '-executeMethod', 'FleetSurvival.Editor.GunWindowsBuild.BuildP2Acceptance',
                 '-fleet-build-output', $player)
@@ -176,7 +178,7 @@ try {
                 }
             }
             $details.player = $player
-        } else {
+        } elseif ($stage -in $testModes) {
             $tests = $details.tests
             if (!$tests -or $tests.projectPassed -eq 0 -or $tests.failed -or $tests.inconclusive -or
                 $tests.skipped -ne $tests.ignored.Count -or $tests.total -ne ($tests.passed + $tests.skipped) -or

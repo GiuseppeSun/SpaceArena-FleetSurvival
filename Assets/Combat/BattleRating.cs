@@ -2,6 +2,9 @@ using System;
 using FleetSurvival.Core;
 using UnityEngine;
 
+using static FleetSurvival.Combat.CatalogDocument;
+using static FleetSurvival.Combat.SurvivalCatalog;
+
 namespace FleetSurvival.Combat
 {
     internal readonly struct BattleRating
@@ -66,9 +69,8 @@ namespace FleetSurvival.Combat
             }
         }
 
-        internal static BattleRatingCalculator Stock => stock.Value;
-        private static readonly Lazy<BattleRatingCalculator> stock = new(() =>
-            new BattleRatingCalculator(Resources.Load<TextAsset>("SurvivalBattleRating")));
+        internal const string CatalogName = "SurvivalBattleRating";
+        internal static BattleRatingCalculator Stock => SurvivalCatalog.Stock.Rating;
 
         private readonly Data data;
         private readonly double referenceHullDps, referenceShieldDps, referenceRecovery;
@@ -76,22 +78,36 @@ namespace FleetSurvival.Combat
         internal double NominalLight => data.nominalLight;
         internal double NominalHeavy => data.nominalHeavy;
 
-        private BattleRatingCalculator(TextAsset asset)
+        internal BattleRatingCalculator(CatalogDocument document)
         {
-            data = asset == null ? null : JsonUtility.FromJson<Data>(asset.text);
-            var reference = data?.reference;
-            if (reference == null || !AllPositive(data.scale, data.horizonSeconds, reference.hull, reference.shield,
-                    reference.shieldRecovery, reference.speed, reference.acceleration, reference.turnRadiansPerSecond,
-                    reference.weaponRange, reference.weaponVelocity))
-                throw new InvalidOperationException("SurvivalBattleRating requires a valid reference and horizon.");
+            data = document.Read<Data>();
+            var reference = data.reference;
+            foreach (var (field, value) in new (string, double)[] { ("scale", data.scale),
+                ("horizonSeconds", data.horizonSeconds), ("nominalLight", data.nominalLight),
+                ("nominalHeavy", data.nominalHeavy), ("reference.hull", reference.hull),
+                ("reference.shield", reference.shield), ("reference.shieldRecovery", reference.shieldRecovery),
+                ("reference.speed", reference.speed), ("reference.acceleration", reference.acceleration),
+                ("reference.turnRadiansPerSecond", reference.turnRadiansPerSecond), ("reference.weaponRange", reference.weaponRange),
+                ("reference.weaponVelocity", reference.weaponVelocity), ("reference.weaponRpm", reference.weaponRpm) })
+                Require(CatalogName, "$", field, value > 0, "expected positive value");
+            foreach (var (field, value) in new (string, double)[] { ("rangeExponent", data.rangeExponent),
+                ("velocityExponent", data.velocityExponent), ("firepowerWeight", data.firepowerWeight),
+                ("durabilityWeight", data.durabilityWeight), ("mobilityWeight", data.mobilityWeight),
+                ("hullDpsWeight", data.hullDpsWeight), ("shieldDpsWeight", data.shieldDpsWeight), ("hullWeight", data.hullWeight),
+                ("shieldWeight", data.shieldWeight), ("shieldRecoveryWeight", data.shieldRecoveryWeight),
+                ("speedWeight", data.speedWeight), ("accelerationWeight", data.accelerationWeight), ("turnWeight", data.turnWeight),
+                ("reference.shieldDelay", reference.shieldDelay), ("reference.weaponCostJoules", reference.weaponCostJoules),
+                ("reference.weaponEnergyJoules", reference.weaponEnergyJoules), ("reference.weaponGenerationWatts", reference.weaponGenerationWatts) })
+                Require(CatalogName, "$", field, value >= 0, "expected nonnegative value");
 
             var guns = AddGun(default, reference.weaponHullDamage, reference.weaponShieldDamage, reference.weaponRange,
                 reference.weaponVelocity, reference.weaponRpm, reference.weaponCostJoules);
             (referenceHullDps, referenceShieldDps, _) =
                 guns.Effective(reference.weaponEnergyJoules, reference.weaponGenerationWatts, data.horizonSeconds);
             referenceRecovery = ShieldRecovery(reference.shield, reference.shieldRecovery, reference.shieldDelay);
-            if (!AllPositive(referenceHullDps, referenceShieldDps, referenceRecovery))
-                throw new InvalidOperationException("SurvivalBattleRating has an unusable DPS or recovery reference.");
+            Require(CatalogName, "$", "reference.weaponHullDamage", AllPositive(referenceHullDps), "unusable hull DPS reference");
+            Require(CatalogName, "$", "reference.weaponShieldDamage", AllPositive(referenceShieldDps), "unusable shield DPS reference");
+            Require(CatalogName, "$", "reference.shieldRecovery", AllPositive(referenceRecovery), "unusable recovery reference");
         }
 
         internal BattleRating Calculate(in ShipStats stats, ReadOnlySpan<WeaponMountSpec> mounts, bool stationary = false)

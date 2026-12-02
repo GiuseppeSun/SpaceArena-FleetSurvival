@@ -4,6 +4,9 @@ using System.Numerics;
 using FleetSurvival.Core;
 using UnityEngine;
 
+using static FleetSurvival.Combat.CatalogDocument;
+using static FleetSurvival.Combat.SurvivalCatalog;
+
 namespace FleetSurvival.Combat
 {
     internal enum HullPurchaseKind { Unlock, AdditionalSlot }
@@ -70,13 +73,31 @@ namespace FleetSurvival.Combat
             public int startingSlots, startingDesired, unlockCost, additionalSlotCost;
         }
 
+        internal sealed class Offer
+        {
+            internal readonly string hullId, displayName;
+            internal readonly bool initiallyUnlocked;
+            internal readonly int startingSlots, startingDesired, unlockCost, additionalSlotCost;
+
+            internal Offer(string hullId, string name, bool unlocked, int slots, int desired, int unlockCost, int slotCost)
+            {
+                this.hullId = hullId;
+                displayName = name;
+                initiallyUnlocked = unlocked;
+                startingSlots = slots;
+                startingDesired = desired;
+                this.unlockCost = unlockCost;
+                additionalSlotCost = slotCost;
+            }
+        }
+
         private sealed class Rights
         {
-            internal readonly OfferData Offer;
+            internal readonly Offer Offer;
             internal bool Unlocked;
             internal BigInteger Slots, Desired;
 
-            internal Rights(OfferData offer)
+            internal Rights(Offer offer)
             {
                 Offer = offer;
                 Unlocked = offer.initiallyUnlocked;
@@ -101,28 +122,35 @@ namespace FleetSurvival.Combat
             }
         }
 
-        private static readonly Lazy<Data> settings = new(() =>
-        {
-            var asset = Resources.Load<TextAsset>("SurvivalFleetRights");
-            var data = asset == null ? null : JsonUtility.FromJson<Data>(asset.text);
-            if (data?.hulls == null)
-                throw new InvalidOperationException("SurvivalFleetRights requires hull offers.");
+        internal const string CatalogName = "SurvivalFleetRights";
 
-            var stock = new HashSet<DefinitionId> { MixedShipProfile.LaserFighter.Configuration.Hull.Id,
-                MixedShipProfile.LaserFrigate.Configuration.Hull.Id };
+        internal static IReadOnlyList<Offer> Load(CatalogDocument document, IReadOnlyList<EquipmentLayout> layouts)
+        {
+            var data = document.Read<Data>();
+            var offers = new List<Offer>();
+            var remaining = new HashSet<DefinitionId>();
+            foreach (var layout in layouts)
+                remaining.Add(layout.Hull);
             foreach (var offer in data.hulls)
             {
-                if (offer == null || !stock.Remove(new DefinitionId(offer.hullId)) ||
-                    string.IsNullOrWhiteSpace(offer.displayName) || offer.unlockCost < 0 || offer.additionalSlotCost <= 0 ||
-                    offer.startingSlots < 0 || offer.startingDesired < 0 || offer.startingDesired > offer.startingSlots ||
-                    (offer.initiallyUnlocked ? offer.startingSlots == 0 :
-                        offer.startingSlots != 0 || offer.unlockCost <= 0))
-                    throw new InvalidOperationException("SurvivalFleetRights contains an invalid or duplicate hull offer.");
+                string key = offer.hullId;
+                var id = Id(CatalogName, key, "hullId", key);
+                Require(CatalogName, key, "hullId", remaining.Remove(id), "unknown or duplicate hull offer");
+                Require(CatalogName, key, "displayName", !string.IsNullOrWhiteSpace(offer.displayName), "display name is empty");
+                Require(CatalogName, key, "unlockCost", offer.unlockCost >= 0 &&
+                    (offer.initiallyUnlocked || offer.unlockCost > 0), "invalid unlock price");
+                Require(CatalogName, key, "additionalSlotCost", offer.additionalSlotCost > 0, "expected positive price");
+                Require(CatalogName, key, "startingSlots", offer.initiallyUnlocked ? offer.startingSlots > 0 :
+                    offer.startingSlots == 0, "slots conflict with initial unlock state");
+                Require(CatalogName, key, "startingDesired", offer.startingDesired >= 0 &&
+                    offer.startingDesired <= offer.startingSlots, "desired count exceeds available slots or is negative");
+                offers.Add(new Offer(key, offer.displayName, offer.initiallyUnlocked, offer.startingSlots, offer.startingDesired,
+                    offer.unlockCost, offer.additionalSlotCost));
             }
-            if (stock.Count != 0)
-                throw new InvalidOperationException("SurvivalFleetRights must include both stock hull profiles.");
-            return data;
-        });
+            foreach (var id in remaining)
+                throw Error(CatalogName, id.Value, "hullId", "missing hull offer");
+            return offers.AsReadOnly();
+        }
 
         private readonly SurvivalRun run;
         private readonly Func<DefinitionId, int> countLivingAllies;
@@ -139,9 +167,9 @@ namespace FleetSurvival.Combat
             this.run = run;
             this.countLivingAllies = countLivingAllies;
             this.reservations = reservations;
-            var offers = settings.Value.hulls;
-            var hulls = new (DefinitionId, string)[offers.Length];
-            for (int i = 0; i < offers.Length; i++)
+            var offers = SurvivalCatalog.Stock.Rights;
+            var hulls = new (DefinitionId, string)[offers.Count];
+            for (int i = 0; i < offers.Count; i++)
             {
                 var offer = offers[i];
                 var hull = new DefinitionId(offer.hullId);

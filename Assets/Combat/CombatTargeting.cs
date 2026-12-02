@@ -135,9 +135,13 @@ namespace FleetSurvival.Combat
         internal float Lifetime => (float)FlightLifetime;
         internal float Range => (float)(Speed * FlightLifetime);
 
-        internal FixedGun(int tier, float speed, double lifetime, double intervalMilliseconds = Laser.IntervalMilliseconds,
-            float costJoules = Laser.CostJoules, float shieldDamageMegajoules = Laser.ShieldDamageMegajoules,
-            float hullDamage = Laser.HullDamage, ProjectileStyle style = ProjectileStyle.Laser)
+        internal FixedGun(int tier, float speed, double lifetime)
+            : this(tier, speed, lifetime, Laser.IntervalMilliseconds, Laser.CostJoules,
+                Laser.ShieldDamageMegajoules, Laser.HullDamage) { }
+
+        internal FixedGun(int tier, float speed, double lifetime, double intervalMilliseconds,
+            float costJoules, float shieldDamageMegajoules, float hullDamage,
+            ProjectileStyle style = ProjectileStyle.Laser)
         {
             Tier = tier;
             Speed = speed;

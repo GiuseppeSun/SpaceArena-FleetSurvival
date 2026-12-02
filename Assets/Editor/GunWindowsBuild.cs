@@ -1,3 +1,4 @@
+using FleetSurvival.Combat;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -15,6 +16,12 @@ namespace FleetSurvival.Editor
         private const string ArenaScene = "Assets/Scenes/GunTestArena.unity";
         private const string MixedScene = "Assets/Scenes/MixedFleetArena.unity";
         private const string AutonomousScene = "Assets/Scenes/AutonomousFleetArena.unity";
+
+        public static void ValidateCatalogs()
+        {
+            SurvivalCatalog.LoadResources();
+            Debug.Log("Fleet Survival catalogs validated.");
+        }
 
         public static void Build() => BuildAt("FS-P0-05", ArenaScene);
 

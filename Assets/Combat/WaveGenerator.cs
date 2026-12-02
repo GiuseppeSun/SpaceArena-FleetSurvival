@@ -3,6 +3,9 @@ using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 
+using static FleetSurvival.Combat.CatalogDocument;
+using static FleetSurvival.Combat.SurvivalCatalog;
+
 namespace FleetSurvival.Combat
 {
     internal sealed class WaveGenerator
@@ -33,26 +36,38 @@ namespace FleetSurvival.Combat
             public string[] weapons;
         }
 
-        internal static WaveGenerator Stock => stock.Value;
-        private static readonly Lazy<WaveGenerator> stock = new(Load);
+        internal const string CatalogName = "SurvivalWaves";
+        internal static WaveGenerator Stock => SurvivalCatalog.Stock.Waves;
         private readonly int version, waveCount, wavesPerDirection, maxDirections, firstCount;
+        private readonly RunEconomy.Settings economy;
         private readonly double initialBudget, growth, minimumFraction, maximumFraction, singleFraction, seniorFraction;
         private readonly float maximumDirectionDot;
         private readonly (WaveEnemyClass Class, WaveEnemyPreset Preset) first;
         internal IReadOnlyList<WaveEnemyClass> Classes { get; }
 
-        internal WaveGenerator(Settings settings, IEnumerable<WaveEnemyClass> classes)
+        internal WaveGenerator(Settings settings, IEnumerable<WaveEnemyClass> classes, RunEconomy.Settings economy = null)
         {
-            if (settings.version <= 0 || settings.waveCount <= 0 || settings.wavesPerDirection <= 0 ||
-                settings.maxDirections is < 1 or > 4 || !(settings.minimumDirectionAngle > 0 && settings.minimumDirectionAngle <= 109) ||
-                !double.IsFinite(settings.initialBudget) || settings.initialBudget <= 0 ||
-                !double.IsFinite(settings.growthMultiplier) || settings.growthMultiplier <= 1 ||
-                !(settings.minimumBudgetFraction > 0 && settings.minimumBudgetFraction <= 1) ||
-                !double.IsFinite(settings.maximumBudgetFraction) || settings.maximumBudgetFraction < 1 ||
-                !(settings.singleShipFraction > 0 && settings.singleShipFraction <= 1) ||
-                !(settings.seniorClassFraction > 0 && settings.seniorClassFraction < 1) || settings.firstCount <= 0)
-                throw new InvalidOperationException("SurvivalWaves has invalid generator settings.");
+            Require(CatalogName, "$", "version", settings.version > 0, "expected positive version");
+            Require(CatalogName, "$", "waveCount", settings.waveCount > 0, "expected positive number of waves");
+            Require(CatalogName, "$", "wavesPerDirection", settings.wavesPerDirection > 0, "expected positive interval");
+            Require(CatalogName, "$", "maxDirections", settings.maxDirections is >= 1 and <= 4, "expected 1 to 4 directions");
+            Require(CatalogName, "$", "minimumDirectionAngle", settings.minimumDirectionAngle > 0 &&
+                settings.minimumDirectionAngle <= 109, "expected an angle in (0, 109]");
+            Require(CatalogName, "$", "initialBudget", double.IsFinite(settings.initialBudget) &&
+                settings.initialBudget > 0, "expected finite positive budget");
+            Require(CatalogName, "$", "growthMultiplier", double.IsFinite(settings.growthMultiplier) &&
+                settings.growthMultiplier > 1, "expected finite growth above one");
+            Require(CatalogName, "$", "minimumBudgetFraction", settings.minimumBudgetFraction > 0 &&
+                settings.minimumBudgetFraction <= 1, "expected a fraction in (0, 1]");
+            Require(CatalogName, "$", "maximumBudgetFraction", double.IsFinite(settings.maximumBudgetFraction) &&
+                settings.maximumBudgetFraction >= 1, "expected a finite fraction at least one");
+            Require(CatalogName, "$", "singleShipFraction", settings.singleShipFraction > 0 &&
+                settings.singleShipFraction <= 1, "expected a fraction in (0, 1]");
+            Require(CatalogName, "$", "seniorClassFraction", settings.seniorClassFraction > 0 &&
+                settings.seniorClassFraction < 1, "expected a fraction in (0, 1)");
+            Require(CatalogName, "$", "firstCount", settings.firstCount > 0, "expected positive fleet size");
 
+            this.economy = economy ?? SurvivalCatalog.Stock.Economy;
             version = settings.version;
             waveCount = settings.waveCount;
             wavesPerDirection = settings.wavesPerDirection;
@@ -73,12 +88,13 @@ namespace FleetSurvival.Combat
             int largestProjectileSlots = 0;
             foreach (var enemyClass in ordered)
             {
-                if (!ranks.Add(enemyClass.Hierarchy) || enemyClass.Presets.Count == 0 || string.IsNullOrWhiteSpace(enemyClass.Name))
-                    throw new InvalidOperationException("SurvivalWaves requires unique class ranks and nonempty classes.");
+                string key = enemyClass.Hierarchy.ToString();
+                Require(CatalogName, key, "hierarchy", ranks.Add(enemyClass.Hierarchy), "duplicate hierarchy");
+                Require(CatalogName, key, "presets", enemyClass.Presets.Count > 0, "class requires at least one preset");
+                Require(CatalogName, key, "name", !string.IsNullOrWhiteSpace(enemyClass.Name), "display name is empty");
                 foreach (var preset in enemyClass.Presets)
                 {
-                    if (!ids.Add(preset.Id))
-                        throw new InvalidOperationException($"Duplicate enemy preset {preset.Id}.");
+                    Require(CatalogName, preset.Id, "id", ids.Add(preset.Id), "duplicate enemy preset ID");
                     if (preset.Id == settings.firstPreset)
                         first = (enemyClass, preset);
                     lowest = Math.Min(lowest, preset.Rating.Actual);
@@ -86,11 +102,18 @@ namespace FleetSurvival.Combat
                 }
             }
             var maximum = Target(waveCount) * maximumFraction;
-            if (first.Preset == null || first.Preset.Rating.Actual > initialBudget * singleFraction ||
-                first.Preset.Rating.Actual * firstCount > initialBudget * maximumFraction ||
-                lowest > initialBudget * singleFraction || !double.IsFinite(maximum) ||
-                maximum / lowest >= int.MaxValue / Math.Max(1, largestProjectileSlots))
-                throw new InvalidOperationException("SurvivalWaves cannot form a representable enemy roster with these settings.");
+            Require(CatalogName, settings.firstPreset, "firstPreset", first.Preset != null, "missing enemy preset");
+            Require(CatalogName, settings.firstPreset, "initialBudget", first.Preset.Rating.Actual <= initialBudget *
+                singleFraction && lowest <= initialBudget * singleFraction, "first ship exceeds the per-ship budget");
+            Require(CatalogName, settings.firstPreset, "firstCount", first.Preset.Rating.Actual * firstCount <= initialBudget *
+                maximumFraction, "first fleet exceeds its budget");
+            Require(CatalogName, "$", "growthMultiplier/waveCount", double.IsFinite(maximum) &&
+                maximum / lowest < int.MaxValue / Math.Max(1, largestProjectileSlots), "roster capacity is unrepresentable");
+            Require(RunEconomy.CatalogName, "$", "killMultiplier", double.IsFinite(maximum * this.economy.KillMultiplier),
+                "maximum wave BR yields unrepresentable kill rewards");
+            Require(RunEconomy.CatalogName, "$", "completionMultiplier",
+                double.IsFinite(maximum * this.economy.CompletionMultiplier),
+                "maximum wave BR yields unrepresentable completion rewards");
             Classes = Array.AsReadOnly(ordered);
         }
 
@@ -109,7 +132,7 @@ namespace FleetSurvival.Combat
             var directions = MakeDirections(directionCount, ref random);
             if (number == 1)
                 return new WaveManifest(number, waveCount, seed, version, target,
-                    new[] { new WaveEnemyGroup(first.Class, first.Preset, new[] { firstCount }) }, directions);
+                    new[] { new WaveEnemyGroup(first.Class, first.Preset, new[] { firstCount }) }, directions, economy);
 
             var eligible = new List<(WaveEnemyClass Class, WaveEnemyPreset[] Presets)>();
             foreach (var enemyClass in Classes)
@@ -166,7 +189,7 @@ namespace FleetSurvival.Combat
                     if (counts[p] != null)
                         groups.Add(new WaveEnemyGroup(enemyClass, presets[p], counts[p]));
             }
-            return new WaveManifest(number, waveCount, seed, version, target, groups.ToArray(), directions);
+            return new WaveManifest(number, waveCount, seed, version, target, groups.ToArray(), directions, economy);
         }
 
         private Vector3[] MakeDirections(int count, ref WaveRandom random)
@@ -201,30 +224,41 @@ namespace FleetSurvival.Combat
             return directions;
         }
 
-        private static WaveGenerator Load()
+        internal static WaveGenerator Load(CatalogDocument document, IReadOnlyList<EquipmentItemDefinition> equipment,
+            IReadOnlyList<EquipmentLayout> layouts, BattleRatingCalculator rating, RunEconomy.Settings economy)
         {
-            var asset = Resources.Load<TextAsset>("SurvivalWaves");
-            var data = asset == null ? null : JsonUtility.FromJson<Settings>(asset.text);
-            if (data?.classes == null || data.classes.Length == 0)
-                throw new InvalidOperationException("SurvivalWaves requires a class catalog.");
-            var catalog = EquipmentStock.Definitions.ToDictionary(item => item.Id.Value, StringComparer.Ordinal);
+            var data = document.Read<Settings>();
+            var catalog = equipment.ToDictionary(item => item.Id.Value, StringComparer.Ordinal);
             var classes = new List<WaveEnemyClass>();
+            var hulls = new HashSet<string>(StringComparer.Ordinal);
             foreach (var enemyClass in data.classes)
             {
-                var layout = EquipmentLayout.All.FirstOrDefault(candidate => candidate.Hull.Value == enemyClass?.hull);
-                if (layout == null || enemyClass.presets == null)
-                    throw new InvalidOperationException($"Unknown enemy hull or missing presets for {enemyClass?.hull}.");
+                var layout = layouts.FirstOrDefault(candidate => candidate.Hull.Value == enemyClass.hull);
+                Require(CatalogName, enemyClass.hull, "hull", layout != null && hulls.Add(enemyClass.hull),
+                    "missing or duplicate class hull");
                 var presets = new List<WaveEnemyPreset>();
                 foreach (var preset in enemyClass.presets)
                 {
-                    if (preset?.weapons == null || preset.weapons.Any(string.IsNullOrWhiteSpace))
-                        throw new InvalidOperationException($"Missing weapons for enemy preset {preset?.id}.");
-                    var weapons = preset.weapons.Select(name => catalog.GetValueOrDefault("equipment.weapon." + name)).ToArray();
-                    presets.Add(new WaveEnemyPreset(preset.id, layout, weapons));
+                    Require(CatalogName, preset.id, "id", !string.IsNullOrWhiteSpace(preset.id) &&
+                        !preset.id.Any(char.IsWhiteSpace), "expected a stable, whitespace-free enemy preset ID");
+                    Require(CatalogName, preset.id, "weapons", preset.weapons.Length == layout.Weapons.Count &&
+                        preset.weapons.Length > 0, "weapon count must match physical positions");
+                    var weapons = new EquipmentItemDefinition[preset.weapons.Length];
+                    for (int i = 0; i < weapons.Length; i++)
+                    {
+                        string reference = preset.weapons[i];
+                        if (!catalog.TryGetValue(reference, out var item))
+                            catalog.TryGetValue("equipment.weapon." + reference, out item);
+                        Require(CatalogName, preset.id, $"weapons[{i}]", item != null, $"missing equipment '{reference}'");
+                        Require(CatalogName, preset.id, $"weapons[{i}]", layout.Accepts(i, item),
+                            $"equipment '{reference}' is incompatible with a weapon position");
+                        weapons[i] = item;
+                    }
+                    presets.Add(new WaveEnemyPreset(preset.id, layout, weapons, rating));
                 }
                 classes.Add(new WaveEnemyClass(enemyClass.hierarchy, enemyClass.name, presets.ToArray()));
             }
-            return new WaveGenerator(data, classes);
+            return new WaveGenerator(data, classes, economy);
         }
 
         // SplitMix64 specifies the same stream regardless of the runtime's default PRNG.

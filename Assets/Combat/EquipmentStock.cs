@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using FleetSurvival.Core;
 using BigInteger = System.Numerics.BigInteger;
-using UnityEngine;
+using System.Linq;
+using static FleetSurvival.Combat.CatalogDocument;
+using static FleetSurvival.Combat.SurvivalCatalog;
 
 namespace FleetSurvival.Combat
 {
@@ -48,14 +50,15 @@ namespace FleetSurvival.Combat
 
     internal sealed class EquipmentInstance
     {
-        internal readonly Guid Id = Guid.NewGuid();
+        internal readonly InstanceId Id;
         internal readonly Guid OwnerRun;
         internal readonly EquipmentItemDefinition Definition;
         internal EquipmentPlacement? Placement { get; private set; }
         internal EquipmentLocation Location => Placement.HasValue ? EquipmentLocation.Installed : EquipmentLocation.Stock;
 
-        internal EquipmentInstance(Guid ownerRun, EquipmentItemDefinition definition, EquipmentPlacement? placement = null)
+        internal EquipmentInstance(InstanceId id, Guid ownerRun, EquipmentItemDefinition definition, EquipmentPlacement? placement = null)
         {
+            Id = id;
             OwnerRun = ownerRun;
             Definition = definition;
             Placement = placement;
@@ -79,29 +82,34 @@ namespace FleetSurvival.Combat
             public string id, name, weaponProfile, effect, scope;
             public int price, width, height;
             public double bonusFraction;
+            public string[] mask;
         }
 
-        private static readonly Lazy<(IReadOnlyList<EquipmentItemDefinition> Items, DefinitionId Starter,
-            EquipmentPlacement Placement)> catalog = new(LoadCatalog);
+        internal const string CatalogName = "SurvivalEquipment";
+        private readonly RunInstanceIds ids;
+        // The AI's existing rally pattern uses the ordinal of combat objects.
+        internal long IssuedIds { get; private set; }
         private readonly SurvivalRun run;
         private readonly Guid owner = Guid.NewGuid();
         private readonly List<EquipmentInstance> stock = new();
         private readonly HashSet<Guid> requests = new();
         private readonly Dictionary<DefinitionId, int> counts = new();
-        internal static IReadOnlyList<EquipmentItemDefinition> Definitions => catalog.Value.Items;
+        private static (IReadOnlyList<EquipmentItemDefinition> Items, DefinitionId Starter, EquipmentPlacement Placement) StockCatalog => SurvivalCatalog.Stock.Equipment;
+        internal static IReadOnlyList<EquipmentItemDefinition> Definitions => StockCatalog.Items;
         internal IReadOnlyList<EquipmentItemDefinition> Catalog => Definitions;
         internal IReadOnlyList<EquipmentInstance> Stock { get; }
         internal EquipmentInstance StarterWeapon { get; }
         internal (Guid Command, EquipmentItemDefinition Item, BigInteger Price, BigInteger Quantity)? PendingCraft { get; private set; }
 
-        internal EquipmentStock(SurvivalRun run)
+        internal EquipmentStock(SurvivalRun run, RunInstanceIds ids)
         {
             this.run = run;
+            this.ids = ids;
             Stock = stock.AsReadOnly();
-            var data = catalog.Value;
+            var data = StockCatalog;
             foreach (var item in data.Items)
                 counts.Add(item.Id, 0);
-            StarterWeapon = new EquipmentInstance(owner, Find(data.Starter), data.Placement);
+            StarterWeapon = CreateInstance(Find(data.Starter), data.Placement);
         }
 
         internal BigInteger MaxQuantity(EquipmentItemDefinition item) => run.Economy.Balance / item.Price;
@@ -165,7 +173,7 @@ namespace FleetSurvival.Combat
             {
                 batch = new EquipmentInstance[quantity];
                 for (int i = 0; i < batch.Length; i++)
-                    batch[i] = new EquipmentInstance(owner, item);
+                    batch[i] = CreateInstance(item);
                 int needed = stock.Count + quantity;
                 if (needed > stock.Capacity)
                     stock.Capacity = Math.Max(needed, (int)Math.Min(int.MaxValue, Math.Max(4L, stock.Capacity * 2L)));
@@ -207,6 +215,13 @@ namespace FleetSurvival.Combat
                 item.SetPlacement(placement);
         }
 
+        private EquipmentInstance CreateInstance(EquipmentItemDefinition definition, EquipmentPlacement? placement = null)
+        {
+            var id = ids.Issue();
+            IssuedIds++;
+            return new EquipmentInstance(id, owner, definition, placement);
+        }
+
         private EquipmentItemDefinition Find(DefinitionId id)
         {
             foreach (var item in Catalog)
@@ -215,48 +230,69 @@ namespace FleetSurvival.Combat
             return null;
         }
 
-        private static (IReadOnlyList<EquipmentItemDefinition>, DefinitionId, EquipmentPlacement) LoadCatalog()
+        internal static (IReadOnlyList<EquipmentItemDefinition>, DefinitionId, EquipmentPlacement) LoadCatalog(
+            CatalogDocument document, IReadOnlyDictionary<DefinitionId, FixedGun> guns, IReadOnlyList<EquipmentLayout> layouts)
         {
-            var asset = Resources.Load<TextAsset>("SurvivalEquipment");
-            var data = asset == null ? null : JsonUtility.FromJson<Data>(asset.text);
-            if (data?.items == null)
-                throw new InvalidOperationException("SurvivalEquipment requires catalog items.");
+            var data = document.Read<Data>("weaponProfile", "effect", "scope", "width", "height", "bonusFraction", "mask");
             var items = new List<EquipmentItemDefinition>();
             var ids = new HashSet<DefinitionId>();
             foreach (var item in data.items)
             {
-                var id = new DefinitionId(item.id);
-                if (!ids.Add(id) || string.IsNullOrWhiteSpace(item.name) || item.price <= 0)
-                    throw new InvalidOperationException($"Invalid equipment definition {id}.");
-
-                if (!string.IsNullOrEmpty(item.weaponProfile))
+                string key = item.id;
+                var id = Id(CatalogName, key, "id", key);
+                Require(CatalogName, key, "id", ids.Add(id), "duplicate equipment ID");
+                Require(CatalogName, key, "name", !string.IsNullOrWhiteSpace(item.name), "display name is empty");
+                Require(CatalogName, key, "price", item.price > 0, "expected positive price");
+                if (item.weaponProfile != null)
                 {
-                    FixedGun weapon = item.weaponProfile switch
-                    {
-                        "autocannon" => Autocannon.Mount,
-                        "laser" => Laser.Mount,
-                        "cannon" => Cannon.Mount,
-                        _ => throw new InvalidOperationException($"Unknown weapon profile {item.weaponProfile}.")
-                    };
+                    var weaponId = Id(CatalogName, key, "weaponProfile", item.weaponProfile);
+                    Require(CatalogName, key, "weaponProfile", guns.TryGetValue(weaponId, out var weapon),
+                        $"missing weapon '{weaponId}'");
+                    Require(CatalogName, key, "weaponProfile", item.effect == null && item.scope == null &&
+                        item.width == 0 && item.height == 0 && item.bonusFraction == 0 && item.mask == null,
+                        "weapon entries cannot specify module fields");
                     items.Add(new EquipmentItemDefinition(id, item.name, item.price, weapon, null));
+                    continue;
                 }
-                else
+
+                var effect = EnumValue<EquipmentEffect>(CatalogName, key, "effect", item.effect);
+                var scope = EnumValue<EquipmentEffectScope>(CatalogName, key, "scope", item.scope);
+                Require(CatalogName, key, "width", item.width > 0, "expected positive width");
+                Require(CatalogName, key, "height", item.height > 0, "expected positive height");
+                Require(CatalogName, key, "mask", item.mask == null || item.mask.Length == item.height &&
+                    item.mask.All(row => row.Length == item.width && row.All(cell => cell is '0' or '1')) &&
+                    item.mask.Any(row => row.Contains('1')),
+                    "mask must match the dimensions and contain at least one occupied cell");
+                Require(CatalogName, key, "bonusFraction", item.bonusFraction > 0, "expected positive bonus");
+
+                var definition = new EquipmentItemDefinition(id, item.name, item.price, null,
+                    (item.width, item.height, effect, scope, item.bonusFraction));
+                Require(CatalogName, key, "width/height", layouts.Any(layout =>
+                    layout.Accepts(layout.Weapons.Count, definition)), "module cannot be installed in any supported P2 grid");
+                foreach (var layout in layouts)
                 {
-                    if (!Enum.TryParse<EquipmentEffect>(item.effect, out var effect) ||
-                        !Enum.IsDefined(typeof(EquipmentEffect), effect) || item.scope != nameof(EquipmentEffectScope.Global) ||
-                        item.width <= 0 || item.height <= 0 ||
-                        !double.IsFinite(item.bonusFraction) || item.bonusFraction <= 0)
-                        throw new InvalidOperationException($"Invalid module {id}.");
-                    items.Add(new EquipmentItemDefinition(id, item.name, item.price, null,
-                        (item.width, item.height, effect, EquipmentEffectScope.Global, item.bonusFraction)));
+                    double multiplier = 1 + (layout.PositionCount - layout.Weapons.Count) * item.bonusFraction;
+                    float scale = effect == EquipmentEffect.ShieldCapacity ? layout.Baseline.MaxShield :
+                        guns.Values.Max(gun => Math.Max(gun.HullDamage, gun.ShieldDamageMegajoules));
+                    Require(CatalogName, key, "bonusFraction", double.IsFinite(multiplier) &&
+                        float.IsFinite((float)(scale * multiplier)), "stacked module bonuses overflow effective stats");
                 }
+                items.Add(definition);
             }
-            var starter = new DefinitionId(data.starterItem);
-            if (items.Find(item => item.Id == starter)?.Weapon is not FixedGun gun ||
-                !gun.Equals(FleetMounts.AutocannonLight[0].Gun))
-                throw new InvalidOperationException("The starter inventory must match the fighter's stock Autocannon.");
-            return (items.AsReadOnly(), starter,
-                new EquipmentPlacement(new DefinitionId(data.starterPreset), new DefinitionId(data.starterPosition)));
+
+            var starter = Id(CatalogName, "$", "starterItem", data.starterItem);
+            var definitionId = Id(CatalogName, starter.Value, "starterPreset", data.starterPreset);
+            var position = Id(CatalogName, starter.Value, "starterPosition", data.starterPosition);
+            var starterItem = items.Find(item => item.Id == starter);
+            var preset = layouts.FirstOrDefault(layout => layout.Id == definitionId);
+            Require(CatalogName, starter.Value, "starterItem", starterItem != null, "missing starter equipment");
+            Require(CatalogName, starter.Value, "starterPreset", preset != null &&
+                preset.Hull.Value == "hull.test.laser.fighter", "starter preset must belong to the starting fighter");
+            int slot = preset.Find(position);
+            Require(CatalogName, starter.Value, "starterPosition", preset.Accepts(slot, starterItem) &&
+                starterItem.Weapon is FixedGun gun && gun.Equals(preset.Weapons[slot].Mount.Gun),
+                "starter item must match the stock weapon at the referenced position");
+            return (items.AsReadOnly(), starter, new EquipmentPlacement(definitionId, position));
         }
     }
 }

@@ -8,7 +8,7 @@
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\Tools\Run-ProjectChecks.ps1
 ```
 
-Для отдельного запуска укажите `-Mode Tests`, `-Mode EditMode`, `-Mode PlayMode` или `-Mode Build`.
+Полный цикл начинает с проверки каталогов. Для отдельного запуска укажите `-Mode Catalogs`, `-Mode Tests`, `-Mode EditMode`, `-Mode PlayMode` или `-Mode Build`.
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\Tools\Run-ProjectChecks.ps1 -Mode Build -UnityPath 'D:\Unity\6000.3.28f1\Editor\Unity.exe' -OutputPath 'D:\Fleet Survival results'
@@ -17,5 +17,7 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\Tools\Run-Projec
 При стандартной установке Unity Hub путь к редактору определяется автоматически. По умолчанию результаты пишутся в `TestResults/ProjectChecks`. Относительный `-OutputPath` разрешается от текущего каталога PowerShell. Каждый запуск получает отдельную папку. Таймаут каждого этапа Unity по умолчанию составляет 30 минут. При необходимости задайте `-TimeoutMinutes`.
 
 В папке запуска находятся `Summary.md`, `Summary.json`, журналы Unity и XML выполненных наборов. Сводка содержит SHA, признак локальных изменений и отдельный список тестов с явным `Ignore`. Сборка использует штатный Win64 Mono Release-профиль `BuildP2Acceptance`. Запускайте `Windows-x64/FleetSurvival.exe` вместе со всем содержимым папки `Windows-x64`.
+
+В режиме `Catalogs` подробная диагностика находится в `Catalogs.log`. [Формат каталогов](../Docs/FleetSurvival/FS-P3-B1-CATALOGS.md).
 
 Код `0` означает успех всех запрошенных этапов. При ошибке код ненулевой, сводка указывает этап, а следующие этапы не запускаются. Проверьте код через `$LASTEXITCODE`. Нагрузочные испытания запускаются отдельными командами проекта.
