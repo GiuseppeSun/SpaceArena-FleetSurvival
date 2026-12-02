@@ -8,6 +8,8 @@
 
 ## Тесты и сборка Windows
 
+Для полного локального цикла FS-P3-A3 используйте [Run-ProjectChecks](Tools/Run-ProjectChecks.md).
+
 В Unity откройте **Window → General → Test Runner**. Выполните тесты сборки `FleetSurvival.EditMode.Tests` на вкладке **EditMode** и `FleetSurvival.PlayMode.Tests` на вкладке **PlayMode**. Для пакетного запуска закройте редактор проекта и выполните из корня проекта в PowerShell.
 
 ```powershell

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using UnityEditor;
@@ -50,18 +51,32 @@ namespace FleetSurvival.Editor
         public static void BuildP2Interface() => BuildAt("FS-P2-10", "Assets/Scenes/SurvivalArena.unity");
 
         public static void BuildP2Acceptance() => BuildAt("FS-P2-11", "Assets/Scenes/SurvivalArena.unity",
-            "FS_P2_11_PLAYER");
+            "FS_P2_11_PLAYER", GetAcceptanceOutput());
 
         public static void BuildP2Command() => BuildAt("FS-P2-09", "Assets/Scenes/SurvivalArena.unity");
 
-        private static void BuildAt(string stage, string startupScene, string define = null)
+        private static string GetAcceptanceOutput()
+        {
+            var args = Environment.GetCommandLineArgs();
+            int index = Array.IndexOf(args, "-fleet-build-output");
+            if (index < 0)
+                return null;
+
+            if (index + 1 >= args.Length || !Path.IsPathFullyQualified(args[index + 1]) ||
+                !string.Equals(Path.GetExtension(args[index + 1]), ".exe", StringComparison.OrdinalIgnoreCase))
+                throw new BuildFailedException("-fleet-build-output requires an absolute .exe path.");
+
+            return args[index + 1];
+        }
+
+        private static void BuildAt(string stage, string startupScene, string define = null, string outputOverride = null)
         {
             if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.StandaloneWindows64 ||
                 PlayerSettings.GetScriptingBackend(NamedBuildTarget.Standalone) != ScriptingImplementation.Mono2x ||
                 GraphicsSettings.currentRenderPipeline is not UniversalRenderPipelineAsset)
                 throw new BuildFailedException("The gun build requires Windows x64, Mono and URP.");
 
-            var output = Path.GetFullPath($"Builds/{stage}/Windows-x64/FleetSurvival.exe");
+            var output = Path.GetFullPath(outputOverride ?? $"Builds/{stage}/Windows-x64/FleetSurvival.exe");
             Directory.CreateDirectory(Path.GetDirectoryName(output));
             var scenes = new List<string> { startupScene };
             if (startupScene != ArenaScene)
