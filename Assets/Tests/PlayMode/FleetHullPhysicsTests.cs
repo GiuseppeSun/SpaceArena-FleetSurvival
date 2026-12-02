@@ -1,9 +1,14 @@
+using System.Collections;
 using System.Linq;
 using FleetSurvival.Combat;
 using FleetSurvival.Core;
 using FleetSurvival.Movement;
+using FleetSurvival.Presentation;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
+using UnityEngine.TestTools;
 
 namespace FleetSurvival.Tests
 {
@@ -310,6 +315,57 @@ namespace FleetSurvival.Tests
             Assert.That(survival.Combat.Movement.StepNumber, Is.EqualTo(25));
             Assert.That(b04.Combat.Movement.StepNumber, Is.EqualTo(25));
             Assert.That(b04.LiveShips, Is.EqualTo(200));
+        }
+
+        [UnityTest]
+        public IEnumerator B2_DiagnosticSelectsAndPilotsTheVisibleFleet()
+        {
+            var input = new InputTestFixture();
+            input.Setup();
+            var root = new GameObject("B2 diagnostic test");
+            try
+            {
+                var keyboard = InputSystem.AddDevice<Keyboard>();
+                var arena = root.AddComponent<FleetHullArena>();
+                arena.Initialize(null);
+                var observer = root.GetComponentInChildren<ObserverCamera>();
+                Assert.That(arena.ShipCount, Is.EqualTo(7));
+                Assert.That(observer.Selected.Identifier, Is.EqualTo("Wasp"));
+                Assert.That(observer.GetComponent<Camera>().orthographic, Is.True);
+
+                var wasp = observer.Selected.transform;
+                var start = wasp.position;
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.I));
+                yield return new WaitForSecondsRealtime(.12f);
+                Assert.That(wasp.position.z, Is.GreaterThan(start.z));
+
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.Tab));
+                yield return null;
+                yield return null;
+                Assert.That(observer.Selected.Identifier, Is.EqualTo("Ural"));
+                Assert.That(observer.IsFollowing, Is.True);
+                Assert.That(observer.GetComponent<Camera>().orthographic, Is.False);
+
+                var ural = observer.Selected.transform;
+                var rotation = ural.rotation;
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.H));
+                yield return new WaitForSecondsRealtime(.20f);
+                Assert.That(Quaternion.Angle(rotation, ural.rotation), Is.GreaterThan(1f));
+
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.Escape, Key.Space));
+                yield return null;
+                yield return null;
+                Assert.That(observer.GetComponent<Camera>().orthographic, Is.True);
+                rotation = ural.rotation;
+                yield return new WaitForSecondsRealtime(.10f);
+                Assert.That(ural.rotation, Is.EqualTo(rotation));
+            }
+            finally
+            {
+                Object.Destroy(root);
+                input.TearDown();
+            }
+            yield return null;
         }
     }
 }
