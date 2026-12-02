@@ -17,15 +17,15 @@ namespace FleetSurvival.Tests
             using var run = new MixedRun(MixedLane.Survival, survivalSeed: 41);
             var ids = run.Combat.Movement.RunIds;
             var starter = run.Equipment.StarterWeapon;
-            Assert.That(new[] { starter.Id.Value, run.Lead.Id.Value, run.BaseId.Value }.Distinct().Count(), Is.EqualTo(3));
+            Assert.That(new[] { starter.RuntimeId.Value, run.Lead.Id.Value, run.BaseId.Value }.Distinct().Count(), Is.EqualTo(3));
             long before = ids.LastReserved;
             Assert.That(run.Equipment.RequestCraft(Guid.NewGuid(), AutocannonId), Is.EqualTo(CraftResult.Crafted));
             var item = run.Equipment.Stock.Single();
-            Assert.That(item.Id.Value, Is.EqualTo(before + 1));
+            Assert.That(item.RuntimeId.Value, Is.EqualTo(before + 1));
             Assert.That(run.StartBattle(), Is.True);
             run.Combat.AdvanceStep();
             var enemy = run.Participants[SurvivalRun.FirstEnemy];
-            Assert.That(enemy.Id.Value, Is.GreaterThan(item.Id.Value));
+            Assert.That(enemy.Id.Value, Is.GreaterThan(item.RuntimeId.Value));
             var projectile = run.Flights.Spawn(run.Lead.Id, ShipSide.Player, ShotOrigin.Diagnostic,
                 default, default, new Unity.Mathematics.double3(1, 0, 0), 0);
             Assert.That(projectile.Value, Is.GreaterThan(enemy.Id.Value));

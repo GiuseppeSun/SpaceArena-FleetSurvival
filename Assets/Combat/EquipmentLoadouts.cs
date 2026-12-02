@@ -342,14 +342,14 @@ namespace FleetSurvival.Combat
                     return RefitAvailability.InvalidEquipment;
                 if (draft.Items[i] is not { } item)
                     continue;
-                if (!requested.Add(item.Id) || !layout.Accepts(i, item.Definition) ||
+                if (!requested.Add(item.RuntimeId) || !layout.Accepts(i, item.Definition) ||
                     (!IsFromPreset(original, item) && !run.Equipment.Contains(item)))
                     return RefitAvailability.InvalidEquipment;
                 if (item != original.Items[i])
                     installed.Add((item, layout.Placement(i)));
             }
             foreach (var item in original.Items)
-                if (item != null && !requested.Contains(item.Id))
+                if (item != null && !requested.Contains(item.RuntimeId))
                     removed.Add(item);
 
             // Simulation and HUD commands share one thread. Validate and build every replacement before committing.

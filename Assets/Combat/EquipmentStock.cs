@@ -50,7 +50,9 @@ namespace FleetSurvival.Combat
 
     internal sealed class EquipmentInstance
     {
-        internal readonly InstanceId Id;
+        // Preserve the existing cross-run identity for callers that compare equipment from different runs.
+        internal readonly Guid Id = Guid.NewGuid();
+        internal readonly InstanceId RuntimeId;
         internal readonly Guid OwnerRun;
         internal readonly EquipmentItemDefinition Definition;
         internal EquipmentPlacement? Placement { get; private set; }
@@ -58,7 +60,7 @@ namespace FleetSurvival.Combat
 
         internal EquipmentInstance(InstanceId id, Guid ownerRun, EquipmentItemDefinition definition, EquipmentPlacement? placement = null)
         {
-            Id = id;
+            RuntimeId = id;
             OwnerRun = ownerRun;
             Definition = definition;
             Placement = placement;
