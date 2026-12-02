@@ -9,3 +9,6 @@
 *.mat whitespace=-blank-at-eol
 *.meta text whitespace=-blank-at-eol
 *.unity whitespace=-blank-at-eol
+
+# Preserve the original P3 traceability export.
+Docs/Design/FS-TRACEABILITY.csv -text whitespace=cr-at-eol
