@@ -149,7 +149,7 @@ namespace FleetSurvival.Combat
             try
             {
                 do { run.AdvanceStep(); }
-                while (run.Movement.StepNumber % WeaponBattery.UpdateTicks != 0);
+                while (!run.Movement.Paused && run.Movement.StepNumber % WeaponBattery.UpdateTicks != 0);
             }
             finally { run.Movement.Paused = true; }
         }

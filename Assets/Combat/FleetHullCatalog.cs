@@ -74,7 +74,7 @@ namespace FleetSurvival.Combat
         }
 
         internal Movement.ShipMotor Spawn(CombatRun run, ShipKinematics pose, ShipSide side = ShipSide.Player) =>
-            run.AddShip(Configuration, pose, side);
+            run.AddShip(Configuration, pose, side, fleetClass: Class);
     }
 
     internal readonly struct BaseInstallationPlan

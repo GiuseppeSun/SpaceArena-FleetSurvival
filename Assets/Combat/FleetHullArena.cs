@@ -69,9 +69,10 @@ namespace FleetSurvival.Combat
             Debug.Log($"FS-P3-B4 hull diagnostic ready: {ships.Count} ships, 50 Hz.");
         }
 
-        private void ResetFleet()
+        private void ResetFleet(bool ballistics = false)
         {
             DisposeWeapons();
+            ResetBallisticsMarkers();
             foreach (var ship in ships)
             {
                 ship.View.gameObject.SetActive(false);
@@ -82,7 +83,8 @@ namespace FleetSurvival.Combat
                 Destroy(mesh);
             meshes.Clear();
             run.BeginNewRun();
-            weaponRun = new P3WeaponRun(run);
+            weaponRun = new P3WeaponRun(run, seed: diagnosticSeed);
+            weaponRun.FlightFinished += RecordFlight;
             if (material != null)
             {
                 weaponTrails = new GunTrails(transform, material, weaponRun.Flights);
@@ -102,7 +104,11 @@ namespace FleetSurvival.Combat
                 var size = hull.Flight.Size;
                 var position = new Vector3(x + size.x * 0.5f, 0, 900 - size.z * 0.5f);
                 x += size.x + gap;
-                var motor = hull.Spawn(run, new ShipKinematics(position, Quaternion.identity, Vector3.zero, Vector3.zero));
+                var pose = new ShipKinematics(position, Quaternion.identity, Vector3.zero, Vector3.zero);
+                if (ballistics)
+                    pose = DiagnosticPose(i, pose);
+                var motor = hull.Spawn(run, pose, ballistics ? DiagnosticSide(i) : ShipSide.Player);
+                position = pose.Position;
                 var model = new GameObject(hull.Configuration.Hull.DisplayName);
                 model.transform.SetParent(transform, false);
                 model.transform.position = position;
@@ -118,7 +124,9 @@ namespace FleetSurvival.Combat
                 InitializeWeapons(entry);
                 ships.Add(entry);
             }
-            Select(0);
+            Select(ballistics ? diagnosticShooter : 0);
+            if (ballistics)
+                ArmBallisticsScenario();
             Overview();
         }
 
@@ -210,7 +218,12 @@ namespace FleetSurvival.Combat
             if (GUILayout.Button(run.Movement.Paused ? "Продолжить" : "Пауза"))
                 TogglePause();
             if (GUILayout.Button(showWeapons ? "Ресурсы" : "Вооружение"))
+            {
                 showWeapons = !showWeapons;
+                showBallistics = false;
+            }
+            if (GUILayout.Button("Баллистика"))
+                showBallistics = !showBallistics;
             bool reset = GUILayout.Button("Сброс");
             GUILayout.EndHorizontal();
             var ship = ships[selected];
@@ -228,7 +241,9 @@ namespace FleetSurvival.Combat
                 return;
             }
 
-            if (showWeapons)
+            if (showBallistics)
+                DrawBallistics();
+            else if (showWeapons)
                 DrawWeapons(ship);
             else
             {

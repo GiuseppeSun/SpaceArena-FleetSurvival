@@ -54,6 +54,8 @@ namespace FleetSurvival.Ballistics
 
         public static double First(in Projectile shot, in Body body, double limit)
         {
+            if (body.IsOrientedBox)
+                return OrientedBoxContact.First(shot, body, limit);
             if (body.IsBox)
             {
                 double lo=0, hi=limit;

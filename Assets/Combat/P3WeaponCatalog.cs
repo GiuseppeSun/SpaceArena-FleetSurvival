@@ -12,10 +12,10 @@ namespace FleetSurvival.Combat
     internal readonly struct P3WeaponStats
     {
         internal readonly double ShotCostMJ, RoundsPerMinute;
-        internal readonly float RangeMetres, SpeedMetresPerSecond, ShieldDamageF, HullDamageHP;
+        internal readonly float RangeMetres, SpeedMetresPerSecond, ShieldDamageF, HullDamageHP, SpreadDegrees;
 
         internal P3WeaponStats(double shotCostMJ, double roundsPerMinute, float rangeMetres,
-            float speedMetresPerSecond, float shieldDamageF, float hullDamageHP)
+            float speedMetresPerSecond, float shieldDamageF, float hullDamageHP, float spreadDegrees = 0)
         {
             ShotCostMJ = shotCostMJ;
             RoundsPerMinute = roundsPerMinute;
@@ -23,20 +23,22 @@ namespace FleetSurvival.Combat
             SpeedMetresPerSecond = speedMetresPerSecond;
             ShieldDamageF = shieldDamageF;
             HullDamageHP = hullDamageHP;
+            SpreadDegrees = spreadDegrees;
         }
 
         internal bool IsValid => Positive(ShotCostMJ) && Positive(P3ResourceProfile.ToJoules(ShotCostMJ)) &&
             Positive(RoundsPerMinute) && Positive(60d / RoundsPerMinute) &&
             Positive(RangeMetres) && Positive(SpeedMetresPerSecond) &&
-            Nonnegative(ShieldDamageF) && Nonnegative(HullDamageHP);
+            Nonnegative(ShieldDamageF) && Nonnegative(HullDamageHP) && ValidSpread(SpreadDegrees);
 
         internal bool Matches(P3WeaponStats other) =>
             ShotCostMJ == other.ShotCostMJ && RoundsPerMinute == other.RoundsPerMinute &&
             RangeMetres == other.RangeMetres && SpeedMetresPerSecond == other.SpeedMetresPerSecond &&
-            ShieldDamageF == other.ShieldDamageF && HullDamageHP == other.HullDamageHP;
+            ShieldDamageF == other.ShieldDamageF && HullDamageHP == other.HullDamageHP && SpreadDegrees == other.SpreadDegrees;
 
         private static bool Positive(double value) => double.IsFinite(value) && value > 0;
         private static bool Nonnegative(float value) => float.IsFinite(value) && value >= 0;
+        internal static bool ValidSpread(float value) => float.IsFinite(value) && value is >= 0 and <= 180;
     }
 
     internal sealed class P3WeaponModel
@@ -82,7 +84,7 @@ namespace FleetSurvival.Combat
             public string id, name, calibre;
             public bool diagnostic;
             public double shotCostMJ, roundsPerMinute;
-            public float rangeMetres, speedMetresPerSecond, shieldDamageF, hullDamageHP;
+            public float rangeMetres, speedMetresPerSecond, shieldDamageF, hullDamageHP, spreadDegrees;
         }
 
         internal P3DiagnosticWeaponCatalog(CatalogDocument document)
@@ -93,12 +95,14 @@ namespace FleetSurvival.Combat
                 var calibre = EnumValue<InstallationCalibre>(ResourceName, row.id, "calibre", row.calibre);
                 var id = Id(ResourceName, row.id, "id", row.id);
                 var stats = new P3WeaponStats(row.shotCostMJ, row.roundsPerMinute, row.rangeMetres,
-                    row.speedMetresPerSecond, row.shieldDamageF, row.hullDamageHP);
+                    row.speedMetresPerSecond, row.shieldDamageF, row.hullDamageHP, row.spreadDegrees);
                 Require(ResourceName, row.id, "diagnostic", row.diagnostic, "expected a diagnostic model");
                 Require(ResourceName, row.id, "id", row.id == "weapon.b4.test." + row.calibre.ToLowerInvariant(),
                     "unexpected diagnostic model ID");
                 Require(ResourceName, row.id, "name", row.name == "B4 Test " + row.calibre,
                     "unexpected diagnostic display name");
+                Require(ResourceName, row.id, "spreadDegrees", P3WeaponStats.ValidSpread(row.spreadDegrees),
+                    "expected a finite cone half-angle from 0 to 180 degrees");
                 Require(ResourceName, row.id, "stats", stats.IsValid && row.shieldDamageF > 0 && row.hullDamageHP > 0,
                     "expected strictly positive diagnostic stats in P3 units");
                 Require(ResourceName, row.id, "calibre", models[(int)calibre] == null, "duplicate calibre");

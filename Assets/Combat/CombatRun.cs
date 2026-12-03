@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using FleetSurvival.Ballistics;
 using FleetSurvival.Core;
 using FleetSurvival.Movement;
+using Unity.Mathematics;
 using UnityEngine;
 
 namespace FleetSurvival.Combat
@@ -14,16 +15,19 @@ namespace FleetSurvival.Combat
             public readonly ShipMotor Motor;
             public bool Alive => Motor.Snapshot.Resources.LifeStatus == ShipLifeStatus.Alive;
             public readonly bool UsesP3Resources;
+            public readonly FleetHullClass? FleetClass;
+            public ShipKinematics FlightStart;
             public int? LastDamageStep;
             public int? ShieldRecoveryAnchorStep;
             public float ShieldAtAnchor;
             public int LastSpendStep;
             public double EnergyAfterSpend;
 
-            public Participant(ShipMotor motor, int step)
+            public Participant(ShipMotor motor, int step, FleetHullClass? fleetClass)
             {
                 Motor = motor;
                 UsesP3Resources = motor.Snapshot.Configuration.Hull.P3Resources != null;
+                FleetClass = fleetClass;
                 LastSpendStep = step;
                 EnergyAfterSpend = motor.Snapshot.Resources.EnergyJoules;
             }
@@ -64,6 +68,7 @@ namespace FleetSurvival.Combat
         public MovementSimulation Movement { get; } = new();
         internal event Action<int> StepStarting;
         internal event Action FlightPhase;
+        internal event Action OrdinaryFlightPhase;
         internal event Action StepCompleted;
         internal int TrackedShipCount => ships.Count;
         public event Action<CombatDamage> Damaged;
@@ -81,11 +86,39 @@ namespace FleetSurvival.Combat
         internal InstanceId ProtectedBase { get; set; }
 
         public ShipMotor AddShip(ShipConfiguration configuration, ShipKinematics initial, ShipSide side,
-            Vector3? stationaryBox = null, ShipStats? effective = null)
+            Vector3? stationaryBox = null, ShipStats? effective = null, FleetHullClass? fleetClass = null)
         {
             var motor = Movement.AddShip(configuration, initial, side, stationaryBox, effective);
-            ships.Add(motor.Snapshot.Id.Value, new Participant(motor, Movement.StepNumber));
+            ships.Add(motor.Snapshot.Id.Value, new Participant(motor, Movement.StepNumber, fleetClass));
             return motor;
+        }
+
+        internal void CaptureOrdinaryStart(int step)
+        {
+            foreach (var ship in ships.Values)
+                if (ship.UsesP3Resources && ship.Alive)
+                    ship.FlightStart = ship.Motor.Snapshot.Kinematics;
+        }
+
+        internal int WriteOrdinaryBodies(ref Body[] bodies)
+        {
+            if (bodies.Length < ships.Count)
+                Array.Resize(ref bodies, Math.Max(ships.Count, bodies.Length * 2));
+            int count = 0;
+            foreach (var ship in ships.Values)
+            {
+                if (!ship.UsesP3Resources || !ship.Alive || ship.Motor.HullCollider is not BoxCollider box)
+                    continue;
+                var end = ship.Motor.Snapshot;
+                var start = ship.FlightStart;
+                var size = Vector3.Scale(box.size, box.transform.lossyScale);
+                var offset = Vector3.Scale(box.center, box.transform.lossyScale);
+                bool small = ship.FleetClass is FleetHullClass.F or FleetHullClass.D or FleetHullClass.C;
+                bodies[count++] = Body.OrientedBox(end.Id, end.Side, (float3)start.Position, (float3)end.Kinematics.Position,
+                    start.Orientation, end.Kinematics.Orientation, (float3)(size * 0.5f), (float3)offset,
+                    small ? ShipContactClass.Small : ShipContactClass.Large, ship.Motor.Stationary);
+            }
+            return count;
         }
 
         internal void ForgetDestroyedShip(InstanceId id)
@@ -141,6 +174,20 @@ namespace FleetSurvival.Combat
                 !(end.Target == ProtectedBase && shot.Side == ShipSide.Player) &&
                 QueueHit(end.Target, shot.Shield, shot.Hull, shot.Source, DamageCause.Projectile,
                     new ProjectileAttribution(shot.Id, shot.Side, shot.Origin, shot.Style));
+        }
+
+        internal CombatDamage? ApplyOrdinaryContact(in FlightEnd end)
+        {
+            var flight = end.Shot.Ordinary;
+            if (end.Reason != EndReason.Hit || flight == null || !UsesP3Resources(end.Target) ||
+                end.Target == flight.Launch.Source)
+                return null;
+            var launch = flight.Launch;
+            int previous = resolvedHits.Count;
+            ApplyHit(new Hit(end.Target, launch.Source, DamageCause.Projectile, launch.ShieldF, launch.HullHP,
+                0, projectile: new ProjectileAttribution(flight.Id, launch.Side, launch.Origin, launch.Style)),
+                Movement.StepNumber);
+            return resolvedHits.Count == previous ? null : resolvedHits[previous];
         }
 
         private bool QueueHit(InstanceId target, float ds, float dh, InstanceId? source, DamageCause cause,
@@ -277,6 +324,7 @@ namespace FleetSurvival.Combat
             foreach (var hit in hits)
                 ApplyHit(hit, step);
             hits.Clear();
+            OrdinaryFlightPhase?.Invoke();
 
             foreach (var fact in resolvedHits)
                 if (fact.Destroyed)
