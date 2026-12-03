@@ -369,6 +369,7 @@ namespace FleetSurvival.Combat
         internal ulong Seed { get; }
         internal ulong SpreadState => spread.State;
         internal ProjectileRun Flights { get; }
+        internal P3FunctionalModules Modules { get; }
         internal event Action FlightsAdvanced;
         internal event Action<P3FlightResult> FlightFinished;
         internal event Action<FlightEnd> GuidedFinished;
@@ -384,6 +385,7 @@ namespace FleetSurvival.Combat
             spread = new P3WeaponSpread(seed);
             Flights = new ProjectileRun(projectileCapacity, 8, combat.Movement.RunIds, algorithm, 128,
                 elasticCapacity: elasticCapacity);
+            Modules = new P3FunctionalModules(combat, this);
             combat.StepStarting += combat.CaptureOrdinaryStart;
             combat.OrdinaryFlightPhase += Advance;
             combat.StepCompleted += PublishFinished;
@@ -417,19 +419,26 @@ namespace FleetSurvival.Combat
                 battery.CancelManual();
         }
 
-        internal bool DamageGuided(InstanceId id, float hp)
+        internal bool DamageGuided(InstanceId id, float hp, bool deferEvent = false)
         {
             if (!Flights.TryDamageGuided(id, hp, out var end))
                 return false;
-            if (end.HasValue)
-                GuidedFinished?.Invoke(end.Value);
+            if (end is FlightEnd intercepted)
+            {
+                if (deferEvent)
+                    finished.Add(new P3FlightResult(intercepted, null));
+                else
+                    GuidedFinished?.Invoke(intercepted);
+            }
             return true;
         }
 
         private void Advance()
         {
             long start = Clock.GetTimestamp();
-            int count = Flights.Count == 0 ? 0 : combat.WriteOrdinaryBodies(ref bodies);
+            int step = combat.Movement.StepNumber;
+            bool moduleTick = Modules.Count != 0 && step % P3FunctionalModules.UpdateTicks == 0;
+            int count = Flights.Count == 0 && !moduleTick ? 0 : combat.WriteOrdinaryBodies(ref bodies);
             var metrics = new P3BattleMetrics { Targets = count, Ordinary = Flights.Count - Flights.GuidedCount };
             if (Flights.GuidedCount != 0)
             {
@@ -457,7 +466,8 @@ namespace FleetSurvival.Combat
                 finished.Add(new P3FlightResult(end, null, impactBegin, impacts.Count));
             }
             FlightsAdvanced?.Invoke();
-            int step = combat.Movement.StepNumber;
+            if (moduleTick)
+                Modules.Tick(step, bodies, count);
             if (step % WeaponBattery.UpdateTicks == 0)
                 foreach (var battery in batteries)
                     battery.Tick(combat, Flights, step, ref spread);
@@ -521,6 +531,7 @@ namespace FleetSurvival.Combat
             }
             finished.Clear();
             impacts.Clear();
+            Modules.Publish();
         }
 
         public void Dispose()
@@ -528,6 +539,7 @@ namespace FleetSurvival.Combat
             combat.StepStarting -= combat.CaptureOrdinaryStart;
             combat.OrdinaryFlightPhase -= Advance;
             combat.StepCompleted -= PublishFinished;
+            Modules.Dispose();
         }
     }
 }

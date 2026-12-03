@@ -58,15 +58,16 @@ namespace FleetSurvival.Core
     public readonly struct ShipResources
     {
         public float Shield { get; }
-        public float Hull { get; }
+        public float Hull => (float)ExactHull;
+        internal double ExactHull { get; }
         public float WeaponEnergyJoules => (float)EnergyJoules;
         internal double EnergyJoules { get; }
         public ShipLifeStatus LifeStatus { get; }
 
-        internal ShipResources(float shield, float hull, double weaponEnergyJoules, ShipLifeStatus lifeStatus)
+        internal ShipResources(float shield, double hull, double weaponEnergyJoules, ShipLifeStatus lifeStatus)
         {
             Shield = shield;
-            Hull = hull;
+            ExactHull = hull;
             EnergyJoules = weaponEnergyJoules;
             LifeStatus = lifeStatus;
         }
@@ -147,7 +148,7 @@ namespace FleetSurvival.Core
                 throw new ArgumentException("Cannot change a ship's resource units.", nameof(effective));
             stats = effective;
             resources = new ShipResources(Math.Min(resources.Shield, stats.MaxShield),
-                Math.Min(resources.Hull, stats.MaxHull),
+                Math.Min(resources.ExactHull, stats.MaxHull),
                 Math.Min(resources.EnergyJoules, stats.EnergyCapacityJoules), resources.LifeStatus);
         }
 
@@ -165,7 +166,7 @@ namespace FleetSurvival.Core
             SetCombatResources(shield, hull, weaponEnergyJoules, lifeStatus);
         }
 
-        internal void SetCombatResources(float shield, float hull, double weaponEnergyJoules, ShipLifeStatus lifeStatus)
+        internal void SetCombatResources(float shield, double hull, double weaponEnergyJoules, ShipLifeStatus lifeStatus)
         {
             RequireAlive();
             CheckResource(shield, stats.MaxShield, nameof(shield));
@@ -188,9 +189,9 @@ namespace FleetSurvival.Core
                 throw new InvalidOperationException("The destroyed ship's final state is immutable.");
         }
 
-        private static void CheckResource(float value, float max, string parameterName)
+        private static void CheckResource(double value, float max, string parameterName)
         {
-            if (!float.IsFinite(value) || value < 0f || value > max)
+            if (!double.IsFinite(value) || value < 0d || value > max)
                 throw new ArgumentOutOfRangeException(parameterName);
         }
     }
