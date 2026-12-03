@@ -159,6 +159,19 @@ namespace FleetSurvival.PlayMode.Tests
             Assert.That(P3MountAim.Angle(current, target), Is.LessThan(0.001f));
         }
 
+        [Test]
+        public void B4_T16_T19_DiagnosticInputsAcceptSignedAngles()
+        {
+            Assert.That(FleetHullArena.TryAimAngles("-180", "-20", out var angles), Is.True);
+            Assert.That(angles, Is.EqualTo(new Vector2(-180, -20)));
+            Assert.That(FleetHullArena.TryAimAngles("180", "70", out _), Is.True);
+            Assert.That(FleetHullArena.TryAimAngles("0", "-30", out _), Is.True,
+                "The simulator should report an outside-sector diagnostic after parsing.");
+            Assert.That(FleetHullArena.TryAimAngles("181", "0", out _), Is.False);
+            Assert.That(FleetHullArena.TryAimAngles("0", "-91", out _), Is.False);
+            Assert.That(FleetHullArena.TryAimAngles("NaN", "0", out _), Is.False);
+        }
+
         [TestCase("kurdyches", "port.1", -1, 0, 0)]
         [TestCase("kurdyches", "starboard.1", 1, 0, 0)]
         [TestCase("kurdyches", "aft", 0, 0, -1)]

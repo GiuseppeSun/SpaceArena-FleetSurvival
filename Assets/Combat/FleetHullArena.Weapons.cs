@@ -103,11 +103,10 @@ namespace FleetSurvival.Combat
             aimElevation = ResourceField("Угол места", aimElevation);
             if (GUILayout.Button("Навести", GUILayout.Width(75)))
             {
-                if (TryNumber(aimAzimuth, out float yaw) && TryNumber(aimElevation, out float pitch) &&
-                    Mathf.Abs(yaw) <= 180 && Mathf.Abs(pitch) <= 90)
+                if (TryAimAngles(aimAzimuth, aimElevation, out var desiredAngles))
                 {
                     mount.Geometry(snapshot.Kinematics, out var pivot, out var frame);
-                    mount.Target = pivot + frame * P3MountAim.Direction(yaw, pitch) * 950f;
+                    mount.Target = pivot + frame * P3MountAim.Direction(desiredAngles.x, desiredAngles.y) * 950f;
                 }
                 else
                     mount.Target = null;
@@ -132,6 +131,16 @@ namespace FleetSurvival.Combat
             GUILayout.EndArea();
 
             DrawWeaponMarkers(ship, mount);
+        }
+
+        internal static bool TryAimAngles(string azimuth, string elevation, out Vector2 angles)
+        {
+            angles = default;
+            if (!TryNumber(azimuth, out double yaw) || !TryNumber(elevation, out double pitch) ||
+                !double.IsFinite(yaw) || !double.IsFinite(pitch) || Math.Abs(yaw) > 180 || Math.Abs(pitch) > 90)
+                return false;
+            angles = new Vector2((float)yaw, (float)pitch);
+            return true;
         }
 
         private void StepWeapons()
