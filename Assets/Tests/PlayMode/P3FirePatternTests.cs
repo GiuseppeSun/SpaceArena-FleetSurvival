@@ -346,7 +346,8 @@ namespace FleetSurvival.PlayMode.Tests
                 var ray = miss.Beams.Single();
                 Assert.That(ray.Contact, Is.EqualTo(P3BeamContact.Miss));
                 Assert.That(ray.ContactPoint.HasValue, Is.False);
-                Assert.That(ray.Direction, Is.EqualTo(new double3(0, 0, 1)));
+                var axis = miss.Mount.Barrel(miss.Shooter.Snapshot.Kinematics, 0).Direction;
+                Assert.That(ray.Direction, Is.EqualTo(math.normalize((double3)(float3)axis)));
                 Assert.That(math.distance(ray.End, ray.Start), Is.EqualTo(6000).Within(1e-8));
                 Assert.That(miss.Energy, Is.EqualTo(1700));
             }

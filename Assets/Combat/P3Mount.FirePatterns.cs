@@ -48,6 +48,7 @@ namespace FleetSurvival.Combat
         internal Vector3? TargetPoint { get; }
         internal Vector3 LocalAim { get; }
         internal P3WeaponStats? ActiveStats { get; }
+        internal DefinitionId? ActiveModel { get; }
         internal double NextStep { get; }
         internal double ChargeSeconds { get; }
         internal double BeamSecondsRemaining { get; }
@@ -56,11 +57,11 @@ namespace FleetSurvival.Combat
         internal int Remaining { get; }
         internal int NextBarrel { get; }
         internal bool Prepaid => Phase == P3MountPhase.SequentialVolley;
-        internal bool CancellationPending { get; }
+        internal P3ShotStatus? Cancellation { get; }
 
         internal P3MountSnapshot(InstanceId source, P3Mount mount, P3InstalledWeapon[] equipped, P3MountPhase phase,
-            ShotOrigin? origin, P3WeaponStats? activeStats, double nextStep, double chargeSeconds, double beamSeconds,
-            double3[] offsets, int fired, int remaining, int nextBarrel, bool cancellationPending)
+            ShotOrigin? origin, P3InstalledWeapon activeWeapon, double nextStep, double chargeSeconds, double beamSeconds,
+            double3[] offsets, int fired, int remaining, int nextBarrel, P3ShotStatus? cancellation)
         {
             Source = source;
             Installation = mount.Definition.Id;
@@ -72,7 +73,8 @@ namespace FleetSurvival.Combat
             LockedTarget = mount.LockedTarget;
             TargetPoint = mount.Target;
             LocalAim = mount.LocalAim;
-            ActiveStats = activeStats;
+            ActiveStats = activeWeapon?.Stats;
+            ActiveModel = activeWeapon?.Model.Id;
             NextStep = nextStep;
             ChargeSeconds = chargeSeconds;
             BeamSecondsRemaining = beamSeconds;
@@ -80,7 +82,7 @@ namespace FleetSurvival.Combat
             Fired = fired;
             Remaining = remaining;
             NextBarrel = nextBarrel;
-            CancellationPending = cancellationPending;
+            Cancellation = cancellation;
         }
     }
 
@@ -114,8 +116,8 @@ namespace FleetSurvival.Combat
                 _ => 0
             };
             return new P3MountSnapshot(source, this, slots, Phase(step), HasAction ? actionOrigin : null,
-                actionWeapon?.Stats, HasAction ? nextActionStep : nextFireStep, charged, beamSeconds, beamOffsets,
-                performed, remaining, nextBarrel, cancellation.HasValue);
+                actionWeapon, HasAction ? nextActionStep : nextFireStep, charged, beamSeconds, beamOffsets,
+                performed, remaining, nextBarrel, cancellation);
         }
 
         internal void CancelManualAction()
@@ -330,14 +332,12 @@ namespace FleetSurvival.Combat
                 return status;
             double scale = mode == P3FireMode.Continuous ? seconds : 1;
             double cost = CostMJ * scale;
-            if (snapshot.P3WeaponEnergyMJ < cost)
-                return P3ShotStatus.NoEnergy;
             Span<(InstanceId Target, double3 End, double3 Normal, bool Blocked)> contacts =
                 stackalloc (InstanceId, double3, double3, bool)[rays.Length];
             if (mode != P3FireMode.Continuous)
                 for (int i = 0; i < rays.Length; i++)
                     contacts[i] = weapons.TraceBeam(rays[i], snapshot, origin);
-            if (!combat.TrySpendP3Energy(snapshot.Id, cost))
+            if (snapshot.P3WeaponEnergyMJ < cost || !combat.TrySpendP3Energy(snapshot.Id, cost))
                 return P3ShotStatus.NoEnergy;
             spread = tentative;
             if (captureOffsets)

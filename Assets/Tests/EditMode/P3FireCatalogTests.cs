@@ -23,6 +23,21 @@ namespace FleetSurvival.EditMode.Tests
                 Is.EquivalentTo(new[] { P3FireMode.Continuous, P3FireMode.Pulse, P3FireMode.Charged }));
         }
 
+        [Test]
+        public void B8_T06_GuidedVariantCanBeAddedWithoutChangingLegacyFixtureIndices()
+        {
+            string json = Resources.Load<TextAsset>(P3GuidedWeaponCatalog.ResourceName).text;
+            var missile = Regex.Match(json, @"\{[^{}]+weapon\.b6\.test\.missile[^{}]+\}");
+            string extra = missile.Value.Replace("weapon.b6.test.missile", "weapon.test.another-missile");
+            string extended = json.Insert(missile.Index, extra + ",");
+            var models = new P3GuidedWeaponCatalog(new CatalogDocument(P3GuidedWeaponCatalog.ResourceName, extended)).Models;
+            Assert.That(models.Select(model => model.Id.Value), Is.EqualTo(new[]
+            {
+                "weapon.b6.test.missile", "weapon.b6.test.torpedo", "weapon.test.another-missile"
+            }));
+            Assert.That(models[2].Family, Is.EqualTo(P3WeaponFamily.Missile));
+        }
+
         [TestCase("family", "\"Other\"", "energy")]
         [TestCase("calibre", "\"M1\"", "energy")]
         [TestCase("costMJ", "0", "energy")]
