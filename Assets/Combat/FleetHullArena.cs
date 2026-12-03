@@ -178,7 +178,7 @@ namespace FleetSurvival.Combat
             else if (scenarioShooter >= 0)
                 FrameBallisticsScenario();
             else if (moduleScenario)
-                view.transform.SetPositionAndRotation(new Vector3(300, 4800, 0),
+                view.transform.SetPositionAndRotation(new Vector3(-1180, 4800, 0),
                     Quaternion.LookRotation(Vector3.down, Vector3.forward));
             else
                 view.transform.SetPositionAndRotation(new Vector3(0, 4200, -900),
@@ -221,7 +221,8 @@ namespace FleetSurvival.Combat
                     ship.View.gameObject.SetActive(false);
             }
             if (overview)
-                view.orthographicSize = armedGuidedShooter >= 0 ? guidedOverviewSize : Mathf.Max(1290, 1130 / view.aspect);
+                view.orthographicSize = armedGuidedShooter >= 0 ? guidedOverviewSize
+                    : moduleScenario ? Mathf.Max(1550, 3600 / view.aspect) : Mathf.Max(1290, 1130 / view.aspect);
         }
 
         private void OnGUI()

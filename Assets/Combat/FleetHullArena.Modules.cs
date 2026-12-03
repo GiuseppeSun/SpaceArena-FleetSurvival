@@ -120,6 +120,8 @@ namespace FleetSurvival.Combat
                 LoadModuleFields();
             }
             StepGuided(5);
+            Select(moduleHost);
+            Overview();
             Debug.Log($"FS-P3-B7 demo ready: pulses={pulseCount}, intercepted={interceptedCount}, " +
                 $"explosions={moduleExplosions}, repairs={repairCount}, healedHP={repairedHP:G}.");
         }
@@ -201,7 +203,12 @@ namespace FleetSurvival.Combat
 
         private void DrawModules()
         {
-            GUILayout.BeginArea(new Rect(16, 78, Mathf.Min(625, Screen.width - 32), Screen.height - 98), GUI.skin.box);
+            var panel = new Rect(16, 78, Mathf.Min(625, Screen.width - 32), Screen.height - 98);
+            Color previous = GUI.color;
+            GUI.color = new Color(0.06f, 0.075f, 0.11f, 0.96f);
+            GUI.DrawTexture(panel, Texture2D.whiteTexture);
+            GUI.color = previous;
+            GUILayout.BeginArea(panel, GUI.skin.box);
             moduleScroll = GUILayout.BeginScrollView(moduleScroll);
             if (GUILayout.Button("Расставить корпуса и сбросить сценарий"))
             {
@@ -304,10 +311,10 @@ namespace FleetSurvival.Combat
                 $"Попадания снарядов {moduleOrdinaryHits}");
             GUILayout.Label($"Ремонтных воздействий {repairCount} · Восстановлено {repairedHP:F3} HP");
             if (lastPulse is { } pulse)
-                GUILayout.Label($"Тик {pulse.Step} · #{pulse.Module} → {pulse.Family} #{pulse.Ordnance} · " +
+                GUILayout.Label($"Тик {pulse.Step} · #{pulse.Module.Value} → {pulse.Family} #{pulse.Ordnance.Value} · " +
                     $"{pulse.HPBefore:G} → {pulse.HPAfter:G} HP · −{pulse.ActualDamage:G} HP");
             if (lastRepair is { } repair)
-                GUILayout.Label($"Тик {repair.Step} · #{repair.Module} → корпус #{repair.Target} · {repair.Distance:F1} м · " +
+                GUILayout.Label($"Тик {repair.Step} · #{repair.Module.Value} → корпус #{repair.Target.Value} · {repair.Distance:F1} м · " +
                     $"+{repair.Actual:F3} HP · {repair.HullBefore:F2} → {repair.HullAfter:F2} HP");
             moduleFlights.Clear();
             weaponRun.Flights.CollectGuidedInSphere(default, weaponRun.Flights.ArenaRadius, moduleFlights);
