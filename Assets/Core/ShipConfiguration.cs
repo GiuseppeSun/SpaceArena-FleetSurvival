@@ -13,6 +13,8 @@ namespace FleetSurvival.Core
                 throw new ArgumentNullException(nameof(catalog));
 
             Hull = catalog.GetHull(hullId);
+            if (Hull.P3Resources != null && equipmentId.HasValue)
+                throw new ArgumentException("P3 hulls cannot use legacy resource equipment.", nameof(equipmentId));
             Equipment = equipmentId.HasValue ? catalog.GetEquipment(equipmentId.Value) : null;
         }
     }
@@ -27,9 +29,14 @@ namespace FleetSurvival.Core
         public float ShieldRecoveryPerSecond { get; }
         public float ShieldRecoveryDelaySeconds { get; }
         public float WeaponEnergyRecoveryPerSecond { get; }
+        public P3ResourceProfile P3Resources { get; }
+        internal double EnergyCapacityJoules => P3Resources is { } p3
+            ? P3ResourceProfile.ToJoules(p3.MaxWeaponEnergyMJ) : MaxWeaponEnergyJoules;
+        internal double EnergyGenerationWatts => P3Resources?.GeneratorPowerWatts ?? WeaponEnergyRecoveryPerSecond;
 
         private ShipStats(ShipConfiguration configuration)
         {
+            P3Resources = null;
             var equipment = configuration.Equipment;
             MaxHull = configuration.Hull.HullCapacity;
             MaxShield = equipment?.ShieldCapacity ?? 0f;
@@ -45,11 +52,27 @@ namespace FleetSurvival.Core
             if (configuration == null)
                 throw new ArgumentNullException(nameof(configuration));
 
-            return new ShipStats(configuration);
+            return configuration.Hull.P3Resources is { } p3
+                ? new ShipStats(configuration.Hull.Motion, p3) : new ShipStats(configuration);
+        }
+
+        internal ShipStats(HullMotion motion, P3ResourceProfile resources)
+        {
+            P3Resources = resources ?? throw new ArgumentNullException(nameof(resources));
+            Motion = motion;
+            MaxHull = resources.MaxHullHP;
+            MaxShield = resources.MaxShieldF;
+            ShieldRecoveryPerSecond = resources.ShieldRecoveryFPerSecond;
+            ShieldRecoveryDelaySeconds = resources.ShieldRecoveryDelaySeconds;
+            MaxWeaponEnergyJoules = (float)P3ResourceProfile.ToJoules(resources.MaxWeaponEnergyMJ);
+            WeaponEnergyRecoveryPerSecond = (float)resources.GeneratorPowerWatts;
         }
 
         private ShipStats(in ShipStats baseline, float shield)
         {
+            if (baseline.P3Resources != null)
+                throw new InvalidOperationException("Use P3 effective resource profiles for P3 hulls.");
+            P3Resources = null;
             MaxHull = baseline.MaxHull;
             MaxShield = shield;
             MaxWeaponEnergyJoules = baseline.MaxWeaponEnergyJoules;

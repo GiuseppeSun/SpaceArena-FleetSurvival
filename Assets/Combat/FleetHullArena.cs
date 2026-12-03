@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Globalization;
 using FleetSurvival.Core;
 using FleetSurvival.Movement;
 using FleetSurvival.MovementTestArena;
@@ -10,13 +12,29 @@ namespace FleetSurvival.Combat
 {
     internal sealed class FleetHullArena : MonoBehaviour
     {
+        private sealed class Entry
+        {
+            public readonly FleetHull Hull;
+            public readonly ShipMotor Motor;
+            public readonly CameraTarget View;
+            public bool HitPending;
+            public (float ShieldF, float HullHP)? LastHit;
+
+            public Entry(FleetHull hull, ShipMotor motor, CameraTarget view)
+            {
+                Hull = hull;
+                Motor = motor;
+                View = view;
+            }
+        }
+
         private static readonly Color[] Colours =
         {
             new(0.98f, 0.78f, 0.37f), new(0.51f, 0.84f, 1f), new(0.59f, 0.96f, 0.76f),
             new(0.86f, 0.71f, 1f), new(1f, 0.57f, 0.44f), new(0.48f, 0.79f, 0.89f), new(0.61f, 0.69f, 0.93f)
         };
 
-        private readonly List<(FleetHull Hull, ShipMotor Motor, CameraTarget View)> ships = new();
+        private readonly List<Entry> ships = new();
         private readonly List<Mesh> meshes = new();
         private CombatRun run;
         private Camera view;
@@ -26,6 +44,8 @@ namespace FleetSurvival.Combat
         private Quaternion? heading;
         private bool overview;
         private GUIStyle nameStyle;
+        private string shieldDamage = "", hullDamage = "", energyCost = "";
+        private string maxHull, maxShield, maxEnergy, resourceMessage;
 
         internal int ShipCount => ships.Count;
 
@@ -33,6 +53,8 @@ namespace FleetSurvival.Combat
         {
             material = unlit;
             run = new CombatRun();
+            run.Damaged += RecordDamage;
+            run.StepCompleted += ResolveMissedDamage;
             var eye = new GameObject("Hull observer");
             eye.transform.SetParent(transform, false);
             view = eye.AddComponent<Camera>();
@@ -43,7 +65,7 @@ namespace FleetSurvival.Combat
             observer = eye.AddComponent<ObserverCamera>();
             observer.ExternalViewCommands = true;
             ResetFleet();
-            Debug.Log($"FS-P3-B2 hull diagnostic ready: {ships.Count} ships, 50 Hz.");
+            Debug.Log($"FS-P3-B3 hull diagnostic ready: {ships.Count} ships, 50 Hz.");
         }
 
         private void ResetFleet()
@@ -83,7 +105,7 @@ namespace FleetSurvival.Combat
 
                 var target = model.AddComponent<CameraTarget>();
                 target.SetLocalBounds(new Bounds(Vector3.zero, size));
-                ships.Add((hull, motor, target));
+                ships.Add(new Entry(hull, motor, target));
             }
             Select(0);
             Overview();
@@ -96,6 +118,11 @@ namespace FleetSurvival.Combat
             ships[selected % ships.Count].Motor.Command = default;
             selected = index;
             heading = null;
+            resourceMessage = "";
+            var profile = ships[index].Motor.Snapshot.Stats.P3Resources;
+            maxHull = profile.MaxHullHP.ToString("G9");
+            maxShield = profile.MaxShieldF.ToString("G9");
+            maxEnergy = profile.MaxWeaponEnergyMJ.ToString("G9");
             observer.SetTarget(ships[selected].View);
             view.orthographic = false;
             observer.enabled = true;
@@ -129,7 +156,7 @@ namespace FleetSurvival.Combat
                     Overview();
 
                 var motor = ships[selected].Motor;
-                if (keyboard.hKey.wasPressedThisFrame)
+                if (keyboard.hKey.wasPressedThisFrame && motor.Snapshot.Resources.LifeStatus == ShipLifeStatus.Alive)
                     heading = motor.Body.rotation * new Quaternion(0, 1, 0, 0);
                 var manual = MovementArena.ReadCommand(keyboard);
                 if (manual.Rotation != Vector3.zero)
@@ -142,6 +169,8 @@ namespace FleetSurvival.Combat
             {
                 var pose = ship.Motor.Snapshot.Kinematics;
                 ship.View.transform.SetPositionAndRotation(pose.Position, pose.Orientation);
+                if (ship.Motor.Snapshot.Resources.LifeStatus == ShipLifeStatus.Destroyed && ship.View.gameObject.activeSelf)
+                    ship.View.gameObject.SetActive(false);
             }
             if (overview)
                 view.orthographicSize = Mathf.Max(1290, 1130 / view.aspect);
@@ -154,7 +183,7 @@ namespace FleetSurvival.Combat
             var ship = ships[selected];
             var pose = ship.Motor.Snapshot.Kinematics;
             var speed = Quaternion.Inverse(pose.Orientation) * pose.LinearVelocity;
-            GUILayout.BeginArea(new Rect(16, 16, Screen.width - 32, 99), GUI.skin.box);
+            GUILayout.BeginArea(new Rect(16, 16, Screen.width - 32, 252), GUI.skin.box);
             GUILayout.BeginHorizontal();
             for (int i = 0; i < ships.Count; i++)
             {
@@ -165,6 +194,9 @@ namespace FleetSurvival.Combat
             GUI.color = Color.white;
             if (GUILayout.Button("Масштаб"))
                 Overview();
+            if (GUILayout.Button(run.Movement.Paused ? "Продолжить" : "Пауза"))
+                run.Movement.Paused = !run.Movement.Paused;
+            bool reset = GUILayout.Button("Сброс");
             GUILayout.EndHorizontal();
             var size = ship.Hull.Flight.Size;
             GUILayout.Label($"{ship.View.Identifier}   {size.z:g} × {size.x:g} × {size.y:g} м   |   " +
@@ -173,7 +205,10 @@ namespace FleetSurvival.Combat
                 (run.Movement.Paused ? "   Пауза" : ""));
             GUILayout.Label("I/K вперёд/назад, J/L вбок, U/O вниз/вверх, B тормоз, стрелки и Z/C поворот, H разворот на 180°");
             GUILayout.Label("Tab выбрать, F следить, ПКМ и колесо орбита/зум, Esc общий масштаб, Space пауза, R сброс");
+            DrawResources(ship);
             GUILayout.EndArea();
+            if (reset)
+                ResetFleet();
 
             if (!overview)
                 return;
@@ -181,6 +216,8 @@ namespace FleetSurvival.Combat
             for (int i = 0; i < ships.Count; i++)
             {
                 var entry = ships[i];
+                if (!entry.View.gameObject.activeSelf)
+                    continue;
                 var label = entry.View.transform.position + Vector3.forward * (entry.Hull.Flight.Size.z * 0.5f + 48f);
                 var point = view.WorldToScreenPoint(label);
                 GUI.color = Colours[i];
@@ -193,6 +230,118 @@ namespace FleetSurvival.Combat
             GUI.DrawTexture(new Rect(24, y, scale, 2), Texture2D.whiteTexture);
             GUI.DrawTexture(new Rect(24, y - 3, 2, 8), Texture2D.whiteTexture);
             GUI.DrawTexture(new Rect(24 + scale - 2, y - 3, 2, 8), Texture2D.whiteTexture);
+        }
+
+        private void DrawResources(Entry ship)
+        {
+            var snapshot = ship.Motor.Snapshot;
+            var current = snapshot.Resources;
+            var profile = snapshot.Stats.P3Resources;
+            var id = snapshot.Id;
+            bool alive = current.LifeStatus == ShipLifeStatus.Alive;
+            GUILayout.Label($"Корпус {current.Hull:0.##}/{profile.MaxHullHP:0.##} HP" +
+                $"   |   Щит {current.Shield:0.##}/{profile.MaxShieldF:0.##} Ф" +
+                $"   |   +{profile.ShieldRecoveryFPerSecond:0.##} Ф/с" +
+                $"   |   Задержка {run.ShieldDelayRemaining(id):0.00} с" + (alive ? "" : "   |   Уничтожен"));
+            GUILayout.Label($"Оружейная энергия {snapshot.P3WeaponEnergyMJ:0.##}/{profile.MaxWeaponEnergyMJ:0.##} МДж" +
+                $"   |   Генератор {profile.GeneratorPowerMW:0.##} МВт");
+            GUILayout.Label(ship.HitPending ? "Попадание ожидает физического тика" : ship.LastHit is { } hit
+                ? $"Последнее попадание   Щит −{hit.ShieldF:0.##} Ф   Корпус −{hit.HullHP:0.##} HP"
+                : "Последнее попадание   —");
+
+            GUI.enabled = alive;
+            GUILayout.BeginHorizontal();
+            shieldDamage = ResourceField("Урон по щиту, Ф", shieldDamage);
+            hullDamage = ResourceField("Урон по корпусу, HP", hullDamage);
+            GUI.enabled = alive && !ship.HitPending;
+            if (GUILayout.Button("Нанести урон", GUILayout.ExpandWidth(false)))
+            {
+                if (TryNumber(shieldDamage, out float ds) && TryNumber(hullDamage, out float dh))
+                    QueueDamage(ship, ds, dh);
+                else
+                    resourceMessage = "Введите два конечных неотрицательных значения урона.";
+            }
+            if (GUILayout.Button("Обнулить щит", GUILayout.ExpandWidth(false)))
+                QueueDamage(ship, profile.MaxShieldF, 0f);
+            GUILayout.EndHorizontal();
+
+            GUI.enabled = alive;
+            GUILayout.BeginHorizontal();
+            energyCost = ResourceField("Расход, МДж", energyCost);
+            if (GUILayout.Button("Списать энергию", GUILayout.ExpandWidth(false)))
+                resourceMessage = TryNumber(energyCost, out double cost) && run.TrySpendP3Energy(id, cost)
+                    ? $"Списано {cost:G} МДж" : "Нужна положительная стоимость в пределах текущего заряда.";
+            GUILayout.EndHorizontal();
+
+            GUILayout.BeginHorizontal();
+            maxHull = ResourceField("Макс. HP", maxHull);
+            maxShield = ResourceField("Макс. Ф", maxShield);
+            maxEnergy = ResourceField("Макс. МДж", maxEnergy);
+            if (GUILayout.Button("Применить максимумы", GUILayout.ExpandWidth(false)))
+                UpdateMaximums(id, profile);
+            GUILayout.EndHorizontal();
+            GUI.enabled = true;
+            GUILayout.Label(resourceMessage);
+        }
+
+        private static string ResourceField(string label, string value)
+        {
+            GUILayout.Label(label, GUILayout.ExpandWidth(false));
+            return GUILayout.TextField(value, 24, GUILayout.Width(84));
+        }
+
+        private static bool TryNumber(string input, out double value) =>
+            double.TryParse(input, NumberStyles.Float, CultureInfo.CurrentCulture, out value) ||
+            double.TryParse(input, NumberStyles.Float, CultureInfo.InvariantCulture, out value);
+
+        private static bool TryNumber(string input, out float value)
+        {
+            bool parsed = TryNumber(input, out double number);
+            value = (float)number;
+            return parsed && float.IsFinite(value) && number >= 0d && (number == 0d || value != 0f);
+        }
+
+        private void UpdateMaximums(InstanceId id, P3ResourceProfile profile)
+        {
+            resourceMessage = "Проверьте максимумы. Корпусу требуется положительное HP.";
+            if (!TryNumber(maxHull, out float hp) || !TryNumber(maxShield, out float shield) ||
+                !TryNumber(maxEnergy, out float energy))
+                return;
+            try
+            {
+                if (run.TrySetP3Resources(id, profile.WithMaximums(hp, shield, energy)))
+                    resourceMessage = "Максимумы применены.";
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                // Leave all three maxima and current resources intact on invalid input.
+            }
+        }
+
+        private void QueueDamage(Entry ship, float shieldF, float hullHP)
+        {
+            ship.HitPending = run.QueueP3DiagnosticHit(ship.Motor.Snapshot.Id, shieldF, hullHP);
+            resourceMessage = ship.HitPending ? "" : "Попадание отклонено.";
+        }
+
+        private void RecordDamage(CombatDamage damage)
+        {
+            var ship = ships.Find(entry => entry.Motor.Snapshot.Id == damage.After.Id);
+            if (ship == null)
+                return;
+            ship.LastHit = (damage.ShieldLost, damage.HullLost);
+            ship.HitPending = false;
+        }
+
+        private void ResolveMissedDamage()
+        {
+            foreach (var ship in ships)
+            {
+                if (!ship.HitPending)
+                    continue;
+                ship.HitPending = false;
+                ship.LastHit = (0f, 0f);
+            }
         }
 
         private Mesh Silhouette(Vector3 size, FleetHullClass hullClass)
