@@ -81,7 +81,7 @@ namespace FleetSurvival.Combat
         {
             if (!TryNumber(fireEnergy, out double value) || !double.IsFinite(value) || value < 0 || value > 1e9)
                 return false;
-            var resource = motor.Snapshot.Stats.P3Resources;
+            var resource = weaponRun.Equipment.Read(motor.Snapshot.Id)?.Base.P3Resources ?? motor.Snapshot.Stats.P3Resources;
             if (!run.TrySetP3Resources(motor.Snapshot.Id, new P3ResourceProfile(resource.MaxHullHP, resource.MaxShieldF,
                     resource.ShieldRecoveryFPerSecond, resource.ShieldRecoveryDelaySeconds,
                     (float)Math.Max(resource.MaxWeaponEnergyMJ, Math.Ceiling(value)), 0)))

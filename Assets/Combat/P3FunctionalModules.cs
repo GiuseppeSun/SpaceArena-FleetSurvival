@@ -164,28 +164,35 @@ namespace FleetSurvival.Combat
         }
 
         internal bool TryEquip(InstanceId carrier, P3ModuleModel model, out InstanceId id)
-        {
-            id = default;
-            var ids = combat.Movement.RunIds;
-            if (model == null || !model.Stats.IsValid(model.Kind) || ids.LastReserved == long.MaxValue ||
-                !combat.TryGetModuleCarrier(carrier, out _, out var category) || !model.Allows(category))
-                return false;
-
-            int index = installed.Count;
-            while (index > 0 && installed[index - 1].Carrier.Value > carrier.Value)
-                index--;
-            id = ids.Issue();
-            installed.Insert(index, new Installed(id, carrier, model));
-            return true;
-        }
+            => weapons.Equipment.TryAutoEquip(carrier, model, out id);
 
         internal bool Remove(InstanceId id)
         {
             int index = installed.FindIndex(module => module.Id == id);
-            if (index < 0)
-                return false;
-            installed.RemoveAt(index);
-            return true;
+            return index >= 0 && weapons.Equipment.Remove(installed[index].Carrier, id);
+        }
+
+        internal void SyncCarrier(InstanceId carrier, IReadOnlyList<P3EquipmentPlacement> placements)
+        {
+            var retained = new HashSet<InstanceId>();
+            foreach (var placement in placements)
+            {
+                var model = placement.Model.Functional;
+                if (model == null)
+                    continue;
+                retained.Add(placement.Id);
+                if (!installed.Exists(module => module.Id == placement.Id))
+                    installed.Add(new Installed(placement.Id, carrier, model));
+            }
+            installed.RemoveAll(module => module.Carrier == carrier && !retained.Contains(module.Id));
+            installed.Sort((first, second) => first.Carrier != second.Carrier
+                ? first.Carrier.Value.CompareTo(second.Carrier.Value) : first.Id.Value.CompareTo(second.Id.Value));
+        }
+
+        internal P3ModuleSnapshot? Read(InstanceId id)
+        {
+            int index = installed.FindIndex(module => module.Id == id);
+            return index >= 0 ? SnapshotAt(index) : null;
         }
 
         internal P3ModuleSnapshot SnapshotAt(int index)

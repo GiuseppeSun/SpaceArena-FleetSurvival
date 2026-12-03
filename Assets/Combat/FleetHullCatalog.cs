@@ -166,6 +166,13 @@ namespace FleetSurvival.Combat
                 var size = Vector(hull.id, "size", hull.size);
                 Require(ResourceName, hull.id, "size", size.x > 0 && size.y > 0 && size.z > 0, "expected positive dimensions");
                 var grid = Grid(hull.id, hull.gridWidth, hull.gridHeight);
+                int approvedGrid = hullClass switch
+                {
+                    FleetHullClass.F => 3, FleetHullClass.D => 4, FleetHullClass.C => 5, FleetHullClass.U => 6,
+                    FleetHullClass.O => 8, FleetHullClass.E => 10, _ => 12
+                };
+                Require(ResourceName, hull.id, "grid", grid.x == approvedGrid && grid.y == approvedGrid,
+                    $"approved grid is {approvedGrid}×{approvedGrid}");
                 Require(ResourceName, hull.id, "massKilograms", hull.massKilograms > 0, "expected positive mass");
                 Require(ResourceName, hull.id, "speeds", hull.forwardSpeed > 0 && hull.lateralSpeed > 0 &&
                     hull.lateralSpeed <= hull.forwardSpeed && hull.reverseSpeed > 0 && hull.reverseSpeed <= hull.forwardSpeed,
@@ -245,6 +252,7 @@ namespace FleetSurvival.Combat
             var id = Id(ResourceName, data.id, "id", data.id);
             Require(ResourceName, data.id, "id", !byId.ContainsKey(id), "base ID is also used by a ship");
             var grid = Grid(data.id, data.gridWidth, data.gridHeight);
+            Require(ResourceName, data.id, "grid", grid.x == 16 && grid.y == 16, "approved base grid is 16×16");
             var plans = new List<BaseInstallationPlan>();
             var calibres = new HashSet<InstallationCalibre>();
             foreach (var item in data.provisionalInstallations)

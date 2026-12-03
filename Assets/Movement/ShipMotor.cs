@@ -7,7 +7,8 @@ namespace FleetSurvival.Movement
     internal sealed class ShipMotor
     {
         private readonly ShipState state;
-        private readonly HullMotion motion;
+        private HullMotion motion;
+        private bool settlingFlightLimit;
         private readonly FlightContactRelay flightContacts;
         public Rigidbody Body { get; }
         internal bool Stationary { get; }
@@ -92,6 +93,16 @@ namespace FleetSurvival.Movement
             Body.AddTorque(principalAxes * Vector3.Scale(Body.inertiaTensor, principalAcceleration), ForceMode.Force);
         }
 
+        internal void UpdateFlightMotion(HullMotion effective)
+        {
+            motion = effective;
+            if (Stationary || motion.Flight == null)
+                return;
+            settlingFlightLimit = SpeedFraction(motion.Flight, Body.linearVelocity).sqrMagnitude > 1.000002f;
+            Body.maxDepenetrationVelocity = motion.NominalSpeed;
+            Body.maxAngularVelocity = Mathf.Max(motion.MaxAngularSpeed, Body.angularVelocity.magnitude);
+        }
+
         private void ApplyLegacyThrust(float seconds)
         {
             var velocity = Body.linearVelocity;
@@ -161,17 +172,26 @@ namespace FleetSurvival.Movement
                 if (!flightContacts.Touched && !Stationary)
                 {
                     // Rotation also rotates the local speed envelope. Preserve the direction of travel.
-                    var local = Quaternion.Inverse(Body.rotation) * velocity;
-                    float longitudinal = local.z < 0f ? flight.ReverseSpeed : flight.ForwardSpeed;
-                    var fraction = new Vector3(local.x / flight.LateralSpeed, local.y / flight.LateralSpeed,
-                        local.z / longitudinal);
-                    if (fraction.sqrMagnitude > 1.000002f)
+                    var fraction = SpeedFraction(flight, velocity);
+                    if (fraction.sqrMagnitude <= 1.000002f)
+                        settlingFlightLimit = false;
+                    else if (!settlingFlightLimit)
                         Body.linearVelocity = velocity /= fraction.magnitude;
+                    if (Body.maxAngularVelocity > motion.MaxAngularSpeed &&
+                        Body.angularVelocity.sqrMagnitude <= motion.MaxAngularSpeed * motion.MaxAngularSpeed)
+                        Body.maxAngularVelocity = motion.MaxAngularSpeed;
                 }
                 flightContacts.Touched = false;
             }
             Acceleration = (velocity - Snapshot.Kinematics.LinearVelocity) / seconds;
             state.SetKinematics(new ShipKinematics(Body.position, Body.rotation, velocity, Body.angularVelocity));
+        }
+
+        private Vector3 SpeedFraction(HullFlightProfile flight, Vector3 velocity)
+        {
+            var local = Quaternion.Inverse(Body.rotation) * velocity;
+            float longitudinal = local.z < 0f ? flight.ReverseSpeed : flight.ForwardSpeed;
+            return new Vector3(local.x / flight.LateralSpeed, local.y / flight.LateralSpeed, local.z / longitudinal);
         }
     }
 }

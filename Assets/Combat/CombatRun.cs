@@ -130,11 +130,15 @@ namespace FleetSurvival.Combat
             ships.Remove(id.Value);
         }
 
+        internal P3EquipmentRun Equipment { get; set; }
+
         internal void Refit(InstanceId id, in ShipStats stats)
         {
             var ship = ships[id.Value];
             var before = ship.Motor.Snapshot;
             ship.Motor.State.Refit(stats);
+            if (ship.UsesP3Resources && before.Stats.Motion != stats.Motion)
+                ship.Motor.UpdateFlightMotion(stats.Motion);
             var resources = ship.Motor.Snapshot.Resources;
             if (resources.ExactHull >= stats.MaxHull)
                 ship.RepairRemainder = 0;
@@ -158,7 +162,10 @@ namespace FleetSurvival.Combat
         {
             if (effective == null || !HasLivingTarget(id) || !UsesP3Resources(id))
                 return false;
-            Refit(id, new ShipStats(ships[id.Value].Motor.Snapshot.Stats.Motion, effective));
+            var ship = ships[id.Value].Motor.Snapshot;
+            if (Equipment != null)
+                return Equipment.TryChangeBaselineResources(ship, effective);
+            Refit(id, new ShipStats(ship.Stats.Motion, effective));
             return true;
         }
 

@@ -69,7 +69,10 @@ namespace FleetSurvival.Combat
             var args = Environment.GetCommandLineArgs();
             int demo = Array.IndexOf(args, "-fleet-b7-demo");
             int fireDemo = Array.IndexOf(args, "-fleet-b8-demo");
-            if (fireDemo >= 0)
+            int equipmentDemo = Array.IndexOf(args, "-fleet-b9-demo");
+            if (equipmentDemo >= 0)
+                StartEquipmentDemo(equipmentDemo + 1 < args.Length && args[equipmentDemo + 1] == "mixed");
+            else if (fireDemo >= 0)
                 StartFireDemo(fireDemo + 1 < args.Length ? args[fireDemo + 1] : "pulse");
             else if (demo < 0)
                 ResetFleet();
@@ -256,6 +259,7 @@ namespace FleetSurvival.Combat
                 showGuided = false;
                 showModules = false;
                 showFire = false;
+                showEquipment = false;
             }
             if (GUILayout.Button("Баллистика"))
             {
@@ -263,6 +267,7 @@ namespace FleetSurvival.Combat
                 showGuided = false;
                 showModules = false;
                 showFire = false;
+                showEquipment = false;
             }
             if (GUILayout.Button("Ракеты / торпеды"))
             {
@@ -270,17 +275,27 @@ namespace FleetSurvival.Combat
                 showBallistics = false;
                 showModules = false;
                 showFire = false;
+                showEquipment = false;
             }
             if (GUILayout.Button("ПРО / ремонт"))
             {
                 showModules = !showModules;
                 showGuided = showBallistics = false;
                 showFire = false;
+                showEquipment = false;
             }
             if (GUILayout.Button("Лучи / серии"))
             {
                 showFire = !showFire;
                 showGuided = showBallistics = showModules = showWeapons = false;
+                showEquipment = false;
+            }
+            if (GUILayout.Button("Модульное оснащение"))
+            {
+                showEquipment = !showEquipment;
+                showFire = showGuided = showBallistics = showModules = showWeapons = false;
+                if (showEquipment)
+                    run.Movement.Paused = true;
             }
             bool reset = GUILayout.Button("Сброс");
             GUILayout.EndHorizontal();
@@ -299,7 +314,9 @@ namespace FleetSurvival.Combat
                 return;
             }
 
-            if (showFire)
+            if (showEquipment)
+                DrawEquipment();
+            else if (showFire)
                 DrawFire();
             else if (showModules)
                 DrawModules();
@@ -419,6 +436,7 @@ namespace FleetSurvival.Combat
                 return;
             try
             {
+                profile = weaponRun.Equipment.Read(id)?.Base.P3Resources ?? profile;
                 if (run.TrySetP3Resources(id, profile.WithMaximums(hp, shield, energy)))
                     resourceMessage = "Максимумы применены.";
             }
