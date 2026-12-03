@@ -42,3 +42,8 @@
 3. Проверьте комплект командой `./Tools/Run-ProjectChecks.ps1 -Mode Catalogs`. Запустите полный цикл без `-Mode` перед передачей изменений на ревью.
 
 Например, запись `{"id":"equipment.weapon.laser","name":"Laser","price":1000,"weaponProfile":"laser"}` ссылается на действующую модель. Если подставить `"weaponProfile":"missing"`, проверка вернёт `SurvivalEquipment [equipment.weapon.laser] weaponProfile: missing weapon 'missing'`. В тесте B1-T12 отдельная модель, предмет и ссылка из пресета подставляются в копию входных JSON в памяти. Игровые файлы в этом тесте не меняются.
+### Вооружение FS-P3-B8
+
+`SurvivalCatalog.P3Weapons` возвращает общую коллекцию моделей B4, B6 и B8. `P3DiagnosticWeapons` сохраняет четыре модели B4 в порядке калибров. `P3GuidedDiagnosticWeapons` сохраняет ракеты и торпеды B6 на первых двух позициях и допускает дополнительные записи с тем же общим форматом. Между каталогами проверяется уникальность ID.
+
+`P3FireWeapons` требует `id`, `name`, `family`, `calibre`, `mechanism`, `mode`, `diagnostic`, `rangeMetres`, `costMJ`, `cooldownSeconds`, `shieldDamageF`, `hullDamageHP` и `spreadDegrees`. Для `Continuous` цена и урон задаются за секунду, для других режимов за ствол и выпуск. `ordinary.speedMps` обязателен для `Ordinary`. `timed.durationSeconds` требуется для `Continuous` и `Charged`. `burst.shots` и `burst.intervalSeconds` нужны для обычной серии `Burst`. `sequential.barrelIntervalSeconds` включает последовательный выпуск только для обычного `Single`. Отсутствие `sequential` задаёт синхронный выпуск. Поля конкретных режимов проверяются по их наличию в исходном JSON. Калибры `S`, `M`, `L` и `XL` описывают физическое оснащение. Порядок исследований определяется на D6.

@@ -18,6 +18,7 @@ namespace FleetSurvival.Combat
         private readonly string name, json;
         private int offset;
         private string current;
+        private object parsedRoot;
 
         internal CatalogDocument(string name, string json)
         {
@@ -41,8 +42,13 @@ namespace FleetSurvival.Combat
             if (current != null)
                 throw Error(name, "$", "$", $"unexpected trailing JSON at offset {offset}");
             Check(root, typeof(T), "$", "$", new HashSet<string>(optionalFields, StringComparer.Ordinal));
+            parsedRoot = root;
             return JsonUtility.FromJson<T>(json);
         }
+
+        internal bool HasArrayField(string array, int index, string field) =>
+            ((Dictionary<string, object>)((List<object>)((Dictionary<string, object>)parsedRoot)[array])[index])
+                .ContainsKey(field);
 
         private void Advance()
         {

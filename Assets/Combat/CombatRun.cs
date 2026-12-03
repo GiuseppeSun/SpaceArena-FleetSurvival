@@ -270,6 +270,16 @@ namespace FleetSurvival.Combat
             return resolvedHits.Count == previous ? null : resolvedHits[previous];
         }
 
+        internal CombatDamage? ApplyBeamContact(InstanceId source, InstanceId target, float shield, float hull)
+        {
+            if (source == target || !TryGetLivingP3Target(source, out _) || !TryGetLivingP3Target(target, out _) ||
+                !Nonnegative(shield) || !Nonnegative(hull))
+                return null;
+            int previous = resolvedHits.Count;
+            ApplyHit(new Hit(target, source, DamageCause.Beam, shield, hull, 0), Movement.StepNumber);
+            return resolvedHits.Count == previous ? null : resolvedHits[previous];
+        }
+
         private bool QueueHit(InstanceId target, float ds, float dh, InstanceId? source, DamageCause cause,
             ProjectileAttribution? projectile = null)
         {
@@ -391,6 +401,15 @@ namespace FleetSurvival.Combat
             return true;
         }
 
+        internal bool TrySetDiagnosticP3Energy(InstanceId id, double energyMJ)
+        {
+            if (!TryGetLivingP3Target(id, out var snapshot) || !double.IsFinite(energyMJ) || energyMJ < 0 ||
+                energyMJ > snapshot.Stats.P3Resources.MaxWeaponEnergyMJ)
+                return false;
+            Spend(ships[id.Value], snapshot.Resources, P3ResourceProfile.ToJoules(energyMJ), Movement.StepNumber);
+            return true;
+        }
+
         private static void Spend(Participant ship, ShipResources resources, double remainingJoules, int step)
         {
             ship.Motor.State.SetCombatResources(resources.Shield, resources.ExactHull, remainingJoules, resources.LifeStatus);
@@ -434,7 +453,7 @@ namespace FleetSurvival.Combat
                 return;
 
             var before = ship.Motor.Snapshot;
-            if (hit.Cause is not (DamageCause.Projectile or DamageCause.Explosion) && EnemyDamageRadius is float radius &&
+            if (hit.Cause is not (DamageCause.Projectile or DamageCause.Explosion or DamageCause.Beam) && EnemyDamageRadius is float radius &&
                 before.Side == ShipSide.Enemy && before.Kinematics.Position.sqrMagnitude > radius * radius)
                 return;
             var res = before.Resources;

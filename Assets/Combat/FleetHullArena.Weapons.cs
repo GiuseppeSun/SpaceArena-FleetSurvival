@@ -46,11 +46,15 @@ namespace FleetSurvival.Combat
         private void OnApplicationFocus(bool focused)
         {
             if (!focused)
-                weaponRun?.CancelManual();
+            {
+                fireHeld = false;
+                weaponRun?.CancelManual(loseControl: true);
+            }
         }
 
         private void TogglePause()
         {
+            fireHeld = false;
             weaponRun.CancelManual();
             run.Movement.Paused = !run.Movement.Paused;
         }

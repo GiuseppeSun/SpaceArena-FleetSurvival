@@ -9,6 +9,9 @@ namespace FleetSurvival.Ballistics
         private const double TimeTolerance = 1e-9;
         private const double Miss = double.PositiveInfinity;
 
+        internal static double RayAtEnd(double3 start, double3 direction, double range, in Body body) =>
+            Frozen(start - body.End, direction, body, 0, range, ContinuousContact.Step, 0, 0);
+
         internal static double First(in Projectile shot, in Body body, double limit, double proximity = 0)
         {
             var start = shot.Position - body.Start;

@@ -1,0 +1,134 @@
+{
+  "weapons": [
+    {
+      "id": "weapon.b8.test.energy",
+      "name": "B8 energy",
+      "family": "Energy",
+      "calibre": "S",
+      "mechanism": "Ordinary",
+      "mode": "Single",
+      "diagnostic": true,
+      "costMJ": 300,
+      "cooldownSeconds": 2,
+      "rangeMetres": 6000,
+      "shieldDamageF": 1000,
+      "hullDamageHP": 200,
+      "spreadDegrees": 0,
+      "ordinary": {
+        "speedMps": 1500
+      }
+    },
+    {
+      "id": "weapon.b8.test.ballistic",
+      "name": "B8 ballistic",
+      "family": "Ballistic",
+      "calibre": "S",
+      "mechanism": "Ordinary",
+      "mode": "Single",
+      "diagnostic": true,
+      "costMJ": 300,
+      "cooldownSeconds": 2,
+      "rangeMetres": 6000,
+      "shieldDamageF": 300,
+      "hullDamageHP": 600,
+      "spreadDegrees": 0,
+      "ordinary": {
+        "speedMps": 1500
+      }
+    },
+    {
+      "id": "weapon.b8.test.beam.continuous",
+      "name": "B8 beam.continuous",
+      "family": "Beam",
+      "calibre": "S",
+      "mechanism": "Beam",
+      "mode": "Continuous",
+      "diagnostic": true,
+      "costMJ": 500,
+      "cooldownSeconds": 2,
+      "rangeMetres": 6000,
+      "shieldDamageF": 1000,
+      "hullDamageHP": 200,
+      "spreadDegrees": 0,
+      "timed": {
+        "durationSeconds": 2
+      }
+    },
+    {
+      "id": "weapon.b8.test.beam.pulse",
+      "name": "B8 beam.pulse",
+      "family": "Beam",
+      "calibre": "S",
+      "mechanism": "Beam",
+      "mode": "Pulse",
+      "diagnostic": true,
+      "costMJ": 300,
+      "cooldownSeconds": 2,
+      "rangeMetres": 6000,
+      "shieldDamageF": 1000,
+      "hullDamageHP": 600,
+      "spreadDegrees": 0
+    },
+    {
+      "id": "weapon.b8.test.beam.charged",
+      "name": "B8 beam.charged",
+      "family": "Beam",
+      "calibre": "S",
+      "mechanism": "Beam",
+      "mode": "Charged",
+      "diagnostic": true,
+      "costMJ": 900,
+      "cooldownSeconds": 2,
+      "rangeMetres": 6000,
+      "shieldDamageF": 2000,
+      "hullDamageHP": 1200,
+      "spreadDegrees": 0,
+      "timed": {
+        "durationSeconds": 2
+      }
+    },
+    {
+      "id": "weapon.b8.test.burst",
+      "name": "B8 burst",
+      "family": "Ballistic",
+      "calibre": "S",
+      "mechanism": "Ordinary",
+      "mode": "Burst",
+      "diagnostic": true,
+      "costMJ": 300,
+      "cooldownSeconds": 2,
+      "rangeMetres": 6000,
+      "shieldDamageF": 300,
+      "hullDamageHP": 600,
+      "spreadDegrees": 0,
+      "ordinary": {
+        "speedMps": 1500
+      },
+      "burst": {
+        "shots": 3,
+        "intervalSeconds": 0.2
+      }
+    },
+    {
+      "id": "weapon.b8.test.sequential",
+      "name": "B8 sequential",
+      "family": "Ballistic",
+      "calibre": "S",
+      "mechanism": "Ordinary",
+      "mode": "Single",
+      "diagnostic": true,
+      "costMJ": 300,
+      "cooldownSeconds": 2,
+      "rangeMetres": 6000,
+      "shieldDamageF": 300,
+      "hullDamageHP": 600,
+      "spreadDegrees": 0,
+      "ordinary": {
+        "speedMps": 1500
+      },
+      "sequential": {
+        "barrelIntervalSeconds": 0.2
+      }
+    }
+  ]
+}

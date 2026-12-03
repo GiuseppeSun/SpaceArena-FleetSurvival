@@ -27,7 +27,8 @@ namespace FleetSurvival.Combat
 
         internal P3GuidedWeaponCatalog(CatalogDocument document)
         {
-            var models = new P3WeaponModel[2];
+            var fixtures = new P3WeaponModel[2];
+            var additions = new List<P3WeaponModel>();
             var ids = new HashSet<string>(StringComparer.Ordinal);
             foreach (var row in document.Read<Document>().weapons)
             {
@@ -42,11 +43,10 @@ namespace FleetSurvival.Combat
                 var calibre = EnumValue<InstallationCalibre>(ResourceName, row.id, "calibre", row.calibre);
                 var fuse = EnumValue<GuidedFuse>(ResourceName, row.id, "fuse", row.fuse);
                 Field("id", ids.Add(row.id), "duplicate model ID");
-                Field("id", row.id == "weapon.b6.test." + row.family.ToLowerInvariant(),
-                    "unexpected diagnostic model ID");
-                Field("name", row.name == "B6 Test " + row.family, "unexpected diagnostic display name");
-                Field("family", models[(int)family] == null, "duplicate family");
-                Field("diagnostic", row.diagnostic, "expected a diagnostic model");
+                Field("name", !string.IsNullOrWhiteSpace(row.name), "expected a display name");
+                bool fixture = row.id == "weapon.b6.test." + row.family.ToLowerInvariant();
+                if (fixture)
+                    Field("diagnostic", row.diagnostic, "expected a diagnostic model for the B6 fixture");
                 Field("saveWhenActive", row.saveWhenActive, "active guided ordnance requires saving");
                 Field("shotCostMJ", row.shotCostMJ > 0 && double.IsFinite(P3ResourceProfile.ToJoules(row.shotCostMJ)),
                     "expected a positive cost representable in joules");
@@ -76,11 +76,16 @@ namespace FleetSurvival.Combat
                     row.saveWhenActive);
                 var stats = new P3WeaponStats(row.shotCostMJ, row.roundsPerMinute, row.launchRangeMetres,
                     row.initialSpeedMps, row.shieldDamageF, row.hullDamageHP, guided: guided);
-                models[(int)family] = new P3WeaponModel(id, row.name, calibre, stats);
+                var model = new P3WeaponModel(id, row.name, calibre, stats, diagnostic: row.diagnostic);
+                if (fixture)
+                    fixtures[(int)family] = model;
+                else
+                    additions.Add(model);
             }
-            Require(ResourceName, "weapons", "family", Array.TrueForAll(models, model => model != null),
-                "expected one model per guided family");
-            Models = Array.AsReadOnly(models);
+            Require(ResourceName, "weapons", "family", Array.TrueForAll(fixtures, model => model != null),
+                "the required B6 missile and torpedo fixtures are missing");
+            additions.InsertRange(0, fixtures);
+            Models = additions.AsReadOnly();
         }
     }
 }
