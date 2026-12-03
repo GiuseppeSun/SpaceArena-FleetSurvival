@@ -157,8 +157,11 @@ namespace FleetSurvival.Combat
         {
             observer.enabled = false;
             view.orthographic = true;
-            view.transform.SetPositionAndRotation(new Vector3(0, 4200, -900),
-                Quaternion.LookRotation(new Vector3(0, -4200, 900), Vector3.forward));
+            if (scenarioShooter >= 0)
+                FrameBallisticsScenario();
+            else
+                view.transform.SetPositionAndRotation(new Vector3(0, 4200, -900),
+                    Quaternion.LookRotation(new Vector3(0, -4200, 900), Vector3.forward));
             overview = true;
         }
 

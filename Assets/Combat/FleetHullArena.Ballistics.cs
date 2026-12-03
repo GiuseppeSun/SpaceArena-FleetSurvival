@@ -14,7 +14,7 @@ namespace FleetSurvival.Combat
         private bool showBallistics, targetAlly, manualShot, baseBlocker, controlShield;
         private bool pauseOnContact = true;
         private int diagnosticShooter, diagnosticTarget = 1, diagnosticBlocker = -1, diagnosticMount, diagnosticMotion;
-        private int scenarioShooter = -1, scenarioMount;
+        private int scenarioShooter = -1, scenarioTarget, scenarioMount;
         private ulong diagnosticSeed = 41;
         private string seedText = "41", spreadText = "0", speedText = "900", shieldText = "1", hullText = "1";
         private string ballisticMessage = "";
@@ -64,7 +64,7 @@ namespace FleetSurvival.Combat
             }
             if (!baseBlocker && index == diagnosticBlocker)
                 return new ShipKinematics(DiagnosticPoint(900), Quaternion.identity, Vector3.zero, Vector3.zero);
-            return new ShipKinematics(original.Position + Vector3.up * 2200, original.Orientation,
+            return new ShipKinematics(original.Position + Vector3.right * 6000, original.Orientation,
                 Vector3.zero, Vector3.zero);
         }
 
@@ -74,6 +74,7 @@ namespace FleetSurvival.Combat
         private void ArmBallisticsScenario()
         {
             scenarioShooter = diagnosticShooter;
+            scenarioTarget = diagnosticTarget;
             scenarioMount = diagnosticMount;
             var source = ships[scenarioShooter];
             source.Battery.Mounts[scenarioMount].Target = DiagnosticPoint(1800);
@@ -99,6 +100,19 @@ namespace FleetSurvival.Combat
                     resources.ShieldRecoveryDelaySeconds, resources.MaxWeaponEnergyMJ, resources.GeneratorPowerMW));
             }
             run.Movement.Paused = true;
+        }
+
+        private void FrameBallisticsScenario()
+        {
+            var start = ships[scenarioShooter].Motor.Snapshot.Kinematics.Position;
+            var end = ships[scenarioTarget].Motor.Snapshot.Kinematics.Position;
+            var heading = Vector3.ProjectOnPlane(end - start, Vector3.up);
+            if (heading.sqrMagnitude < 0.001f)
+                heading = Vector3.forward;
+            var rotation = Quaternion.LookRotation(Vector3.down, heading);
+            float frameHeight = Mathf.Max(1290, 1130 / view.aspect);
+            var focus = (start + end) * 0.5f - rotation * Vector3.right * (frameHeight * view.aspect * 0.46f);
+            view.transform.SetPositionAndRotation(focus + Vector3.up * 4200, rotation);
         }
 
         private void DrawBallistics()
