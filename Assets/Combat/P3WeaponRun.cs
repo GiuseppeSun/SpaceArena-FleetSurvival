@@ -5,6 +5,7 @@ using FleetSurvival.Core;
 using FleetSurvival.Movement;
 using Unity.Mathematics;
 using UnityEngine;
+using Clock = System.Diagnostics.Stopwatch;
 
 namespace FleetSurvival.Combat
 {
@@ -61,6 +62,7 @@ namespace FleetSurvival.Combat
         internal double CostMJ { get; private set; }
         internal Vector3 LocalAim { get; private set; } = Vector3.forward;
         internal Vector3? Target { get; set; }
+        internal InstanceId LockedTarget { get; set; }
         internal P3ShotStatus AimStatus { get; private set; } = P3ShotStatus.InvalidTarget;
         internal P3ShotStatus LastAttempt { get; private set; }
         internal P3Volley LastVolley { get; private set; }
@@ -111,6 +113,7 @@ namespace FleetSurvival.Combat
                 if (weapon == null)
                     continue;
                 if (!weapon.Id.IsValid || weapon.Model == null || !weapon.Stats.IsValid ||
+                    weapon.Stats.Guided?.Family != weapon.Model.BaseStats.Guided?.Family ||
                     !P3WeaponModel.Fits(weapon.Model.Calibre, Definition.Calibre))
                     return false;
                 if (first != null && (weapon.Model.Id != first.Model.Id || weapon.Model.Calibre != first.Model.Calibre ||
@@ -132,12 +135,21 @@ namespace FleetSurvival.Combat
             pivot = pose.Position + pose.Orientation * Definition.Position + frame * Definition.TraversePivot;
         }
 
-        internal void Track(in ShipKinematics pose)
+        private Vector3? AimPoint(CombatRun combat, in ShipSnapshot source)
         {
-            Geometry(pose, out var pivot, out var frame);
-            var offset = Target.GetValueOrDefault() - pivot;
+            if (representative?.Stats.Guided == null)
+                return Target;
+            return combat.TryGetLivingP3Target(LockedTarget, out var target) && target.Side != source.Side
+                ? target.Kinematics.Position : null;
+        }
+
+        internal void Track(CombatRun combat, in ShipSnapshot source)
+        {
+            Geometry(source.Kinematics, out var pivot, out var frame);
+            var aim = AimPoint(combat, source);
+            var offset = aim.GetValueOrDefault() - pivot;
             float distance = offset.magnitude;
-            if (!Target.HasValue || !float.IsFinite(distance) || distance < 0.001f ||
+            if (!aim.HasValue || !float.IsFinite(distance) || distance < 0.001f ||
                 (representative != null && distance > representative.Stats.RangeMetres))
             {
                 AimStatus = P3ShotStatus.InvalidTarget;
@@ -185,7 +197,11 @@ namespace FleetSurvival.Combat
             if (AimStatus != P3ShotStatus.None)
                 return AimStatus;
 
-            var shots = new OrdinaryShot[EquippedCount];
+            bool guided = representative.Stats.Guided.HasValue;
+            if (guided && !AimPoint(combat, snapshot).HasValue)
+                return P3ShotStatus.InvalidTarget;
+            var shots = guided ? null : new OrdinaryShot[EquippedCount];
+            var ordnance = guided ? new GuidedLaunch[EquippedCount] : null;
             var tentativeSpread = spread;
             Geometry(snapshot.Kinematics, out _, out var frame);
             int count = 0;
@@ -204,10 +220,17 @@ namespace FleetSurvival.Combat
                 if (P3OwnHullLine.Blocked(hull, breech, axis, (muzzle - breech).magnitude) ||
                     P3OwnHullLine.Blocked(hull, muzzle, directionVector, stats.RangeMetres))
                     return P3ShotStatus.SelfBlocked;
-                shots[count++] = new OrdinaryShot(snapshot.Id, snapshot.Side, origin, weapon.Model.Id, Definition.Id,
-                    weapon.Id, i, (int)weapon.Model.Calibre, (float3)muzzle, direction,
-                    (float3)snapshot.Kinematics.LinearVelocity, stats.SpeedMetresPerSecond, stats.RangeMetres,
-                    stats.SpreadDegrees, deviation, stats.ShieldDamageF, stats.HullDamageHP, ProjectileStyle.Laser);
+                if (stats.Guided is { } guidance)
+                    ordnance[count] = new GuidedLaunch(snapshot.Id, snapshot.Side, origin, weapon.Model.Id,
+                        Definition.Id, weapon.Id, i, (int)weapon.Model.Calibre, LockedTarget, (float3)muzzle,
+                        direction, (float3)snapshot.Kinematics.LinearVelocity, stats.RangeMetres,
+                        stats.ShieldDamageF, stats.HullDamageHP, guidance, stats.ShotCostMJ, stats.RoundsPerMinute);
+                else
+                    shots[count] = new OrdinaryShot(snapshot.Id, snapshot.Side, origin, weapon.Model.Id, Definition.Id,
+                        weapon.Id, i, (int)weapon.Model.Calibre, (float3)muzzle, direction,
+                        (float3)snapshot.Kinematics.LinearVelocity, stats.SpeedMetresPerSecond, stats.RangeMetres,
+                        stats.SpreadDegrees, deviation, stats.ShieldDamageF, stats.HullDamageHP, ProjectileStyle.Laser);
+                count++;
             }
 
             if (snapshot.P3WeaponEnergyMJ < CostMJ)
@@ -215,11 +238,15 @@ namespace FleetSurvival.Combat
             var projectiles = new InstanceId[count];
             var source = snapshot.Id;
             bool spendingAttempted = false;
-            if (!flights.TryLaunchOrdinaryBatch(shots, projectiles, () =>
-                {
-                    spendingAttempted = true;
-                    return combat.TrySpendP3Energy(source, CostMJ);
-                }))
+            bool Spend()
+            {
+                spendingAttempted = true;
+                return combat.TrySpendP3Energy(source, CostMJ);
+            }
+            bool launched = guided
+                ? flights.TryLaunchGuidedBatch(ordnance, projectiles, Spend)
+                : flights.TryLaunchOrdinaryBatch(shots, projectiles, Spend);
+            if (!launched)
                 return spendingAttempted ? P3ShotStatus.NoEnergy : P3ShotStatus.InvalidLaunch;
 
             spread = tentativeSpread;
@@ -290,7 +317,7 @@ namespace FleetSurvival.Combat
         {
             foreach (var mount in Mounts)
             {
-                mount.Track(motor.Snapshot.Kinematics);
+                mount.Track(combat, motor.Snapshot);
                 var pending = mount.Pending;
                 mount.Pending = null;
                 var origin = AllowedOrigin(mount);
@@ -315,10 +342,15 @@ namespace FleetSurvival.Combat
         internal readonly float ShieldLostF, HullLostHP;
         internal readonly bool Destroyed;
 
-        internal P3FlightResult(in FlightEnd flight, CombatDamage? damage)
+        internal readonly int ImpactBegin, ImpactEnd;
+
+        internal P3FlightResult(in FlightEnd flight, CombatDamage? damage, int impactBegin = 0, int impactEnd = 0)
         {
             Flight = flight;
-            IncomingDirection = math.normalizesafe(flight.Shot.Velocity, flight.Shot.Ordinary.Launch.Direction);
+            IncomingDirection = flight.Shot.Guided?.Direction ??
+                math.normalizesafe(flight.Shot.Velocity, flight.Shot.Ordinary?.Launch.Direction ?? default);
+            ImpactBegin = impactBegin;
+            ImpactEnd = impactEnd;
             ShieldLostF = damage?.ShieldLost ?? 0;
             HullLostHP = damage?.HullLost ?? 0;
             Destroyed = damage?.Destroyed ?? false;
@@ -330,6 +362,8 @@ namespace FleetSurvival.Combat
         private readonly CombatRun combat;
         private readonly List<P3Battery> batteries = new();
         private readonly List<P3FlightResult> finished = new();
+        private readonly List<GuidedImpact> impacts = new();
+        private readonly List<int> blastCandidates = new();
         private Body[] bodies = new Body[8];
         private P3WeaponSpread spread;
         internal ulong Seed { get; }
@@ -337,6 +371,10 @@ namespace FleetSurvival.Combat
         internal ProjectileRun Flights { get; }
         internal event Action FlightsAdvanced;
         internal event Action<P3FlightResult> FlightFinished;
+        internal event Action<FlightEnd> GuidedFinished;
+        internal event Action<GuidedExplosion> Explosion;
+        internal event Action<GuidedImpact> ExplosionImpact;
+        internal P3BattleMetrics BattleMetrics { get; private set; }
 
         internal P3WeaponRun(CombatRun combat, int projectileCapacity = 32, bool elasticCapacity = true,
             ulong seed = 41, Algorithm algorithm = Algorithm.Grid)
@@ -379,28 +417,110 @@ namespace FleetSurvival.Combat
                 battery.CancelManual();
         }
 
+        internal bool DamageGuided(InstanceId id, float hp)
+        {
+            if (!Flights.TryDamageGuided(id, hp, out var end))
+                return false;
+            if (end.HasValue)
+                GuidedFinished?.Invoke(end.Value);
+            return true;
+        }
+
         private void Advance()
         {
+            long start = Clock.GetTimestamp();
             int count = Flights.Count == 0 ? 0 : combat.WriteOrdinaryBodies(ref bodies);
+            var metrics = new P3BattleMetrics { Targets = count, Ordinary = Flights.Count - Flights.GuidedCount };
+            if (Flights.GuidedCount != 0)
+            {
+                for (int i = 0; i < Flights.Count; i++)
+                    switch (Flights.At(i).Guided?.Launch.Parameters.Family)
+                    {
+                        case GuidedFamily.Missile: metrics.Missiles++; break;
+                        case GuidedFamily.Torpedo: metrics.Torpedoes++; break;
+                    }
+            }
+
             Flights.AdvanceOrdinary(bodies, count);
             for (int i = 0; i < Flights.EventCount; i++)
             {
                 ref readonly var end = ref Flights.Events[i];
-                finished.Add(new P3FlightResult(end, combat.ApplyOrdinaryContact(end)));
+                if (!end.Shot.IsGuided)
+                {
+                    finished.Add(new P3FlightResult(end, combat.ApplyOrdinaryContact(end)));
+                    continue;
+                }
+
+                int impactBegin = impacts.Count;
+                if (Detonates(end.Reason))
+                    ResolveExplosion(new GuidedExplosion(end), count, ref metrics);
+                finished.Add(new P3FlightResult(end, null, impactBegin, impacts.Count));
             }
             FlightsAdvanced?.Invoke();
             int step = combat.Movement.StepNumber;
-            if (step % WeaponBattery.UpdateTicks != 0)
-                return;
-            foreach (var battery in batteries)
-                battery.Tick(combat, Flights, step, ref spread);
+            if (step % WeaponBattery.UpdateTicks == 0)
+                foreach (var battery in batteries)
+                    battery.Tick(combat, Flights, step, ref spread);
+            metrics.BattleTime = Clock.GetTimestamp() - start;
+            BattleMetrics = metrics;
+        }
+
+        private static bool Detonates(EndReason reason) =>
+            reason is EndReason.Hit or EndReason.Obstacle or EndReason.Proximity;
+
+        private void ResolveExplosion(in GuidedExplosion explosion, int bodyCount, ref P3BattleMetrics metrics)
+        {
+            long start = Clock.GetTimestamp();
+            metrics.Explosions++;
+            var center = explosion.Position;
+            var radius = (double)explosion.Radius;
+            var shot = explosion.Flight.Shot;
+            long raw = 0;
+            metrics.BlastCandidates += Flights.QueryBodyBounds(bodies, bodyCount, center - radius,
+                center + radius, blastCandidates, ref raw);
+            // CombatRun writes Body snapshots in stable ID order.
+            blastCandidates.Sort();
+            foreach (int index in blastCandidates)
+            {
+                ref readonly var body = ref bodies[index];
+                bool friendly = body.Side == shot.Side;
+                if (friendly && body.IsArmedBase || !combat.TryGetLivingP3Target(body.Id, out _))
+                    continue;
+
+                metrics.BlastExact++;
+                var closest = OrientedBoxContact.ClosestPoint(center, body, explosion.Flight.Time);
+                double distance = math.distance(center, closest);
+                if (distance >= radius)
+                    continue;
+
+                double factor = math.clamp(1 - distance / radius, 0, 1);
+                float shield = (float)(shot.Shield * factor);
+                float hull = friendly ? 0 : (float)(shot.Hull * factor);
+                var damage = combat.ApplyExplosionImpact(explosion.Flight, body.Id, shield, hull);
+                impacts.Add(new GuidedImpact(shot.Id, body, closest, distance, factor, shield, hull, damage));
+                metrics.Impacts++;
+            }
+            metrics.BlastTime += Clock.GetTimestamp() - start;
         }
 
         private void PublishFinished()
         {
-            foreach (var end in finished)
-                FlightFinished?.Invoke(end);
+            foreach (var result in finished)
+            {
+                var end = result.Flight;
+                if (!end.Shot.IsGuided)
+                {
+                    FlightFinished?.Invoke(result);
+                    continue;
+                }
+                GuidedFinished?.Invoke(end);
+                if (Detonates(end.Reason))
+                    Explosion?.Invoke(new GuidedExplosion(end));
+                for (int i = result.ImpactBegin; i < result.ImpactEnd; i++)
+                    ExplosionImpact?.Invoke(impacts[i]);
+            }
             finished.Clear();
+            impacts.Clear();
         }
 
         public void Dispose()

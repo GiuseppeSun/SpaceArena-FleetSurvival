@@ -1,0 +1,20 @@
+{
+  "weapons": [
+    {
+      "id": "weapon.b6.test.missile", "name": "B6 Test Missile", "family": "Missile", "calibre": "M",
+      "diagnostic": true, "saveWhenActive": true, "shotCostMJ": 300, "roundsPerMinute": 60,
+      "launchRangeMetres": 4000, "initialSpeedMps": 240, "maxSpeedMps": 640, "accelerationMps2": 220,
+      "turnRateDegreesPerSecond": 110, "lifetimeSeconds": 10, "maxPathMetres": 4800,
+      "shieldDamageF": 6000, "hullDamageHP": 12000, "maxHP": 100, "fuse": "Proximity",
+      "proximityRadiusMetres": 65, "blastRadiusMetres": 300, "reacquireHalfAngleDegrees": 45
+    },
+    {
+      "id": "weapon.b6.test.torpedo", "name": "B6 Test Torpedo", "family": "Torpedo", "calibre": "L",
+      "diagnostic": true, "saveWhenActive": true, "shotCostMJ": 400, "roundsPerMinute": 30,
+      "launchRangeMetres": 3500, "initialSpeedMps": 150, "maxSpeedMps": 380, "accelerationMps2": 90,
+      "turnRateDegreesPerSecond": 35, "lifetimeSeconds": 16, "maxPathMetres": 4300,
+      "shieldDamageF": 6000, "hullDamageHP": 12000, "maxHP": 350, "fuse": "Contact",
+      "proximityRadiusMetres": 0, "blastRadiusMetres": 300, "reacquireHalfAngleDegrees": 28
+    }
+  ]
+}

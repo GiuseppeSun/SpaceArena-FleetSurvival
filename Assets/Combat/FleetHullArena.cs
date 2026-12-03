@@ -69,10 +69,11 @@ namespace FleetSurvival.Combat
             Debug.Log($"FS-P3-B4 hull diagnostic ready: {ships.Count} ships, 50 Hz.");
         }
 
-        private void ResetFleet(bool ballistics = false)
+        private void ResetFleet(bool ballistics = false, bool guided = false)
         {
             DisposeWeapons();
             ResetBallisticsMarkers();
+            ResetGuidedMarkers();
             foreach (var ship in ships)
             {
                 ship.View.gameObject.SetActive(false);
@@ -107,7 +108,10 @@ namespace FleetSurvival.Combat
                 var pose = new ShipKinematics(position, Quaternion.identity, Vector3.zero, Vector3.zero);
                 if (ballistics)
                     pose = DiagnosticPose(i, pose);
-                var motor = hull.Spawn(run, pose, ballistics ? DiagnosticSide(i) : ShipSide.Player);
+                if (guided)
+                    pose = GuidedPose(i, pose);
+                var motor = hull.Spawn(run, pose, guided ? GuidedSide(i)
+                    : ballistics ? DiagnosticSide(i) : ShipSide.Player);
                 position = pose.Position;
                 var model = new GameObject(hull.Configuration.Hull.DisplayName);
                 model.transform.SetParent(transform, false);
@@ -124,9 +128,11 @@ namespace FleetSurvival.Combat
                 InitializeWeapons(entry);
                 ships.Add(entry);
             }
-            Select(ballistics ? diagnosticShooter : 0);
+            Select(guided ? guidedShooter : ballistics ? diagnosticShooter : 0);
             if (ballistics)
                 ArmBallisticsScenario();
+            if (guided)
+                ArmGuidedScenario();
             Overview();
         }
 
@@ -157,7 +163,9 @@ namespace FleetSurvival.Combat
         {
             observer.enabled = false;
             view.orthographic = true;
-            if (scenarioShooter >= 0)
+            if (armedGuidedShooter >= 0)
+                FrameGuidedScenario();
+            else if (scenarioShooter >= 0)
                 FrameBallisticsScenario();
             else
                 view.transform.SetPositionAndRotation(new Vector3(0, 4200, -900),
@@ -200,7 +208,7 @@ namespace FleetSurvival.Combat
                     ship.View.gameObject.SetActive(false);
             }
             if (overview)
-                view.orthographicSize = Mathf.Max(1290, 1130 / view.aspect);
+                view.orthographicSize = armedGuidedShooter >= 0 ? guidedOverviewSize : Mathf.Max(1290, 1130 / view.aspect);
         }
 
         private void OnGUI()
@@ -224,9 +232,18 @@ namespace FleetSurvival.Combat
             {
                 showWeapons = !showWeapons;
                 showBallistics = false;
+                showGuided = false;
             }
             if (GUILayout.Button("Баллистика"))
+            {
                 showBallistics = !showBallistics;
+                showGuided = false;
+            }
+            if (GUILayout.Button("Ракеты / торпеды"))
+            {
+                showGuided = !showGuided;
+                showBallistics = false;
+            }
             bool reset = GUILayout.Button("Сброс");
             GUILayout.EndHorizontal();
             var ship = ships[selected];
@@ -244,7 +261,9 @@ namespace FleetSurvival.Combat
                 return;
             }
 
-            if (showBallistics)
+            if (showGuided)
+                DrawGuided();
+            else if (showBallistics)
                 DrawBallistics();
             else if (showWeapons)
                 DrawWeapons(ship);

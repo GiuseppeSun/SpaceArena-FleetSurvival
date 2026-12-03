@@ -8,7 +8,8 @@ namespace FleetSurvival.Combat
     {
         Diagnostic,
         Ram,
-        Projectile
+        Projectile,
+        Explosion
     }
 
     internal readonly struct ProjectileAttribution

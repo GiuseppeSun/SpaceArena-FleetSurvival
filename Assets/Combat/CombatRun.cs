@@ -176,6 +176,28 @@ namespace FleetSurvival.Combat
                     new ProjectileAttribution(shot.Id, shot.Side, shot.Origin, shot.Style));
         }
 
+        internal bool TryGetLivingP3Target(InstanceId id, out ShipSnapshot snapshot)
+        {
+            if (ships.TryGetValue(id.Value, out var participant) && participant.UsesP3Resources &&
+                participant.Alive && participant.Motor.HullCollider is BoxCollider)
+            {
+                snapshot = participant.Motor.Snapshot;
+                return true;
+            }
+            snapshot = default;
+            return false;
+        }
+
+        internal CombatDamage? ApplyExplosionImpact(in FlightEnd end, InstanceId target, float shield, float hull)
+        {
+            var shot = end.Shot;
+            int previous = resolvedHits.Count;
+            ApplyHit(new Hit(target, shot.Source, DamageCause.Explosion, shield, hull,
+                0, projectile: new ProjectileAttribution(shot.Id, shot.Side, shot.Origin, shot.Style)),
+                Movement.StepNumber);
+            return resolvedHits.Count == previous ? null : resolvedHits[previous];
+        }
+
         internal CombatDamage? ApplyOrdinaryContact(in FlightEnd end)
         {
             var flight = end.Shot.Ordinary;
@@ -353,7 +375,7 @@ namespace FleetSurvival.Combat
                 return;
 
             var before = ship.Motor.Snapshot;
-            if (hit.Cause != DamageCause.Projectile && EnemyDamageRadius is float radius &&
+            if (hit.Cause is not (DamageCause.Projectile or DamageCause.Explosion) && EnemyDamageRadius is float radius &&
                 before.Side == ShipSide.Enemy && before.Kinematics.Position.sqrMagnitude > radius * radius)
                 return;
             var res = before.Resources;

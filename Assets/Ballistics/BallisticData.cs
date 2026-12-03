@@ -6,7 +6,7 @@ using UnityEngine;
 namespace FleetSurvival.Ballistics
 {
     public enum Algorithm { Exhaustive, Grid }
-    public enum EndReason { Hit, Obstacle, Lifetime, Boundary }
+    public enum EndReason { Hit, Obstacle, Lifetime, Boundary, Proximity, MaxPath, Intercepted }
     public enum ShotOrigin { Diagnostic, Manual, Automatic }
     public enum ShipContactClass { Small, Large }
 
@@ -22,6 +22,8 @@ namespace FleetSurvival.Ballistics
         public double Lifetime;
         public float Shield, Hull;
         public OrdinaryFlight Ordinary;
+        internal GuidedFlight Guided;
+        public bool IsGuided => Guided != null;
     }
 
     public sealed class OrdinaryFlight
@@ -88,10 +90,14 @@ namespace FleetSurvival.Ballistics
         public int Tick;
         public double Time;
         public double3 Normal;
+        public GuidedSnapshot? Guided => Shot.IsGuided ? new GuidedSnapshot(Shot) : null;
         public int CompareTo(FlightEnd other)
         {
             int order = Time.CompareTo(other.Time);
-            return order == 0 ? Shot.Id.Value.CompareTo(other.Shot.Id.Value) : order;
+            if (order != 0)
+                return order;
+            order = Shot.Id.Value.CompareTo(other.Shot.Id.Value);
+            return order == 0 ? Target.Value.CompareTo(other.Target.Value) : order;
         }
     }
 
