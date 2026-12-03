@@ -1,0 +1,26 @@
+{
+  "pointDefense": [
+    {
+      "id": "module.b7.test.pd.1x1", "name": "B7 Test PD 1×1", "type": "PointDefense",
+      "size": 1, "carriers": ["D", "C", "U", "O", "E", "A", "Base"], "diagnostic": true,
+      "radiusMetres": 750, "localPoint": [0, 0, 0], "damageHP": 60, "maxCharges": 2, "rechargeSeconds": 5
+    },
+    {
+      "id": "module.b7.test.pd.2x2", "name": "B7 Test PD 2×2", "type": "PointDefense",
+      "size": 2, "carriers": ["C", "U", "O", "E", "A", "Base"], "diagnostic": true,
+      "radiusMetres": 750, "localPoint": [0, 0, 0], "damageHP": 60, "maxCharges": 6, "rechargeSeconds": 5
+    },
+    {
+      "id": "module.b7.test.pd.3x3", "name": "B7 Test PD 3×3", "type": "PointDefense",
+      "size": 3, "carriers": ["O", "E", "A", "Base"], "diagnostic": true,
+      "radiusMetres": 750, "localPoint": [0, 0, 0], "damageHP": 60, "maxCharges": 18, "rechargeSeconds": 5
+    }
+  ],
+  "repair": [
+    {
+      "id": "module.b7.test.repair", "name": "B7 Test Repair", "type": "Repair",
+      "size": 2, "carriers": ["U", "O", "E", "A", "Base"], "diagnostic": true,
+      "radiusMetres": 650, "localPoint": [0, 0, 0], "repairHPPerSecond": 300
+    }
+  ]
+}

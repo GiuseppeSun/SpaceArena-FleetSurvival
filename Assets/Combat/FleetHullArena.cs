@@ -65,15 +65,21 @@ namespace FleetSurvival.Combat
             view.farClipPlane = 30000;
             observer = eye.AddComponent<ObserverCamera>();
             observer.ExternalViewCommands = true;
-            ResetFleet();
-            Debug.Log($"FS-P3-B4 hull diagnostic ready: {ships.Count} ships, 50 Hz.");
+            var args = Environment.GetCommandLineArgs();
+            int demo = Array.IndexOf(args, "-fleet-b7-demo");
+            if (demo < 0)
+                ResetFleet();
+            else
+                StartModuleDemo(demo + 1 < args.Length && args[demo + 1] == "surface");
+            Debug.Log($"FS-P3-B7 hull diagnostic ready: {ships.Count} ships, 50 Hz.");
         }
 
-        private void ResetFleet(bool ballistics = false, bool guided = false)
+        private void ResetFleet(bool ballistics = false, bool guided = false, bool modules = false)
         {
             DisposeWeapons();
             ResetBallisticsMarkers();
             ResetGuidedMarkers();
+            ResetModuleMarkers();
             foreach (var ship in ships)
             {
                 ship.View.gameObject.SetActive(false);
@@ -110,8 +116,10 @@ namespace FleetSurvival.Combat
                     pose = DiagnosticPose(i, pose);
                 if (guided)
                     pose = GuidedPose(i, pose);
+                if (modules)
+                    pose = ModulePose(i);
                 var motor = hull.Spawn(run, pose, guided ? GuidedSide(i)
-                    : ballistics ? DiagnosticSide(i) : ShipSide.Player);
+                    : ballistics ? DiagnosticSide(i) : modules && i == ModuleEnemy ? ShipSide.Enemy : ShipSide.Player);
                 position = pose.Position;
                 var model = new GameObject(hull.Configuration.Hull.DisplayName);
                 model.transform.SetParent(transform, false);
@@ -133,6 +141,8 @@ namespace FleetSurvival.Combat
                 ArmBallisticsScenario();
             if (guided)
                 ArmGuidedScenario();
+            if (modules)
+                ArmModuleScenario();
             Overview();
         }
 
@@ -167,6 +177,9 @@ namespace FleetSurvival.Combat
                 FrameGuidedScenario();
             else if (scenarioShooter >= 0)
                 FrameBallisticsScenario();
+            else if (moduleScenario)
+                view.transform.SetPositionAndRotation(new Vector3(-1180, 4800, 0),
+                    Quaternion.LookRotation(Vector3.down, Vector3.forward));
             else
                 view.transform.SetPositionAndRotation(new Vector3(0, 4200, -900),
                     Quaternion.LookRotation(new Vector3(0, -4200, 900), Vector3.forward));
@@ -208,7 +221,8 @@ namespace FleetSurvival.Combat
                     ship.View.gameObject.SetActive(false);
             }
             if (overview)
-                view.orthographicSize = armedGuidedShooter >= 0 ? guidedOverviewSize : Mathf.Max(1290, 1130 / view.aspect);
+                view.orthographicSize = armedGuidedShooter >= 0 ? guidedOverviewSize
+                    : moduleScenario ? Mathf.Max(1550, 3600 / view.aspect) : Mathf.Max(1290, 1130 / view.aspect);
         }
 
         private void OnGUI()
@@ -233,16 +247,24 @@ namespace FleetSurvival.Combat
                 showWeapons = !showWeapons;
                 showBallistics = false;
                 showGuided = false;
+                showModules = false;
             }
             if (GUILayout.Button("Баллистика"))
             {
                 showBallistics = !showBallistics;
                 showGuided = false;
+                showModules = false;
             }
             if (GUILayout.Button("Ракеты / торпеды"))
             {
                 showGuided = !showGuided;
                 showBallistics = false;
+                showModules = false;
+            }
+            if (GUILayout.Button("ПРО / ремонт"))
+            {
+                showModules = !showModules;
+                showGuided = showBallistics = false;
             }
             bool reset = GUILayout.Button("Сброс");
             GUILayout.EndHorizontal();
@@ -261,7 +283,9 @@ namespace FleetSurvival.Combat
                 return;
             }
 
-            if (showGuided)
+            if (showModules)
+                DrawModules();
+            else if (showGuided)
                 DrawGuided();
             else if (showBallistics)
                 DrawBallistics();

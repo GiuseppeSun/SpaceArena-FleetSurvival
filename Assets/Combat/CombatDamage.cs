@@ -43,7 +43,7 @@ namespace FleetSurvival.Combat
         public double RecoveryDelay { get; }
         public RamMeasurement Ram { get; }
         public float ShieldLost => Before.Resources.Shield - After.Resources.Shield;
-        public float HullLost => Before.Resources.Hull - After.Resources.Hull;
+        public float HullLost => (float)(Before.Resources.ExactHull - After.Resources.ExactHull);
         public bool Destroyed => After.Resources.LifeStatus == ShipLifeStatus.Destroyed;
 
         public CombatDamage(ShipSnapshot before, ShipSnapshot after, InstanceId? source, DamageCause cause, int step,
