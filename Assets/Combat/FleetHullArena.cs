@@ -55,6 +55,7 @@ namespace FleetSurvival.Combat
             material = unlit;
             run = new CombatRun();
             run.Damaged += RecordDamage;
+            run.StepStarting += RequestFireHold;
             run.StepCompleted += ResolveMissedDamage;
             var eye = new GameObject("Hull observer");
             eye.transform.SetParent(transform, false);
@@ -67,7 +68,10 @@ namespace FleetSurvival.Combat
             observer.ExternalViewCommands = true;
             var args = Environment.GetCommandLineArgs();
             int demo = Array.IndexOf(args, "-fleet-b7-demo");
-            if (demo < 0)
+            int fireDemo = Array.IndexOf(args, "-fleet-b8-demo");
+            if (fireDemo >= 0)
+                StartFireDemo(fireDemo + 1 < args.Length ? args[fireDemo + 1] : "pulse");
+            else if (demo < 0)
                 ResetFleet();
             else
                 StartModuleDemo(demo + 1 < args.Length && args[demo + 1] == "surface");
@@ -80,6 +84,7 @@ namespace FleetSurvival.Combat
             ResetBallisticsMarkers();
             ResetGuidedMarkers();
             ResetModuleMarkers();
+            ResetFireMarkers();
             foreach (var ship in ships)
             {
                 ship.View.gameObject.SetActive(false);
@@ -92,6 +97,8 @@ namespace FleetSurvival.Combat
             run.BeginNewRun();
             weaponRun = new P3WeaponRun(run, seed: diagnosticSeed);
             weaponRun.FlightFinished += RecordFlight;
+            weaponRun.BeamApplied += RecordBeam;
+            weaponRun.ActionChanged += RecordFireAction;
             if (material != null)
             {
                 weaponTrails = new GunTrails(transform, material, weaponRun.Flights);
@@ -248,23 +255,32 @@ namespace FleetSurvival.Combat
                 showBallistics = false;
                 showGuided = false;
                 showModules = false;
+                showFire = false;
             }
             if (GUILayout.Button("Баллистика"))
             {
                 showBallistics = !showBallistics;
                 showGuided = false;
                 showModules = false;
+                showFire = false;
             }
             if (GUILayout.Button("Ракеты / торпеды"))
             {
                 showGuided = !showGuided;
                 showBallistics = false;
                 showModules = false;
+                showFire = false;
             }
             if (GUILayout.Button("ПРО / ремонт"))
             {
                 showModules = !showModules;
                 showGuided = showBallistics = false;
+                showFire = false;
+            }
+            if (GUILayout.Button("Лучи / серии"))
+            {
+                showFire = !showFire;
+                showGuided = showBallistics = showModules = showWeapons = false;
             }
             bool reset = GUILayout.Button("Сброс");
             GUILayout.EndHorizontal();
@@ -283,7 +299,9 @@ namespace FleetSurvival.Combat
                 return;
             }
 
-            if (showModules)
+            if (showFire)
+                DrawFire();
+            else if (showModules)
                 DrawModules();
             else if (showGuided)
                 DrawGuided();

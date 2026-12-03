@@ -442,16 +442,60 @@ namespace FleetSurvival.Ballistics
         }
 
         private static bool SkipsAlly(in Projectile shot, in Body body, ContactPolicy policy)
+            => SkipsAlly(shot.Side, shot.Origin, body, policy);
+
+        private static bool SkipsAlly(ShipSide side, ShotOrigin origin, in Body body, ContactPolicy policy)
         {
-            if (body.IsBox || body.Side != shot.Side)
+            if (body.IsBox || body.Side != side)
                 return false;
             return policy == ContactPolicy.EnemiesOnly
-                || (policy == ContactPolicy.Ordinary && shot.Origin != ShotOrigin.Manual
-                    && (shot.Origin != ShotOrigin.Automatic || body.ShipClass == ShipContactClass.Small));
+                || (policy == ContactPolicy.Ordinary && origin != ShotOrigin.Manual
+                    && (origin != ShotOrigin.Automatic || body.ShipClass == ShipContactClass.Small));
         }
 
         private static bool BlocksShot(in Projectile shot, in Body body, ContactPolicy policy)
-            => (body.IsBox && (!body.IsArmedBase || shot.Side == body.Side)) || (policy == ContactPolicy.Ordinary && shot.Origin == ShotOrigin.Automatic
-                && body.Side == shot.Side && body.ShipClass == ShipContactClass.Large);
+            => BlocksShot(shot.Side, shot.Origin, body, policy);
+
+        private static bool BlocksShot(ShipSide side, ShotOrigin origin, in Body body, ContactPolicy policy)
+            => (body.IsBox && (!body.IsArmedBase || side == body.Side)) || (policy == ContactPolicy.Ordinary && origin == ShotOrigin.Automatic
+                && body.Side == side && body.ShipClass == ShipContactClass.Large);
+
+        internal (InstanceId Target, double3 End, double3 Normal, bool Blocked) TraceDirectRay(
+            Body[] bodies, int count, InstanceId source, ShipSide side, ShotOrigin origin,
+            double3 start, double3 direction, double range, Predicate<InstanceId> living,
+            ref long candidateCount, ref long exactCount)
+        {
+            var end = start + direction * range;
+            double distance = double.PositiveInfinity;
+            int nearest = -1;
+            bool blocked = false;
+            long raw = 0;
+            // Very long segments use the bounded index scan to avoid crossing unoccupied space cell by cell.
+            int candidates = !useGrid ? count : range <= 128 * 4096
+                ? grid.Query(start, end, ref raw) : grid.QueryBounds(math.min(start, end), math.max(start, end), ref raw);
+            candidateCount += candidates;
+            for (int i = 0; i < candidates; i++)
+            {
+                int index = useGrid ? grid.Candidates[i] : i;
+                ref readonly var body = ref bodies[index];
+                if (!body.IsOrientedBox || body.Id == source || !living(body.Id) ||
+                    SkipsAlly(side, origin, body, ContactPolicy.Ordinary))
+                    continue;
+                exactCount++;
+                double hit = OrientedBoxContact.RayAtEnd(start, direction, range, body);
+                if (double.IsPositiveInfinity(hit) || hit > distance)
+                    continue;
+                bool obstacle = BlocksShot(side, origin, body, ContactPolicy.Ordinary);
+                if (hit == distance && (obstacle != blocked ? !obstacle : body.Id.Value > bodies[nearest].Id.Value))
+                    continue;
+                nearest = index;
+                distance = hit;
+                blocked = obstacle;
+            }
+            if (nearest < 0)
+                return (default, end, default, false);
+            end = start + direction * distance;
+            return (bodies[nearest].Id, end, OrientedBoxContact.Normal(end, bodies[nearest], ContinuousContact.Step), blocked);
+        }
     }
 }

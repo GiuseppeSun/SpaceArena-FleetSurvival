@@ -45,5 +45,7 @@ namespace FleetSurvival.Combat
     {
         internal int Ordinary, Missiles, Torpedoes, Targets, Explosions, Impacts;
         internal long BlastCandidates, BlastExact, BlastTime, BattleTime;
+        internal int Installations, ActiveBeams, BeamImpulses, Charging, Bursts, Sequential, BeamHits;
+        internal long BeamCandidates, BeamExact, BeamTime, WeaponTime;
     }
 }

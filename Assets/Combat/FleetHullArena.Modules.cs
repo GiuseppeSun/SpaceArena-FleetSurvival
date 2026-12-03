@@ -84,7 +84,7 @@ namespace FleetSurvival.Combat
         private P3ModuleModel ModuleModel() => SurvivalCatalog.Stock.DiagnosticModules.Find(
             new DefinitionId("module.b7.test." + ModuleModelKeys[moduleModel]));
 
-        private void StartModuleDemo(bool surface)
+        private void StartModuleDemo(bool surface, bool includeFire = false)
         {
             showModules = true;
             ResetFleet(modules: true);
@@ -119,11 +119,16 @@ namespace FleetSurvival.Combat
                 moduleModel = 3;
                 LoadModuleFields();
             }
+            if (includeFire)
+                ArmMixedFireDemo();
             StepGuided(5);
             Select(moduleHost);
             Overview();
             Debug.Log($"FS-P3-B7 demo ready: pulses={pulseCount}, intercepted={interceptedCount}, " +
                 $"explosions={moduleExplosions}, repairs={repairCount}, healedHP={repairedHP:G}.");
+            if (includeFire)
+                Debug.Log($"FS-P3-B8 mixed ready: beam={lastBeam.HasValue}, ordinary={weaponRun.Flights.Count - weaponRun.Flights.GuidedCount}, " +
+                    $"pulses={pulseCount}, repairs={repairCount}.");
         }
 
         private void LoadModuleFields()

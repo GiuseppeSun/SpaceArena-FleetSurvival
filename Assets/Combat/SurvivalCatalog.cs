@@ -81,6 +81,7 @@ namespace FleetSurvival.Combat
         internal FleetHullCatalog FleetHulls { get; }
         internal P3DiagnosticWeaponCatalog DiagnosticWeapons { get; }
         internal P3GuidedWeaponCatalog GuidedWeapons { get; }
+        internal P3FireCatalog P3Weapons { get; }
         internal P3ModuleCatalog DiagnosticModules { get; }
 
         private SurvivalCatalog(Func<string, string> source, Func<string, bool> resourceExists)
@@ -92,6 +93,7 @@ namespace FleetSurvival.Combat
             FleetHulls = new FleetHullCatalog(Read(FleetHullCatalog.ResourceName));
             DiagnosticWeapons = new P3DiagnosticWeaponCatalog(Read(P3DiagnosticWeaponCatalog.ResourceName));
             GuidedWeapons = new P3GuidedWeaponCatalog(Read(P3GuidedWeaponCatalog.ResourceName));
+            P3Weapons = new P3FireCatalog(Read(P3FireCatalog.ResourceName), DiagnosticWeapons.Models, GuidedWeapons.Models);
             DiagnosticModules = new P3ModuleCatalog(Read(P3ModuleCatalog.ResourceName));
             Layouts = EquipmentLayout.Load(Read(EquipmentLayout.CatalogName), hulls);
             Equipment = EquipmentStock.LoadCatalog(Read(EquipmentStock.CatalogName), weapons, Layouts);
