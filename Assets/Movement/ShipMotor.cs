@@ -8,8 +8,12 @@ namespace FleetSurvival.Movement
     {
         private readonly ShipState state;
         private readonly HullMotion motion;
+        private readonly FlightContactRelay flightContacts;
         public Rigidbody Body { get; }
         internal bool Stationary { get; }
+        internal Collider HullCollider { get; }
+        internal Bounds BroadphaseBounds => HullCollider.bounds;
+        internal bool HasPhysicalContactDamage => motion.Flight == null;
         public ShipSnapshot Snapshot => state.Read();
         public Vector3 Acceleration { get; private set; }
         private MovementCommand command;
@@ -34,14 +38,19 @@ namespace FleetSurvival.Movement
 
             hull.transform.SetPositionAndRotation(initial.Position, initial.Orientation);
             Stationary = stationaryBox.HasValue;
-            if (stationaryBox is Vector3 size)
-                hull.AddComponent<BoxCollider>().size = size;
+            if ((stationaryBox ?? motion.Flight?.Size) is Vector3 size)
+            {
+                var box = hull.AddComponent<BoxCollider>();
+                box.size = size;
+                HullCollider = box;
+            }
             else
             {
                 var capsule = hull.AddComponent<CapsuleCollider>();
                 capsule.direction = 2;
                 capsule.height = motion.LengthMetres;
                 capsule.radius = motion.RadiusMetres;
+                HullCollider = capsule;
             }
 
             Body = hull.AddComponent<Rigidbody>();
@@ -50,6 +59,12 @@ namespace FleetSurvival.Movement
             Body.linearDamping = 0f;
             Body.angularDamping = 0f;
             Body.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+            if (motion.Flight != null)
+            {
+                Body.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
+                Body.maxDepenetrationVelocity = motion.NominalSpeed;
+                flightContacts = hull.AddComponent<FlightContactRelay>();
+            }
             Body.maxLinearVelocity = float.MaxValue;
             Body.maxAngularVelocity = motion.MaxAngularSpeed;
             Body.linearVelocity = initial.LinearVelocity;
@@ -62,6 +77,23 @@ namespace FleetSurvival.Movement
         {
             if (Stationary)
                 return;
+            if (motion.Flight is HullFlightProfile flight)
+                ApplyFlightThrust(flight, seconds);
+            else
+                ApplyLegacyThrust(seconds);
+
+            var targetRate = Command.Heading is Quaternion heading && motion.Flight != null
+                ? HeadingRate(heading, seconds)
+                : Body.rotation * Command.Rotation * motion.MaxAngularSpeed;
+            var acceleration = Vector3.ClampMagnitude((targetRate - Body.angularVelocity) / seconds,
+                motion.AngularAcceleration);
+            var principalAxes = Body.rotation * Body.inertiaTensorRotation;
+            var principalAcceleration = Quaternion.Inverse(principalAxes) * acceleration;
+            Body.AddTorque(principalAxes * Vector3.Scale(Body.inertiaTensor, principalAcceleration), ForceMode.Force);
+        }
+
+        private void ApplyLegacyThrust(float seconds)
+        {
             var velocity = Body.linearVelocity;
             var drag = -Body.mass * motion.DragRate * velocity;
             Vector3 thrust;
@@ -79,18 +111,65 @@ namespace FleetSurvival.Movement
                     axes.z * (axes.z < 0f ? motion.ReverseThrust : motion.ForwardThrust));
             }
             Body.AddForce(drag + thrust, ForceMode.Force);
+        }
 
-            var targetRate = Body.rotation * Command.Rotation * motion.MaxAngularSpeed;
-            var acceleration = Vector3.ClampMagnitude((targetRate - Body.angularVelocity) / seconds,
-                motion.AngularAcceleration);
-            var principalAxes = Body.rotation * Body.inertiaTensorRotation;
-            var principalAcceleration = Quaternion.Inverse(principalAxes) * acceleration;
-            Body.AddTorque(principalAxes * Vector3.Scale(Body.inertiaTensor, principalAcceleration), ForceMode.Force);
+        private void ApplyFlightThrust(HullFlightProfile flight, float seconds)
+        {
+            var velocity = Body.linearVelocity;
+            if (Command.Brake)
+            {
+                var impulse = Vector3.ClampMagnitude(-velocity, flight.ForwardAcceleration * flight.BrakeRatio * seconds);
+                Body.AddForce(impulse * (Body.mass / seconds), ForceMode.Force);
+                return;
+            }
+
+            var rotation = Body.rotation;
+            var axes = Command.Translation;
+            var speedLimits = new Vector3(flight.LateralSpeed, flight.LateralSpeed,
+                axes.z < 0f ? flight.ReverseSpeed : flight.ForwardSpeed);
+            var delta = Vector3.Scale(axes, speedLimits) - Quaternion.Inverse(rotation) * velocity;
+            float lateralStep = flight.ForwardAcceleration * flight.LateralRatio * seconds;
+            float longitudinalStep = flight.ForwardAcceleration * seconds * (delta.z < 0f ? flight.ReverseRatio : 1f);
+            var normalizedDelta = new Vector3(delta.x / lateralStep, delta.y / lateralStep, delta.z / longitudinalStep);
+            Body.AddForce(rotation * (delta / Mathf.Max(1f, normalizedDelta.magnitude)) *
+                (Body.mass / seconds), ForceMode.Force);
+        }
+
+        private Vector3 HeadingRate(Quaternion heading, float seconds)
+        {
+            Quaternion error = heading * Quaternion.Inverse(Body.rotation);
+            var axis = new Vector3(error.x, error.y, error.z);
+            if (error.w < 0f)
+                axis = -axis;
+            float sine = axis.magnitude;
+            if (sine < 0.000005f)
+                return Vector3.zero;
+
+            float angle = 2f * Mathf.Atan2(sine, Mathf.Abs(error.w));
+            float stepRate = motion.AngularAcceleration * seconds;
+            // Invert the sum dt * (rate + (rate - stepRate) + ...) used during braking.
+            float steps = Mathf.Max(1f, Mathf.Ceil((Mathf.Sqrt(1f + 8f * angle / (seconds * stepRate)) - 1f) * 0.5f));
+            float rate = angle / (seconds * steps) + stepRate * (steps - 1f) * 0.5f;
+            return axis * (Mathf.Min(rate, motion.MaxAngularSpeed) / sine);
         }
 
         public void CaptureAfterStep(float seconds)
         {
             var velocity = Body.linearVelocity;
+            if (motion.Flight is HullFlightProfile flight)
+            {
+                if (!flightContacts.Touched && !Stationary)
+                {
+                    // Rotation also rotates the local speed envelope. Preserve the direction of travel.
+                    var local = Quaternion.Inverse(Body.rotation) * velocity;
+                    float longitudinal = local.z < 0f ? flight.ReverseSpeed : flight.ForwardSpeed;
+                    var fraction = new Vector3(local.x / flight.LateralSpeed, local.y / flight.LateralSpeed,
+                        local.z / longitudinal);
+                    if (fraction.sqrMagnitude > 1.000002f)
+                        Body.linearVelocity = velocity /= fraction.magnitude;
+                }
+                flightContacts.Touched = false;
+            }
             Acceleration = (velocity - Snapshot.Kinematics.LinearVelocity) / seconds;
             state.SetKinematics(new ShipKinematics(Body.position, Body.rotation, velocity, Body.angularVelocity));
         }

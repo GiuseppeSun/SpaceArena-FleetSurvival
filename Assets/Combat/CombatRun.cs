@@ -182,6 +182,9 @@ namespace FleetSurvival.Combat
 
         private void QueueRam(ShipMotor first, ShipMotor second, float closing)
         {
+            if (!first.HasPhysicalContactDamage || !second.HasPhysicalContactDamage)
+                return;
+
             var a = first.Snapshot;
             var b = second.Snapshot;
             if (!HasLivingTarget(a.Id) || !HasLivingTarget(b.Id))

@@ -63,6 +63,16 @@ namespace FleetSurvival.Combat
 
         private void Awake()
         {
+            if (survivalGame)
+            {
+                var args = Environment.GetCommandLineArgs();
+                if (Array.IndexOf(args, "-fleet-hulls") >= 0)
+                {
+                    gameObject.AddComponent<FleetHullArena>().Initialize(unlitMaterial);
+                    enabled = false;
+                    return;
+                }
+            }
             if (autonomousBattle)
             {
 #if FS_P1_05_PLAYER || FS_P1_06_PLAYER

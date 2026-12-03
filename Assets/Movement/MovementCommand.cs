@@ -7,12 +7,14 @@ namespace FleetSurvival.Movement
         public Vector3 Translation { get; }
         public Vector3 Rotation { get; }
         public bool Brake { get; }
+        public Quaternion? Heading { get; }
 
-        public MovementCommand(Vector3 translation, Vector3 rotation, bool brake = false)
+        public MovementCommand(Vector3 translation, Vector3 rotation, bool brake = false, Quaternion? heading = null)
         {
             Translation = Normalize(translation);
             Rotation = Normalize(rotation);
             Brake = brake;
+            Heading = heading;
         }
 
         private static Vector3 Normalize(Vector3 command)
