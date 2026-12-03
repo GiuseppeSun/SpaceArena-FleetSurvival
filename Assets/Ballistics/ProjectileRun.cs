@@ -53,14 +53,16 @@ namespace FleetSurvival.Ballistics
             if(useGrid) grid=new TrajectoryGrid(cellSize,bodyCapacity);
         }
 
-        public bool EnsureLaunchCapacity()
+        public bool EnsureLaunchCapacity() => EnsureLaunchCapacity(1);
+
+        private bool EnsureLaunchCapacity(int additional)
         {
-            if (Count < active.Length)
+            if (additional <= active.Length - Count)
                 return true;
-            if (!elasticCapacity)
+            if (!elasticCapacity || additional > int.MaxValue - Count)
                 return false;
 
-            int capacity = checked(active.Length * 2);
+            int capacity = (int)Math.Max(Count + additional, Math.Min(int.MaxValue, active.Length * 2L));
             Array.Resize(ref active, capacity);
             Array.Resize(ref events, capacity);
             return true;
@@ -72,19 +74,45 @@ namespace FleetSurvival.Ballistics
             double3 carrier,double3 muzzle,double ttl,float shield=0,float hull=0,
             ProjectileStyle style=ProjectileStyle.Laser)
         {
-            double3 velocity=carrier+muzzle;
-            if(!source.IsValid || !Body.ValidSide(side) || !Body.Finite(position) || !Body.Finite(velocity)
-               || math.lengthsq(position)>ArenaRadius*ArenaRadius
-               || !double.IsFinite(ttl) || ttl<0 || !float.IsFinite(shield) || !float.IsFinite(hull)
-               || shield<0 || hull<0 || origin<ShotOrigin.Diagnostic || origin>ShotOrigin.Automatic)
+            var shot = new Projectile { Source=source, Side=side, Origin=origin, Position=position,
+                Velocity=carrier+muzzle, Lifetime=ttl, Shield=shield, Hull=hull, Style=style };
+            if (!ValidLaunch(shot))
                 throw new ArgumentException("Invalid projectile.");
-            if(!EnsureLaunchCapacity()) throw new InvalidOperationException("Projectile capacity reached.");
-            var id=ids.Issue();
-            active[Count++]=new Projectile { Id=id, Source=source, Side=side, Origin=origin, Position=position,
-                Velocity=velocity,Lifetime=ttl,Shield=shield,Hull=hull,Style=style };
-            Created++;
+            if (!EnsureLaunchCapacity()) throw new InvalidOperationException("Projectile capacity reached.");
+            var id = AppendLaunch(shot);
             Launched?.Invoke(active[Count - 1]);
             return id;
+        }
+
+        /// <summary>Commits a preflighted batch of inert flights without per-shot callbacks.</summary>
+        public bool TryLaunchDiagnosticBatch(ReadOnlySpan<Projectile> shots, Span<InstanceId> issued,
+            Func<bool> acceptSpend)
+        {
+            if (shots.IsEmpty || shots.Length > issued.Length || shots.Length > long.MaxValue - ids.LastReserved)
+                return false;
+            foreach (ref readonly var shot in shots)
+                if (!ValidLaunch(shot) || shot.Id.IsValid || shot.Shield != 0 || shot.Hull != 0)
+                    return false;
+            if (!EnsureLaunchCapacity(shots.Length) || !acceptSpend())
+                return false;
+            for (int i = 0; i < shots.Length; i++)
+                issued[i] = AppendLaunch(shots[i]);
+            return true;
+        }
+
+        private bool ValidLaunch(in Projectile shot) =>
+            shot.Source.IsValid && Body.ValidSide(shot.Side) && Body.Finite(shot.Position) &&
+            Body.Finite(shot.Velocity) && math.lengthsq(shot.Position) <= ArenaRadius * ArenaRadius &&
+            double.IsFinite(shot.Lifetime) && shot.Lifetime >= 0 &&
+            float.IsFinite(shot.Shield) && shot.Shield >= 0 && float.IsFinite(shot.Hull) && shot.Hull >= 0 &&
+            shot.Origin is >= ShotOrigin.Diagnostic and <= ShotOrigin.Automatic;
+
+        private InstanceId AppendLaunch(Projectile shot)
+        {
+            shot.Id = ids.Issue();
+            active[Count++] = shot;
+            Created++;
+            return shot.Id;
         }
 
         public void Advance(Body[] bodies,int bodyCount,bool enemiesOnly=true)

@@ -10,13 +10,14 @@ using UnityEngine.InputSystem;
 
 namespace FleetSurvival.Combat
 {
-    internal sealed class FleetHullArena : MonoBehaviour
+    internal sealed partial class FleetHullArena : MonoBehaviour
     {
         private sealed class Entry
         {
             public readonly FleetHull Hull;
             public readonly ShipMotor Motor;
             public readonly CameraTarget View;
+            public P3Battery Battery;
             public bool HitPending;
             public (float ShieldF, float HullHP)? LastHit;
 
@@ -65,11 +66,12 @@ namespace FleetSurvival.Combat
             observer = eye.AddComponent<ObserverCamera>();
             observer.ExternalViewCommands = true;
             ResetFleet();
-            Debug.Log($"FS-P3-B3 hull diagnostic ready: {ships.Count} ships, 50 Hz.");
+            Debug.Log($"FS-P3-B4 hull diagnostic ready: {ships.Count} ships, 50 Hz.");
         }
 
         private void ResetFleet()
         {
+            DisposeWeapons();
             foreach (var ship in ships)
             {
                 ship.View.gameObject.SetActive(false);
@@ -80,6 +82,12 @@ namespace FleetSurvival.Combat
                 Destroy(mesh);
             meshes.Clear();
             run.BeginNewRun();
+            weaponRun = new P3WeaponRun(run);
+            if (material != null)
+            {
+                weaponTrails = new GunTrails(transform, material, weaponRun.Flights);
+                weaponRun.FlightsAdvanced += weaponTrails.Capture;
+            }
             shieldDamage = hullDamage = energyCost = "";
 
             var hulls = SurvivalCatalog.Stock.FleetHulls.Ships;
@@ -106,7 +114,9 @@ namespace FleetSurvival.Combat
 
                 var target = model.AddComponent<CameraTarget>();
                 target.SetLocalBounds(new Bounds(Vector3.zero, size));
-                ships.Add(new Entry(hull, motor, target));
+                var entry = new Entry(hull, motor, target);
+                InitializeWeapons(entry);
+                ships.Add(entry);
             }
             Select(0);
             Overview();
@@ -116,6 +126,10 @@ namespace FleetSurvival.Combat
         {
             if (ships.Count == 0)
                 return;
+            if (index != selected && selected < ships.Count)
+                ships[selected].Battery.Piloted = false;
+            weaponRun.CancelManual();
+            ResetWeaponPanel();
             ships[selected % ships.Count].Motor.Command = default;
             selected = index;
             heading = null;
@@ -148,7 +162,7 @@ namespace FleetSurvival.Combat
                 if (keyboard.rKey.wasPressedThisFrame)
                     ResetFleet();
                 if (keyboard.spaceKey.wasPressedThisFrame)
-                    run.Movement.Paused = !run.Movement.Paused;
+                    TogglePause();
                 if (keyboard.tabKey.wasPressedThisFrame)
                     Select((selected + 1) % ships.Count);
                 if (keyboard.fKey.wasPressedThisFrame)
@@ -166,6 +180,7 @@ namespace FleetSurvival.Combat
             }
 
             run.AdvanceFrame(Time.unscaledDeltaTime);
+            weaponTrails?.Render();
             foreach (var ship in ships)
             {
                 var pose = ship.Motor.Snapshot.Kinematics;
@@ -193,7 +208,9 @@ namespace FleetSurvival.Combat
             if (GUILayout.Button("Масштаб"))
                 Overview();
             if (GUILayout.Button(run.Movement.Paused ? "Продолжить" : "Пауза"))
-                run.Movement.Paused = !run.Movement.Paused;
+                TogglePause();
+            if (GUILayout.Button(showWeapons ? "Ресурсы" : "Вооружение"))
+                showWeapons = !showWeapons;
             bool reset = GUILayout.Button("Сброс");
             GUILayout.EndHorizontal();
             var ship = ships[selected];
@@ -211,13 +228,18 @@ namespace FleetSurvival.Combat
                 return;
             }
 
-            const float panelHeight = 236f;
-            GUILayout.BeginArea(new Rect(16, Mathf.Max(82, Screen.height - panelHeight - 76),
-                Mathf.Min(650, Screen.width - 32), panelHeight), GUI.skin.box);
-            DrawResources(ship);
-            GUILayout.Label("I/K вперёд/назад, J/L вбок, U/O вниз/вверх, B тормоз, стрелки и Z/C поворот, H разворот на 180°");
-            GUILayout.Label("Tab выбрать, F следить, ПКМ и колесо орбита/зум, Esc общий масштаб, Space пауза, R сброс");
-            GUILayout.EndArea();
+            if (showWeapons)
+                DrawWeapons(ship);
+            else
+            {
+                const float panelHeight = 236f;
+                GUILayout.BeginArea(new Rect(16, Mathf.Max(82, Screen.height - panelHeight - 76),
+                    Mathf.Min(650, Screen.width - 32), panelHeight), GUI.skin.box);
+                DrawResources(ship);
+                GUILayout.Label("I/K вперёд/назад, J/L вбок, U/O вниз/вверх, B тормоз, стрелки и Z/C поворот, H разворот на 180°");
+                GUILayout.Label("Tab выбрать, F следить, ПКМ и колесо орбита/зум, Esc общий масштаб, Space пауза, R сброс");
+                GUILayout.EndArea();
+            }
 
             if (!overview)
                 return;
@@ -436,6 +458,7 @@ namespace FleetSurvival.Combat
 
         private void OnDestroy()
         {
+            DisposeWeapons();
             run?.Dispose();
             foreach (var mesh in meshes)
                 Destroy(mesh);
