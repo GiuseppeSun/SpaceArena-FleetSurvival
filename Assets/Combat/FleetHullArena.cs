@@ -80,6 +80,7 @@ namespace FleetSurvival.Combat
                 Destroy(mesh);
             meshes.Clear();
             run.BeginNewRun();
+            shieldDamage = hullDamage = energyCost = "";
 
             var hulls = SurvivalCatalog.Stock.FleetHulls.Ships;
             float totalWidth = 0;
@@ -180,10 +181,7 @@ namespace FleetSurvival.Combat
         {
             if (ships.Count == 0)
                 return;
-            var ship = ships[selected];
-            var pose = ship.Motor.Snapshot.Kinematics;
-            var speed = Quaternion.Inverse(pose.Orientation) * pose.LinearVelocity;
-            GUILayout.BeginArea(new Rect(16, 16, Screen.width - 32, 252), GUI.skin.box);
+            GUILayout.BeginArea(new Rect(16, 16, Screen.width - 32, 52), GUI.skin.box);
             GUILayout.BeginHorizontal();
             for (int i = 0; i < ships.Count; i++)
             {
@@ -198,17 +196,28 @@ namespace FleetSurvival.Combat
                 run.Movement.Paused = !run.Movement.Paused;
             bool reset = GUILayout.Button("Сброс");
             GUILayout.EndHorizontal();
+            var ship = ships[selected];
+            var pose = ship.Motor.Snapshot.Kinematics;
+            var speed = Quaternion.Inverse(pose.Orientation) * pose.LinearVelocity;
             var size = ship.Hull.Flight.Size;
             GUILayout.Label($"{ship.View.Identifier}   {size.z:g} × {size.x:g} × {size.y:g} м   |   " +
                 $"Вперёд {speed.z:F1}   Боком {speed.x:F1}   Вверх {speed.y:F1} м/с   |   " +
                 $"{pose.AngularVelocity.magnitude * Mathf.Rad2Deg:F1}°/с   |   {run.Movement.TimeSeconds:F2} с" +
                 (run.Movement.Paused ? "   Пауза" : ""));
-            GUILayout.Label("I/K вперёд/назад, J/L вбок, U/O вниз/вверх, B тормоз, стрелки и Z/C поворот, H разворот на 180°");
-            GUILayout.Label("Tab выбрать, F следить, ПКМ и колесо орбита/зум, Esc общий масштаб, Space пауза, R сброс");
-            DrawResources(ship);
             GUILayout.EndArea();
             if (reset)
+            {
                 ResetFleet();
+                return;
+            }
+
+            const float panelHeight = 208f;
+            GUILayout.BeginArea(new Rect(16, Mathf.Max(82, Screen.height - panelHeight - 60),
+                Mathf.Min(650, Screen.width - 32), panelHeight), GUI.skin.box);
+            DrawResources(ship);
+            GUILayout.Label("I/K вперёд/назад, J/L вбок, U/O вниз/вверх, B тормоз, стрелки и Z/C поворот, H разворот на 180°");
+            GUILayout.Label("Tab выбрать, F следить, ПКМ и колесо орбита/зум, Esc общий масштаб, Space пауза, R сброс");
+            GUILayout.EndArea();
 
             if (!overview)
                 return;
@@ -246,7 +255,7 @@ namespace FleetSurvival.Combat
             GUILayout.Label($"Оружейная энергия {snapshot.P3WeaponEnergyMJ:0.##}/{profile.MaxWeaponEnergyMJ:0.##} МДж" +
                 $"   |   Генератор {profile.GeneratorPowerMW:0.##} МВт");
             GUILayout.Label(ship.HitPending ? "Попадание ожидает физического тика" : ship.LastHit is { } hit
-                ? $"Последнее попадание   Щит −{hit.ShieldF:0.##} Ф   Корпус −{hit.HullHP:0.##} HP"
+                ? $"Последнее попадание   Щит {hit.ShieldF:0.##} Ф   Корпус {hit.HullHP:0.##} HP"
                 : "Последнее попадание   —");
 
             GUI.enabled = alive;
