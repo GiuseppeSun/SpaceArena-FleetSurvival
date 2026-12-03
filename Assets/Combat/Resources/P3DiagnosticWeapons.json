@@ -1,8 +1,8 @@
 {
   "weapons": [
-    { "id": "weapon.b4.test.s", "name": "B4 Test S", "calibre": "S", "diagnostic": true, "shotCostMJ": 300, "roundsPerMinute": 60, "rangeMetres": 4000, "speedMetresPerSecond": 900, "shieldDamageF": 1, "hullDamageHP": 1 },
-    { "id": "weapon.b4.test.m", "name": "B4 Test M", "calibre": "M", "diagnostic": true, "shotCostMJ": 300, "roundsPerMinute": 60, "rangeMetres": 4000, "speedMetresPerSecond": 900, "shieldDamageF": 1, "hullDamageHP": 1 },
-    { "id": "weapon.b4.test.l", "name": "B4 Test L", "calibre": "L", "diagnostic": true, "shotCostMJ": 300, "roundsPerMinute": 60, "rangeMetres": 4000, "speedMetresPerSecond": 900, "shieldDamageF": 1, "hullDamageHP": 1 },
-    { "id": "weapon.b4.test.xl", "name": "B4 Test XL", "calibre": "XL", "diagnostic": true, "shotCostMJ": 300, "roundsPerMinute": 60, "rangeMetres": 4000, "speedMetresPerSecond": 900, "shieldDamageF": 1, "hullDamageHP": 1 }
+    { "id": "weapon.b4.test.s", "name": "B4 Test S", "calibre": "S", "diagnostic": true, "shotCostMJ": 300, "roundsPerMinute": 60, "rangeMetres": 4000, "speedMetresPerSecond": 900, "shieldDamageF": 1, "hullDamageHP": 1, "spreadDegrees": 0.0 },
+    { "id": "weapon.b4.test.m", "name": "B4 Test M", "calibre": "M", "diagnostic": true, "shotCostMJ": 300, "roundsPerMinute": 60, "rangeMetres": 4000, "speedMetresPerSecond": 900, "shieldDamageF": 1, "hullDamageHP": 1, "spreadDegrees": 0.0 },
+    { "id": "weapon.b4.test.l", "name": "B4 Test L", "calibre": "L", "diagnostic": true, "shotCostMJ": 300, "roundsPerMinute": 60, "rangeMetres": 4000, "speedMetresPerSecond": 900, "shieldDamageF": 1, "hullDamageHP": 1, "spreadDegrees": 0.0 },
+    { "id": "weapon.b4.test.xl", "name": "B4 Test XL", "calibre": "XL", "diagnostic": true, "shotCostMJ": 300, "roundsPerMinute": 60, "rangeMetres": 4000, "speedMetresPerSecond": 900, "shieldDamageF": 1, "hullDamageHP": 1, "spreadDegrees": 0.0 }
   ]
 }

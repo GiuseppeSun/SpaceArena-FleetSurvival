@@ -100,6 +100,30 @@ namespace FleetSurvival.Ballistics
             return true;
         }
 
+        public bool TryLaunchOrdinaryBatch(ReadOnlySpan<OrdinaryShot> shots, Span<InstanceId> issued,
+            Func<bool> acceptSpend)
+        {
+            if (shots.IsEmpty || shots.Length > issued.Length || shots.Length > long.MaxValue - ids.LastReserved)
+                return false;
+            foreach (ref readonly var shot in shots)
+                if (!ValidLaunch(shot.Begin()) || !shot.Model.IsValid || !shot.Installation.IsValid ||
+                    !shot.WeaponInstance.IsValid || shot.Barrel < 0 || shot.Calibre is < 0 or > 3 ||
+                    shot.Origin is not (ShotOrigin.Manual or ShotOrigin.Automatic) ||
+                    !float.IsFinite(shot.Speed) || shot.Speed <= 0 || !float.IsFinite(shot.Range) || shot.Range <= 0 ||
+                    !Body.Finite(shot.Direction) || Math.Abs(math.lengthsq(shot.Direction) - 1) > 1e-6 ||
+                    !float.IsFinite(shot.Spread) || shot.Spread is < 0 or > 180 ||
+                    !float.IsFinite(shot.Deviation) || shot.Deviation < 0 || shot.Deviation > shot.Spread + 0.001f)
+                    return false;
+            if (!EnsureLaunchCapacity(shots.Length) || !acceptSpend())
+                return false;
+            for (int i = 0; i < shots.Length; i++)
+            {
+                issued[i] = AppendLaunch(shots[i].Begin());
+                active[Count - 1].Ordinary = new OrdinaryFlight(issued[i], shots[i]);
+            }
+            return true;
+        }
+
         private bool ValidLaunch(in Projectile shot) =>
             shot.Source.IsValid && Body.ValidSide(shot.Side) && Body.Finite(shot.Position) &&
             Body.Finite(shot.Velocity) && math.lengthsq(shot.Position) <= ArenaRadius * ArenaRadius &&
@@ -156,9 +180,10 @@ namespace FleetSurvival.Ballistics
                 {
                     int index=useGrid?grid.Candidates[j]:j;
                     ref var b=ref bodies[index];
-                    if(b.Min.x>max.x || b.Max.x<min.x || b.Min.y>max.y || b.Max.y<min.y ||
-                       b.Min.z>max.z || b.Max.z<min.z || b.Id==shot.Source ||
-                       SkipsAlly(shot, b, policy)) continue;
+                    bool outsideBounds = b.Min.x>max.x || b.Max.x<min.x || b.Min.y>max.y || b.Max.y<min.y ||
+                        b.Min.z>max.z || b.Max.z<min.z;
+                    if ((useGrid || shot.Ordinary == null) && outsideBounds || b.Id==shot.Source ||
+                        SkipsAlly(shot, b, policy)) continue;
                     shortlist[exact++]=index;
                 }
                 long narrowStart=Stopwatch.GetTimestamp();
@@ -174,7 +199,7 @@ namespace FleetSurvival.Ballistics
                         ? ContinuousContact.FirstInsideArena(shot,b,limit,ArenaRadius)
                         : ContinuousContact.First(shot,b,limit);
                     if(double.IsPositiveInfinity(t)) continue;
-                    if(t<time || (t==time && Before(b,bodies[first]))) {first=index;time=t;}
+                    if(t<time || (t==time && Before(shot,b,bodies[first],policy))) {first=index;time=t;}
                 }
                 m.Narrow+=Stopwatch.GetTimestamp()-narrowStart;
                 EndReason reason;
@@ -200,7 +225,8 @@ namespace FleetSurvival.Ballistics
                 shot.Position+=shot.Velocity*time;
                 shot.Lifetime-=time;
                 Events[EventCount++]=new FlightEnd {Shot=shot,Target=first<0?default:bodies[first].Id,
-                    Reason=reason,Tick=Tick,Time=time};
+                    Reason=reason,Tick=Tick,Time=time,Normal=first>=0 && bodies[first].IsOrientedBox
+                        ? OrientedBoxContact.Normal(shot.Position,bodies[first],time) : default};
             }
             Count=kept;
             Finished+=EventCount;
@@ -210,7 +236,16 @@ namespace FleetSurvival.Ballistics
             Metrics=m;
         }
 
-        static bool Before(in Body a,in Body b) => a.IsBox!=b.IsBox?a.IsBox:a.Id.Value<b.Id.Value;
+        static bool Before(in Projectile shot,in Body a,in Body b,ContactPolicy policy)
+        {
+            if (shot.Ordinary != null)
+            {
+                bool aBlocks=BlocksShot(shot,a,policy), bBlocks=BlocksShot(shot,b,policy);
+                if (aBlocks!=bBlocks) return aBlocks;
+                return a.Id.Value<b.Id.Value;
+            }
+            return a.IsBox!=b.IsBox?a.IsBox:a.Id.Value<b.Id.Value;
+        }
 
         private static bool SkipsAlly(in Projectile shot, in Body body, ContactPolicy policy)
         {
