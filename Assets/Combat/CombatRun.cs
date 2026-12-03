@@ -13,16 +13,19 @@ namespace FleetSurvival.Combat
         {
             public readonly ShipMotor Motor;
             public bool Alive => Motor.Snapshot.Resources.LifeStatus == ShipLifeStatus.Alive;
+            public readonly bool UsesP3Resources;
             public int? LastDamageStep;
             public int? ShieldRecoveryAnchorStep;
             public float ShieldAtAnchor;
             public int LastSpendStep;
-            public float EnergyAfterSpend;
+            public double EnergyAfterSpend;
 
-            public Participant(ShipMotor motor)
+            public Participant(ShipMotor motor, int step)
             {
                 Motor = motor;
-                EnergyAfterSpend = motor.Snapshot.Resources.WeaponEnergyJoules;
+                UsesP3Resources = motor.Snapshot.Configuration.Hull.P3Resources != null;
+                LastSpendStep = step;
+                EnergyAfterSpend = motor.Snapshot.Resources.EnergyJoules;
             }
         }
 
@@ -81,7 +84,7 @@ namespace FleetSurvival.Combat
             Vector3? stationaryBox = null, ShipStats? effective = null)
         {
             var motor = Movement.AddShip(configuration, initial, side, stationaryBox, effective);
-            ships.Add(motor.Snapshot.Id.Value, new Participant(motor));
+            ships.Add(motor.Snapshot.Id.Value, new Participant(motor, Movement.StepNumber));
             return motor;
         }
 
@@ -99,29 +102,42 @@ namespace FleetSurvival.Combat
             ship.Motor.State.Refit(stats);
             var resources = ship.Motor.Snapshot.Resources;
             if (stats.MaxShield != before.Stats.MaxShield ||
-                stats.ShieldRecoveryPerSecond != before.Stats.ShieldRecoveryPerSecond)
+                stats.ShieldRecoveryPerSecond != before.Stats.ShieldRecoveryPerSecond ||
+                (ship.UsesP3Resources && stats.ShieldRecoveryDelaySeconds != before.Stats.ShieldRecoveryDelaySeconds))
             {
                 // Keep the damage clock. Accrue recovery from the retained charge at the new rate.
                 ship.ShieldRecoveryAnchorStep = Movement.StepNumber;
                 ship.ShieldAtAnchor = resources.Shield;
             }
-            if (stats.MaxWeaponEnergyJoules != before.Stats.MaxWeaponEnergyJoules ||
-                stats.WeaponEnergyRecoveryPerSecond != before.Stats.WeaponEnergyRecoveryPerSecond)
+            if (stats.EnergyCapacityJoules != before.Stats.EnergyCapacityJoules ||
+                stats.EnergyGenerationWatts != before.Stats.EnergyGenerationWatts)
             {
                 ship.LastSpendStep = Movement.StepNumber;
-                ship.EnergyAfterSpend = resources.WeaponEnergyJoules;
+                ship.EnergyAfterSpend = resources.EnergyJoules;
             }
+        }
+
+        internal bool TrySetP3Resources(InstanceId id, P3ResourceProfile effective)
+        {
+            if (effective == null || !HasLivingTarget(id) || !UsesP3Resources(id))
+                return false;
+            Refit(id, new ShipStats(ships[id.Value].Motor.Snapshot.Stats.Motion, effective));
+            return true;
         }
 
         public bool QueueDiagnosticHit(InstanceId target, float ds, float dh, InstanceId? source = null)
         {
-            return QueueHit(target, ds, dh, source, DamageCause.Diagnostic);
+            return !UsesP3Resources(target) && (!source.HasValue || !UsesP3Resources(source.Value)) &&
+                QueueHit(target, ds, dh, source, DamageCause.Diagnostic);
         }
+
+        internal bool QueueP3DiagnosticHit(InstanceId target, float shieldDamageF, float hullDamageHP) =>
+            UsesP3Resources(target) && QueueHit(target, shieldDamageF, hullDamageHP, null, DamageCause.Diagnostic);
 
         internal bool QueueProjectileHit(in FlightEnd end)
         {
             var shot = end.Shot;
-            return end.Reason == EndReason.Hit &&
+            return end.Reason == EndReason.Hit && !UsesP3Resources(end.Target) && !UsesP3Resources(shot.Source) &&
                 !(end.Target == ProtectedBase && shot.Side == ShipSide.Player) &&
                 QueueHit(end.Target, shot.Shield, shot.Hull, shot.Source, DamageCause.Projectile,
                     new ProjectileAttribution(shot.Id, shot.Side, shot.Origin, shot.Style));
@@ -140,7 +156,8 @@ namespace FleetSurvival.Combat
 
         public bool QueueEnergySpend(InstanceId target, float cost)
         {
-            if ((EnemyDamageRadius.HasValue && Movement.Paused) || !Nonnegative(cost) || !HasLivingTarget(target))
+            if ((EnemyDamageRadius.HasValue && Movement.Paused) || !Nonnegative(cost) || !HasLivingTarget(target) ||
+                UsesP3Resources(target))
                 return false;
             spending.Add((target, cost));
             return true;
@@ -179,6 +196,7 @@ namespace FleetSurvival.Combat
         private static bool Nonnegative(float value) => float.IsFinite(value) && value >= 0f;
 
         private bool HasLivingTarget(InstanceId id) => ships.TryGetValue(id.Value, out var ship) && ship.Alive;
+        private bool UsesP3Resources(InstanceId id) => ships.TryGetValue(id.Value, out var ship) && ship.UsesP3Resources;
 
         private void QueueRam(ShipMotor first, ShipMotor second, float closing)
         {
@@ -187,7 +205,7 @@ namespace FleetSurvival.Combat
 
             var a = first.Snapshot;
             var b = second.Snapshot;
-            if (!HasLivingTarget(a.Id) || !HasLivingTarget(b.Id))
+            if (!HasLivingTarget(a.Id) || !HasLivingTarget(b.Id) || UsesP3Resources(a.Id) || UsesP3Resources(b.Id))
                 return;
 
             var ram = a.Id.Value < b.Id.Value
@@ -212,7 +230,8 @@ namespace FleetSurvival.Combat
 
         internal bool TrySpend(InstanceId id, float cost, int previousStep, Action onAccepted = null)
         {
-            if ((EnemyDamageRadius.HasValue && Movement.Paused) || !Nonnegative(cost) || !HasLivingTarget(id))
+            if ((EnemyDamageRadius.HasValue && Movement.Paused) || !Nonnegative(cost) || !HasLivingTarget(id) ||
+                UsesP3Resources(id))
                 return false;
             var ship = ships[id.Value];
             var resources = ship.Motor.Snapshot.Resources;
@@ -222,11 +241,33 @@ namespace FleetSurvival.Combat
             if (cost > 0f)
             {
                 float energy = resources.WeaponEnergyJoules - cost;
-                ship.Motor.State.SetResources(resources.Shield, resources.Hull, energy, resources.LifeStatus);
-                ship.EnergyAfterSpend = energy;
-                ship.LastSpendStep = previousStep;
+                Spend(ship, resources, energy, previousStep);
             }
             return true;
+        }
+
+        internal bool TrySpendP3Energy(InstanceId id, double costMJ)
+        {
+            if (!double.IsFinite(costMJ) || costMJ <= 0d || !HasLivingTarget(id) || !UsesP3Resources(id))
+                return false;
+            var ship = ships[id.Value];
+            var snapshot = ship.Motor.Snapshot;
+            var resources = snapshot.Resources;
+            double availableMJ = snapshot.P3WeaponEnergyMJ;
+            if (costMJ > availableMJ)
+                return false;
+            double remaining = costMJ == availableMJ ? 0d : resources.EnergyJoules - P3ResourceProfile.ToJoules(costMJ);
+            if (remaining < 0d || remaining == resources.EnergyJoules)
+                return false;
+            Spend(ship, resources, remaining, Movement.StepNumber);
+            return true;
+        }
+
+        private static void Spend(Participant ship, ShipResources resources, double remainingJoules, int step)
+        {
+            ship.Motor.State.SetCombatResources(resources.Shield, resources.Hull, remainingJoules, resources.LifeStatus);
+            ship.EnergyAfterSpend = remainingJoules;
+            ship.LastSpendStep = step;
         }
 
         private void ResolveStep(int step)
@@ -269,14 +310,14 @@ namespace FleetSurvival.Combat
                 return;
             var res = before.Resources;
             float shield = Math.Max(0f, res.Shield - hit.Shield);
-            float hullDamage = res.Shield <= 0f ? hit.Hull
-                : hit.Shield > 0f ? hit.Hull * Math.Max(0f, 1f - res.Shield / hit.Shield) : 0f;
+            float hullDamage = res.Shield == 0f ? hit.Hull
+                : hit.Shield > res.Shield ? (float)(hit.Hull * (((double)hit.Shield - res.Shield) / hit.Shield)) : 0f;
             float hull = Math.Max(0f, res.Hull - hullDamage);
             if (res.Shield == shield && res.Hull == hull)
                 return;
 
             var status = hull == 0f ? ShipLifeStatus.Destroyed : ShipLifeStatus.Alive;
-            ship.Motor.State.SetResources(shield, hull, res.WeaponEnergyJoules, status);
+            ship.Motor.State.SetCombatResources(shield, hull, res.EnergyJoules, status);
             ship.LastDamageStep = step;
             ship.ShieldRecoveryAnchorStep = step;
             ship.ShieldAtAnchor = shield;
@@ -302,10 +343,12 @@ namespace FleetSurvival.Combat
             }
 
             double energySeconds = (step - ship.LastSpendStep) * MovementSimulation.StepSeconds;
-            float energy = (float)Math.Min(stats.MaxWeaponEnergyJoules,
-                ship.EnergyAfterSpend + energySeconds * stats.WeaponEnergyRecoveryPerSecond);
-            if (shield != resources.Shield || energy != resources.WeaponEnergyJoules)
-                ship.Motor.State.SetResources(shield, resources.Hull, energy, resources.LifeStatus);
+            double energy = Math.Min(stats.EnergyCapacityJoules,
+                ship.EnergyAfterSpend + energySeconds * stats.EnergyGenerationWatts);
+            if (!ship.UsesP3Resources)
+                energy = (float)energy;
+            if (shield != resources.Shield || energy != resources.EnergyJoules)
+                ship.Motor.State.SetCombatResources(shield, resources.Hull, energy, resources.LifeStatus);
         }
 
         private static double DelayRemaining(Participant ship, int step)

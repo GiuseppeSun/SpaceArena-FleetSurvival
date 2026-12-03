@@ -105,7 +105,14 @@ namespace FleetSurvival.Combat
             public int gridWidth, gridHeight;
             public float massKilograms, forwardSpeed, lateralSpeed, reverseSpeed, accelerationTime, turnTime,
                 angularRiseTime, lateralRatio, reverseRatio, brakeRatio;
+            public ResourceData resources;
             public InstallationData[] installations;
+        }
+
+        [Serializable] private sealed class ResourceData
+        {
+            public float maxHullHP, maxShieldF, shieldRecoveryFPerSecond, shieldRecoveryDelaySeconds,
+                maxWeaponEnergyMJ, generatorPowerMW;
         }
 
         [Serializable] private sealed class InstallationData
@@ -157,8 +164,7 @@ namespace FleetSurvival.Combat
                 Require(ResourceName, hull.id, "motion", float.IsFinite(motion.BrakeThrust) &&
                     float.IsFinite(motion.AngularAcceleration) && motion.BrakeThrust > 0, "motion exceeds numeric range");
 
-                // CombatRun requires live HP. This diagnostic fixture has no P3 combat resources.
-                definitions.Register(new HullDefinition(id, hull.name, 100f, motion));
+                definitions.Register(new HullDefinition(id, hull.name, Resources(hull), motion));
                 var ship = new FleetHull(hullClass, new ShipConfiguration(definitions, id), grid, Installations(hull, size));
                 byId.Add(id, ship);
                 ships.Add(ship);
@@ -168,6 +174,22 @@ namespace FleetSurvival.Combat
             ships.Sort((a, b) => a.Class.CompareTo(b.Class));
             Ships = ships.AsReadOnly();
             Base = LoadBase(data.stationaryBase);
+        }
+
+        private static P3ResourceProfile Resources(HullData hull)
+        {
+            var resources = hull.resources;
+            try
+            {
+                return new P3ResourceProfile(resources.maxHullHP, resources.maxShieldF,
+                    resources.shieldRecoveryFPerSecond, resources.shieldRecoveryDelaySeconds,
+                    resources.maxWeaponEnergyMJ, resources.generatorPowerMW);
+            }
+            catch (ArgumentOutOfRangeException error)
+            {
+                throw Error(ResourceName, hull.id, $"resources.{error.ParamName}",
+                    "expected a finite value within the supported resource range (positive for maxHullHP)");
+            }
         }
 
         private static ReadOnlyCollection<HullInstallation> Installations(HullData hull, Vector3 size)

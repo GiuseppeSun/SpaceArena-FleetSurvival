@@ -59,14 +59,15 @@ namespace FleetSurvival.Core
     {
         public float Shield { get; }
         public float Hull { get; }
-        public float WeaponEnergyJoules { get; }
+        public float WeaponEnergyJoules => (float)EnergyJoules;
+        internal double EnergyJoules { get; }
         public ShipLifeStatus LifeStatus { get; }
 
-        internal ShipResources(float shield, float hull, float weaponEnergyJoules, ShipLifeStatus lifeStatus)
+        internal ShipResources(float shield, float hull, double weaponEnergyJoules, ShipLifeStatus lifeStatus)
         {
             Shield = shield;
             Hull = hull;
-            WeaponEnergyJoules = weaponEnergyJoules;
+            EnergyJoules = weaponEnergyJoules;
             LifeStatus = lifeStatus;
         }
     }
@@ -80,6 +81,9 @@ namespace FleetSurvival.Core
         public ShipStats Stats { get; }
         public ShipKinematics Kinematics { get; }
         public ShipResources Resources { get; }
+        public double P3WeaponEnergyMJ => Stats.P3Resources != null
+            ? P3ResourceProfile.ToMegajoules(Resources.EnergyJoules)
+            : throw new InvalidOperationException("The legacy ship uses joules.");
 
         internal ShipSnapshot(InstanceId id, ShipSide side, ShipConfiguration configuration, ShipStats stats,
             ShipKinematics kinematics, ShipResources resources)
@@ -112,7 +116,7 @@ namespace FleetSurvival.Core
             this.configuration = configuration;
             this.stats = stats;
             this.kinematics = kinematics;
-            resources = new ShipResources(stats.MaxShield, stats.MaxHull, stats.MaxWeaponEnergyJoules,
+            resources = new ShipResources(stats.MaxShield, stats.MaxHull, stats.EnergyCapacityJoules,
                 ShipLifeStatus.Alive);
         }
 
@@ -128,6 +132,8 @@ namespace FleetSurvival.Core
                 throw new ArgumentOutOfRangeException(nameof(side));
             kinematics.RequireValid(nameof(kinematics));
             var stats = effective ?? ShipStats.Calculate(configuration);
+            if ((configuration.Hull.P3Resources != null) != (stats.P3Resources != null))
+                throw new ArgumentException("Effective resource units must match the hull.", nameof(effective));
 
             return new ShipState(ids.Issue(), side, configuration, stats, kinematics);
         }
@@ -137,10 +143,12 @@ namespace FleetSurvival.Core
         internal void Refit(in ShipStats effective)
         {
             RequireAlive();
+            if ((stats.P3Resources != null) != (effective.P3Resources != null))
+                throw new ArgumentException("Cannot change a ship's resource units.", nameof(effective));
             stats = effective;
             resources = new ShipResources(Math.Min(resources.Shield, stats.MaxShield),
                 Math.Min(resources.Hull, stats.MaxHull),
-                Math.Min(resources.WeaponEnergyJoules, stats.MaxWeaponEnergyJoules), resources.LifeStatus);
+                Math.Min(resources.EnergyJoules, stats.EnergyCapacityJoules), resources.LifeStatus);
         }
 
         public void SetKinematics(ShipKinematics value)
@@ -152,10 +160,19 @@ namespace FleetSurvival.Core
 
         public void SetResources(float shield, float hull, float weaponEnergyJoules, ShipLifeStatus lifeStatus)
         {
+            if (stats.P3Resources != null)
+                throw new InvalidOperationException("P3 resources are managed by the combat simulation.");
+            SetCombatResources(shield, hull, weaponEnergyJoules, lifeStatus);
+        }
+
+        internal void SetCombatResources(float shield, float hull, double weaponEnergyJoules, ShipLifeStatus lifeStatus)
+        {
             RequireAlive();
             CheckResource(shield, stats.MaxShield, nameof(shield));
             CheckResource(hull, stats.MaxHull, nameof(hull));
-            CheckResource(weaponEnergyJoules, stats.MaxWeaponEnergyJoules, nameof(weaponEnergyJoules));
+            if (!double.IsFinite(weaponEnergyJoules) || weaponEnergyJoules < 0d ||
+                weaponEnergyJoules > stats.EnergyCapacityJoules)
+                throw new ArgumentOutOfRangeException(nameof(weaponEnergyJoules));
             if (lifeStatus is not (ShipLifeStatus.Alive or ShipLifeStatus.Destroyed))
                 throw new ArgumentOutOfRangeException(nameof(lifeStatus));
             if ((lifeStatus == ShipLifeStatus.Alive) != (hull > 0f))

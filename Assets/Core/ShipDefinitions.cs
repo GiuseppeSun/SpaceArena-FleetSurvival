@@ -9,6 +9,7 @@ namespace FleetSurvival.Core
         public string DisplayName { get; }
         public float HullCapacity { get; }
         public HullMotion Motion { get; }
+        public P3ResourceProfile P3Resources { get; }
 
         public HullDefinition(DefinitionId id, string displayName, float hullCapacity)
             : this(id, displayName, hullCapacity, null)
@@ -16,6 +17,18 @@ namespace FleetSurvival.Core
         }
 
         public HullDefinition(DefinitionId id, string displayName, float hullCapacity, HullMotion motion)
+            : this(id, displayName, hullCapacity, motion, null)
+        {
+        }
+
+        public HullDefinition(DefinitionId id, string displayName, P3ResourceProfile resources, HullMotion motion)
+            : this(id, displayName, (resources ?? throw new ArgumentNullException(nameof(resources))).MaxHullHP,
+                motion, resources)
+        {
+        }
+
+        private HullDefinition(DefinitionId id, string displayName, float hullCapacity, HullMotion motion,
+            P3ResourceProfile p3Resources)
         {
             id.RequireValid(nameof(id));
             if (string.IsNullOrWhiteSpace(displayName))
@@ -27,6 +40,7 @@ namespace FleetSurvival.Core
             DisplayName = displayName;
             HullCapacity = hullCapacity;
             Motion = motion;
+            P3Resources = p3Resources;
         }
     }
 

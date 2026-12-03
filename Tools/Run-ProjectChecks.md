@@ -16,7 +16,7 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\Tools\Run-Projec
 
 При стандартной установке Unity Hub путь к редактору определяется автоматически. По умолчанию результаты пишутся в `TestResults/ProjectChecks`. Относительный `-OutputPath` разрешается от текущего каталога PowerShell. Каждый запуск получает отдельную папку. Таймаут каждого этапа Unity по умолчанию составляет 30 минут. При необходимости задайте `-TimeoutMinutes`.
 
-В папке запуска находятся `Summary.md`, `Summary.json`, журналы Unity и XML выполненных наборов. Сводка содержит SHA, признак локальных изменений и отдельный список тестов с явным `Ignore`. Сборка использует Win64 Mono Release-профиль `BuildP3B2`. Запускайте `Windows-x64/FleetSurvival.exe` вместе со всем содержимым папки `Windows-x64`. Ключ `-fleet-hulls` открывает диагностический режим корпусов.
+В папке запуска находятся `Summary.md`, `Summary.json`, журналы Unity и XML выполненных наборов. Сводка содержит SHA, признак локальных изменений и отдельный список тестов с явным `Ignore`. Сборка использует Win64 Mono Release-профиль `BuildP3B3`. Запускайте `Windows-x64/FleetSurvival.exe` вместе со всем содержимым папки `Windows-x64`. Ключ `-fleet-hulls` открывает диагностику корпусов и ресурсов.
 
 В режиме `Catalogs` подробная диагностика находится в `Catalogs.log`. [Формат каталогов](../Docs/FleetSurvival/FS-P3-B1-CATALOGS.md).
 
