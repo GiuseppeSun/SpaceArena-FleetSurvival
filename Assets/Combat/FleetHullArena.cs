@@ -211,8 +211,8 @@ namespace FleetSurvival.Combat
                 return;
             }
 
-            const float panelHeight = 208f;
-            GUILayout.BeginArea(new Rect(16, Mathf.Max(82, Screen.height - panelHeight - 60),
+            const float panelHeight = 236f;
+            GUILayout.BeginArea(new Rect(16, Mathf.Max(82, Screen.height - panelHeight - 76),
                 Mathf.Min(650, Screen.width - 32), panelHeight), GUI.skin.box);
             DrawResources(ship);
             GUILayout.Label("I/K вперёд/назад, J/L вбок, U/O вниз/вверх, B тормоз, стрелки и Z/C поворот, H разворот на 180°");
