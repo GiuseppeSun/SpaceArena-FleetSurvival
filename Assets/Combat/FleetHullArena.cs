@@ -208,7 +208,7 @@ namespace FleetSurvival.Combat
                     ship.View.gameObject.SetActive(false);
             }
             if (overview)
-                view.orthographicSize = Mathf.Max(1290, 1130 / view.aspect);
+                view.orthographicSize = armedGuidedShooter >= 0 ? guidedOverviewSize : Mathf.Max(1290, 1130 / view.aspect);
         }
 
         private void OnGUI()

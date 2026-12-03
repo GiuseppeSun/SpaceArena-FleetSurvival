@@ -26,6 +26,7 @@ namespace FleetSurvival.Combat
         private readonly Vector3[] guidedOffsets = new Vector3[5];
         private Vector3 guidedCarrierPosition, guidedTargetVelocity;
         private Vector2 guidedScroll;
+        private float guidedOverviewSize;
         private FlightEnd? lastGuidedEnd;
         private GuidedExplosion? lastGuidedExplosion;
 
@@ -134,12 +135,16 @@ namespace FleetSurvival.Combat
 
         private void FrameGuidedScenario()
         {
-            var start = ships[armedGuidedShooter].Motor.Snapshot.Kinematics.Position;
-            var end = ships[armedGuidedTarget].Motor.Snapshot.Kinematics.Position;
+            var source = ships[armedGuidedShooter];
+            var target = ships[armedGuidedTarget];
+            var start = source.Motor.Snapshot.Kinematics.Position;
+            var end = target.Motor.Snapshot.Kinematics.Position;
             var heading = Vector3.ProjectOnPlane(end - start, Vector3.up);
             var rotation = Quaternion.LookRotation(Vector3.down, heading.sqrMagnitude > 0.001f ? heading : Vector3.forward);
-            float frameHeight = Mathf.Max(1290, 1130 / view.aspect);
-            var focus = (start + end) / 2 - rotation * Vector3.right * (frameHeight * view.aspect * 0.46f);
+            float hullRadius = Mathf.Max(source.Hull.Flight.Size.magnitude, target.Hull.Flight.Size.magnitude) / 2;
+            float sceneRadius = Vector3.Distance(start, end) / 2 + hullRadius;
+            guidedOverviewSize = Mathf.Max(1290, 1130 / view.aspect, sceneRadius * 1.12f);
+            var focus = (start + end) / 2 - rotation * Vector3.right * (guidedOverviewSize * view.aspect * 0.46f);
             view.transform.SetPositionAndRotation(focus + Vector3.up * 4200, rotation);
         }
 
