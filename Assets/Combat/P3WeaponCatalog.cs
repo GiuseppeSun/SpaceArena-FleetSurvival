@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using FleetSurvival.Core;
+using FleetSurvival.Ballistics;
+using FleetSurvival.Movement;
 using static FleetSurvival.Combat.CatalogDocument;
 using static FleetSurvival.Combat.SurvivalCatalog;
 
@@ -13,9 +15,11 @@ namespace FleetSurvival.Combat
     {
         internal readonly double ShotCostMJ, RoundsPerMinute;
         internal readonly float RangeMetres, SpeedMetresPerSecond, ShieldDamageF, HullDamageHP, SpreadDegrees;
+        internal readonly GuidedParameters? Guided;
 
         internal P3WeaponStats(double shotCostMJ, double roundsPerMinute, float rangeMetres,
-            float speedMetresPerSecond, float shieldDamageF, float hullDamageHP, float spreadDegrees = 0)
+            float speedMetresPerSecond, float shieldDamageF, float hullDamageHP, float spreadDegrees = 0,
+            GuidedParameters? guided = null)
         {
             ShotCostMJ = shotCostMJ;
             RoundsPerMinute = roundsPerMinute;
@@ -24,17 +28,21 @@ namespace FleetSurvival.Combat
             ShieldDamageF = shieldDamageF;
             HullDamageHP = hullDamageHP;
             SpreadDegrees = spreadDegrees;
+            Guided = guided;
         }
 
         internal bool IsValid => Positive(ShotCostMJ) && Positive(P3ResourceProfile.ToJoules(ShotCostMJ)) &&
-            Positive(RoundsPerMinute) && Positive(60d / RoundsPerMinute) &&
-            Positive(RangeMetres) && Positive(SpeedMetresPerSecond) &&
+            Positive(RoundsPerMinute) && Positive(60d / RoundsPerMinute / MovementSimulation.StepSeconds) &&
+            Positive(RangeMetres) && (Guided is { } guided
+                ? guided.IsValid && guided.InitialSpeed == SpeedMetresPerSecond && SpreadDegrees == 0
+                : Positive(SpeedMetresPerSecond)) &&
             Nonnegative(ShieldDamageF) && Nonnegative(HullDamageHP) && ValidSpread(SpreadDegrees);
 
         internal bool Matches(P3WeaponStats other) =>
             ShotCostMJ == other.ShotCostMJ && RoundsPerMinute == other.RoundsPerMinute &&
             RangeMetres == other.RangeMetres && SpeedMetresPerSecond == other.SpeedMetresPerSecond &&
-            ShieldDamageF == other.ShieldDamageF && HullDamageHP == other.HullDamageHP && SpreadDegrees == other.SpreadDegrees;
+            ShieldDamageF == other.ShieldDamageF && HullDamageHP == other.HullDamageHP &&
+            SpreadDegrees == other.SpreadDegrees && Nullable.Equals(Guided, other.Guided);
 
         private static bool Positive(double value) => double.IsFinite(value) && value > 0;
         private static bool Nonnegative(float value) => float.IsFinite(value) && value >= 0;
@@ -47,7 +55,14 @@ namespace FleetSurvival.Combat
         internal string Name { get; }
         internal InstallationCalibre Calibre { get; }
         internal P3WeaponStats BaseStats { get; }
-        internal P3TargetClasses Preferences => Calibre switch
+        internal P3TargetClasses Preferences => BaseStats.Guided?.Family switch
+        {
+            GuidedFamily.Missile => P3TargetClasses.F | P3TargetClasses.D | P3TargetClasses.C | P3TargetClasses.U,
+            GuidedFamily.Torpedo => P3TargetClasses.U | P3TargetClasses.O | P3TargetClasses.E | P3TargetClasses.A | P3TargetClasses.Base,
+            _ => CalibrePreferences
+        };
+
+        private P3TargetClasses CalibrePreferences => Calibre switch
         {
             InstallationCalibre.S => P3TargetClasses.F | P3TargetClasses.D | P3TargetClasses.C,
             InstallationCalibre.M => P3TargetClasses.F | P3TargetClasses.D | P3TargetClasses.C | P3TargetClasses.U,

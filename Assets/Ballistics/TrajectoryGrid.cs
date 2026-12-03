@@ -6,10 +6,12 @@ namespace FleetSurvival.Ballistics
 {
     internal sealed class TrajectoryGrid
     {
+        private const long MaxIndexedCellsPerBody = 512;
         readonly Dictionary<int3,int> heads = new();
         int[] stamp, candidates, largeBodies;
         int[] next, bodyIndex;
         int entries, generation, largeCount;
+        int3 minIndexedCell, maxIndexedCell;
         readonly int size;
 
         public TrajectoryGrid(int size,int capacity)
@@ -37,15 +39,20 @@ namespace FleetSurvival.Ballistics
             heads.Clear();
             entries=0;
             largeCount=0;
+            minIndexedCell = new int3(int.MaxValue);
+            maxIndexedCell = new int3(int.MinValue);
             for (int i=0;i<count;i++)
             {
-                // The stationary dreadnought spans thousands of cells. Query its swept AABB directly.
-                if (bodies[i].IsArmedBase)
+                int3 lo=Cell(bodies[i].Min), hi=Cell(bodies[i].Max);
+                var extent = (double3)hi - lo + 1;
+                // Large swept bounds cost more to fill than to test directly on each query.
+                if (bodies[i].IsArmedBase || extent.x * extent.y * extent.z > MaxIndexedCellsPerBody)
                 {
                     largeBodies[largeCount++]=i;
                     continue;
                 }
-                int3 lo=Cell(bodies[i].Min), hi=Cell(bodies[i].Max);
+                minIndexedCell = math.min(minIndexedCell, lo);
+                maxIndexedCell = math.max(maxIndexedCell, hi);
                 for (int x=lo.x;x<=hi.x;x++)
                 for (int y=lo.y;y<=hi.y;y++)
                 for (int z=lo.z;z<=hi.z;z++)
@@ -67,11 +74,7 @@ namespace FleetSurvival.Ballistics
         public int[] Candidates => candidates;
         public int Query(double3 start,double3 end,ref long raw)
         {
-            if (generation==int.MaxValue) { Array.Clear(stamp,0,stamp.Length); generation=0; }
-            generation++;
-            int count=largeCount;
-            Array.Copy(largeBodies,candidates,largeCount);
-            raw+=largeCount;
+            int count = BeginQuery(ref raw);
             var cell=Cell(start);
             double3 delta=end-start;
             int3 step=(int3)math.sign(delta);
@@ -117,6 +120,60 @@ namespace FleetSurvival.Ballistics
             return count;
         }
 
+        internal int QueryBounds(double3 min, double3 max, ref long raw)
+        {
+            int count = BeginQuery(ref raw);
+            var lo = math.max(math.floor(min / size), minIndexedCell);
+            var hi = math.min(math.floor(max / size), maxIndexedCell);
+            if (math.any(lo > hi))
+                return count;
+
+            var span = hi - lo + 1;
+            if (span.x * span.y * span.z > heads.Count)
+            {
+                foreach (var cell in heads)
+                    if (math.all(cell.Key >= lo) && math.all(cell.Key <= hi))
+                        Collect(cell.Value, ref count, ref raw);
+                return count;
+            }
+
+            var first = (int3)lo;
+            var last = (int3)hi;
+            for (int x = first.x; x <= last.x; x++)
+            for (int y = first.y; y <= last.y; y++)
+            for (int z = first.z; z <= last.z; z++)
+                if (heads.TryGetValue(new int3(x, y, z), out int head))
+                    Collect(head, ref count, ref raw);
+
+            return count;
+        }
+
+        private int BeginQuery(ref long raw)
+        {
+            if (generation == int.MaxValue)
+            {
+                Array.Clear(stamp, 0, stamp.Length);
+                generation = 0;
+            }
+            generation++;
+            Array.Copy(largeBodies, candidates, largeCount);
+            raw += largeCount;
+            return largeCount;
+        }
+
+        private void Collect(int item, ref int count, ref long raw)
+        {
+            for (; item != 0; item = next[item - 1])
+            {
+                raw++;
+                int i = bodyIndex[item - 1];
+                if (stamp[i] == generation)
+                    continue;
+                stamp[i] = generation;
+                candidates[count++] = i;
+            }
+        }
+
         void VisitPlanes(int3 cell,int mask,ref int count,ref long raw)
         {
             int subset=mask;
@@ -125,14 +182,7 @@ namespace FleetSurvival.Ballistics
                 var key=cell;
                 for(int k=0;k<3;k++) if((subset&(1<<k))!=0) key[k]--;
                 if(heads.TryGetValue(key,out int item))
-                    for(;item!=0;item=next[item-1])
-                    {
-                        raw++;
-                        int i=bodyIndex[item-1];
-                        if(stamp[i]==generation) continue;
-                        stamp[i]=generation;
-                        candidates[count++]=i;
-                    }
+                    Collect(item, ref count, ref raw);
                 if(subset==0) break;
                 subset=(subset-1)&mask;
             }

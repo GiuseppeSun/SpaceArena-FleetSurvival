@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Collections.Generic;
 using FleetSurvival.Core;
 using Unity.Mathematics;
 
@@ -8,7 +9,8 @@ namespace FleetSurvival.Ballistics
     public struct TickMetrics
     {
         public long Total, Index, Traversal, Broad, Narrow, Update, Raw, Candidates, Exact;
-        public int Hits, Blocked, Expired, Outside;
+        public int Hits, Blocked, Expired, Outside, ReacquireQueries;
+        public long Guidance;
         public double Milliseconds => Millis(Total);
         public static double Millis(long ticks) => ticks*(1000.0/Stopwatch.Frequency);
     }
@@ -22,12 +24,14 @@ namespace FleetSurvival.Ballistics
         readonly TrajectoryGrid grid;
         readonly RunInstanceIds ids;
         readonly bool useGrid;
+        private readonly Dictionary<InstanceId, int> guidedTargets = new();
         readonly bool elasticCapacity, protectOutsideEnemies;
         FlightEnd[] events;
         public FlightEnd[] Events => events;
         public double ArenaRadius { get; }
         public int Count { get; private set; }
         public int EventCount { get; private set; }
+        public int GuidedCount { get; private set; }
         public long Created { get; private set; }
         public long Finished { get; private set; }
         public int Tick { get; private set; }
@@ -124,6 +128,82 @@ namespace FleetSurvival.Ballistics
             return true;
         }
 
+        public bool TryLaunchGuidedBatch(ReadOnlySpan<GuidedLaunch> shots, Span<InstanceId> issued,
+            Func<bool> acceptSpend)
+        {
+            if (shots.IsEmpty || shots.Length > issued.Length || shots.Length > long.MaxValue - ids.LastReserved)
+                return false;
+            foreach (ref readonly var shot in shots)
+                if (!ValidLaunch(shot.Begin()) || !shot.Model.IsValid || !shot.Installation.IsValid ||
+                    !shot.WeaponInstance.IsValid || shot.Barrel < 0 || shot.Calibre is < 0 or > 3 ||
+                    shot.Origin is not (ShotOrigin.Manual or ShotOrigin.Automatic) ||
+                    !shot.OriginalTarget.IsValid || shot.OriginalTarget == shot.Source ||
+                    !shot.Parameters.IsValid || !GuidedParameters.Positive(shot.LaunchRange) ||
+                    !double.IsFinite(shot.ShotCostMJ) || shot.ShotCostMJ <= 0 ||
+                    !double.IsFinite(shot.RoundsPerMinute) || shot.RoundsPerMinute <= 0 ||
+                    !Body.Finite(shot.Direction) || Math.Abs(math.lengthsq(shot.Direction) - 1) > 1e-6 ||
+                    !double.IsFinite(math.lengthsq(shot.Velocity)))
+                    return false;
+            if (!EnsureLaunchCapacity(shots.Length) || !acceptSpend())
+                return false;
+            for (int i = 0; i < shots.Length; i++)
+            {
+                var shot = shots[i].Begin();
+                shot.Guided = new GuidedFlight(shots[i]);
+                issued[i] = AppendLaunch(shot);
+            }
+            GuidedCount += shots.Length;
+            return true;
+        }
+
+        public bool TryGetGuided(InstanceId id, out GuidedSnapshot snapshot)
+        {
+            for (int i = 0; i < Count; i++)
+                if (active[i].Id == id && active[i].IsGuided)
+                {
+                    snapshot = new GuidedSnapshot(active[i]);
+                    return true;
+                }
+            snapshot = default;
+            return false;
+        }
+
+        public void CollectGuidedInSphere(double3 center, double radius, List<GuidedSnapshot> destination)
+        {
+            if (!Body.Finite(center) || !double.IsFinite(radius) || radius < 0)
+                throw new ArgumentOutOfRangeException(nameof(radius));
+            double radiusSquared = radius * radius;
+            for (int i = 0; i < Count; i++)
+                if (active[i].IsGuided && math.distancesq(active[i].Position, center) <= radiusSquared)
+                    destination.Add(new GuidedSnapshot(active[i]));
+        }
+
+        public bool TryDamageGuided(InstanceId id, float hp, out FlightEnd? end)
+        {
+            end = null;
+            if (!id.IsValid || !GuidedParameters.Positive(hp))
+                return false;
+            for (int i = 0; i < Count; i++)
+            {
+                ref var shot = ref active[i];
+                if (shot.Id != id || !shot.IsGuided)
+                    continue;
+                shot.Guided.HP = Math.Max(0, shot.Guided.HP - hp);
+                if (shot.Guided.HP == 0)
+                {
+                    shot.Guided.End = EndReason.Intercepted;
+                    end = new FlightEnd { Shot = shot, Reason = EndReason.Intercepted, Tick = Tick, Time = ContinuousContact.Step };
+                    Count--;
+                    Array.Copy(active, i + 1, active, i, Count - i);
+                    active[Count] = default;
+                    GuidedCount--;
+                    Finished++;
+                }
+                return true;
+            }
+            return false;
+        }
+
         private bool ValidLaunch(in Projectile shot) =>
             shot.Source.IsValid && Body.ValidSide(shot.Side) && Body.Finite(shot.Position) &&
             Body.Finite(shot.Velocity) && math.lengthsq(shot.Position) <= ArenaRadius * ArenaRadius &&
@@ -154,23 +234,44 @@ namespace FleetSurvival.Ballistics
             long start=Stopwatch.GetTimestamp();
             TickMetrics m=default;
             if(useGrid) grid.Build(bodies,bodyCount);
-            m.Index=useGrid?Stopwatch.GetTimestamp()-start:0;
+            if (GuidedCount != 0)
+            {
+                guidedTargets.Clear();
+                for (int i = 0; i < bodyCount; i++)
+                    guidedTargets[bodies[i].Id] = i;
+            }
+            m.Index = useGrid || GuidedCount != 0 ? Stopwatch.GetTimestamp() - start : 0;
             EventCount=0;
             Tick++;
             int kept=0;
             for(int i=0;i<Count;i++)
             {
                 ref var shot=ref active[i];
+                double progressSpeed = 0;
+                double pathLimit = double.PositiveInfinity;
+                double proximity = 0;
+                if (shot.Guided is { } flight)
+                {
+                    long startGuidance = Stopwatch.GetTimestamp();
+                    UpdateGuidance(ref shot, flight, bodies, bodyCount, ref m);
+                    progressSpeed = math.length(shot.Velocity);
+                    double remainingPath = Math.Max(0, (double)flight.Launch.Parameters.MaxPath - flight.Path);
+                    pathLimit = remainingPath == 0 ? 0
+                        : progressSpeed > 0 ? remainingPath / progressSpeed : double.PositiveInfinity;
+                    proximity = flight.Launch.Parameters.ProximityRadius;
+                    m.Guidance += Stopwatch.GetTimestamp() - startGuidance;
+                }
                 double exit=ContinuousContact.ArenaExit(shot.Position,shot.Velocity,ArenaRadius);
-                double limit=Math.Min(ContinuousContact.Step,Math.Min(shot.Lifetime,exit));
+                double limit=Math.Min(ContinuousContact.Step, Math.Min(pathLimit, Math.Min(shot.Lifetime,exit)));
                 var endpoint=shot.Position+shot.Velocity*limit;
-                var min=math.min(shot.Position,endpoint);
-                var max=math.max(shot.Position,endpoint);
+                var min=math.min(shot.Position,endpoint) - proximity;
+                var max=math.max(shot.Position,endpoint) + proximity;
                 long filterStart=Stopwatch.GetTimestamp();
                 int n=bodyCount;
                 if(useGrid)
                 {
-                    n=grid.Query(shot.Position,endpoint,ref m.Raw);
+                    n = proximity > 0 ? grid.QueryBounds(min, max, ref m.Raw)
+                        : grid.Query(shot.Position, endpoint, ref m.Raw);
                     m.Traversal+=Stopwatch.GetTimestamp()-filterStart;
                 }
                 else m.Raw+=n;
@@ -191,6 +292,7 @@ namespace FleetSurvival.Ballistics
                 m.Exact+=exact;
                 int first=-1;
                 double time=double.PositiveInfinity;
+                bool nearestIsProximity = false;
                 for(int j=0;j<exact;j++)
                 {
                     int index=shortlist[j];
@@ -198,25 +300,46 @@ namespace FleetSurvival.Ballistics
                     double t=protectOutsideEnemies && b.Side==ShipSide.Enemy
                         ? ContinuousContact.FirstInsideArena(shot,b,limit,ArenaRadius)
                         : ContinuousContact.First(shot,b,limit);
+                    bool viaProximity = false;
+                    if (proximity > 0 && b.IsOrientedBox && b.Side != shot.Side)
+                    {
+                        m.Exact++;
+                        double near = OrientedBoxContact.First(shot, b, limit, proximity);
+                        if (near < t)
+                        {
+                            t = near;
+                            viaProximity = true;
+                        }
+                    }
                     if(double.IsPositiveInfinity(t)) continue;
-                    if(t<time || (t==time && Before(shot,b,bodies[first],policy))) {first=index;time=t;}
+                    if (t < time || t == time && (nearestIsProximity != viaProximity
+                        ? !viaProximity : Before(shot, b, bodies[first], policy)))
+                    {
+                        first = index;
+                        time = t;
+                        nearestIsProximity = viaProximity;
+                    }
                 }
                 m.Narrow+=Stopwatch.GetTimestamp()-narrowStart;
                 EndReason reason;
                 if(first>=0)
                 {
-                    reason=BlocksShot(shot, bodies[first], policy)?EndReason.Obstacle:EndReason.Hit;
+                    reason = nearestIsProximity ? EndReason.Proximity
+                        : BlocksShot(shot, bodies[first], policy) ? EndReason.Obstacle : EndReason.Hit;
                     if(reason==EndReason.Obstacle) m.Blocked++; else m.Hits++;
                 }
                 else
                 {
                     time=limit;
                     if(shot.Lifetime<=limit) {reason=EndReason.Lifetime;m.Expired++;}
+                    else if(pathLimit<=limit) {reason=EndReason.MaxPath;m.Expired++;}
                     else if(exit<=limit) {reason=EndReason.Boundary;m.Outside++;}
                     else
                     {
                         shot.Position=endpoint;
                         shot.Lifetime-=limit;
+                        if (shot.Guided != null)
+                            shot.Guided.Path += progressSpeed * limit;
                         if(kept!=i) active[kept]=shot;
                         kept++;
                         continue;
@@ -224,10 +347,17 @@ namespace FleetSurvival.Ballistics
                 }
                 shot.Position+=shot.Velocity*time;
                 shot.Lifetime-=time;
+                if (shot.Guided != null)
+                {
+                    shot.Guided.Path += progressSpeed * time;
+                    shot.Guided.End = reason;
+                    GuidedCount--;
+                }
                 Events[EventCount++]=new FlightEnd {Shot=shot,Target=first<0?default:bodies[first].Id,
-                    Reason=reason,Tick=Tick,Time=time,Normal=first>=0 && bodies[first].IsOrientedBox
+                    Reason=reason,Tick=Tick,Time=time,Normal=first>=0 && !nearestIsProximity && bodies[first].IsOrientedBox
                         ? OrientedBoxContact.Normal(shot.Position,bodies[first],time) : default};
             }
+            Array.Clear(active, kept, Count - kept);
             Count=kept;
             Finished+=EventCount;
             Array.Sort(Events,0,EventCount);
@@ -236,9 +366,73 @@ namespace FleetSurvival.Ballistics
             Metrics=m;
         }
 
+        internal int QueryBodyBounds(Body[] bodies, int count, double3 min, double3 max, List<int> result,
+            ref long raw)
+        {
+            result.Clear();
+            int candidates = useGrid ? grid.QueryBounds(min, max, ref raw) : count;
+            if (!useGrid)
+                raw += count;
+            for (int i = 0; i < candidates; i++)
+            {
+                int index = useGrid ? grid.Candidates[i] : i;
+                ref var body = ref bodies[index];
+                if (math.all(body.Min <= max) && math.all(body.Max >= min))
+                    result.Add(index);
+            }
+            return candidates;
+        }
+
+        private void UpdateGuidance(ref Projectile shot, GuidedFlight flight, Body[] bodies, int count, ref TickMetrics metrics)
+        {
+            if (!flight.Target.IsValid)
+                return;
+            if (!guidedTargets.TryGetValue(flight.Target, out int index) || bodies[index].Side == shot.Side ||
+                !bodies[index].IsOrientedBox)
+            {
+                index = -1;
+                if (!flight.ReacquireUsed)
+                {
+                    flight.ReacquireUsed = true;
+                    metrics.ReacquireQueries++;
+                    index = FindReplacement(shot, flight, bodies, count, ref metrics);
+                }
+                flight.Target = index < 0 ? default : bodies[index].Id;
+            }
+            if (index >= 0)
+                flight.Steer(ref shot, bodies[index]);
+        }
+
+        private int FindReplacement(in Projectile shot, GuidedFlight flight, Body[] bodies, int count, ref TickMetrics metrics)
+        {
+            double range = flight.Launch.LaunchRange;
+            double cone = Math.Cos(math.radians((double)flight.Launch.Parameters.ReacquireAngle));
+            int candidates = useGrid ? grid.QueryBounds(shot.Position - range, shot.Position + range, ref metrics.Raw) : count;
+            metrics.Candidates += candidates;
+            if (!useGrid)
+                metrics.Raw += count;
+            double closest = range * range;
+            int first = -1;
+            for (int i = 0; i < candidates; i++)
+            {
+                int index = useGrid ? grid.Candidates[i] : i;
+                ref var body = ref bodies[index];
+                if (body.Side == shot.Side || !body.IsOrientedBox)
+                    continue;
+                var offset = body.Start - shot.Position;
+                double squared = math.lengthsq(offset);
+                if (squared > closest || math.dot(flight.Direction, offset) < (cone - 1e-14) * Math.Sqrt(squared) ||
+                    squared == closest && first >= 0 && body.Id.Value >= bodies[first].Id.Value)
+                    continue;
+                closest = squared;
+                first = index;
+            }
+            return first;
+        }
+
         static bool Before(in Projectile shot,in Body a,in Body b,ContactPolicy policy)
         {
-            if (shot.Ordinary != null)
+            if (shot.Ordinary != null || shot.IsGuided)
             {
                 bool aBlocks=BlocksShot(shot,a,policy), bBlocks=BlocksShot(shot,b,policy);
                 if (aBlocks!=bBlocks) return aBlocks;
