@@ -22,6 +22,22 @@ namespace FleetSurvival.Combat
         internal readonly int Barrels;
         internal readonly float DegreesPerSecond, ConeHalfAngle, AzimuthLimit, MinimumElevation, MaximumElevation;
 
+        internal (DefinitionId Installation, int Slot) SlotId(int slot)
+        {
+            if ((uint)slot >= (uint)Barrels)
+                throw new ArgumentOutOfRangeException(nameof(slot));
+            return (Id, slot);
+        }
+
+        // Temporary diagnostic geometry in metres, relative to the accepted mount frame.
+        internal Vector3 TraversePivot => Kind == InstallationKind.Turret ? Vector3.up * 0.25f : Vector3.zero;
+        internal Vector3 BreechOffset(int slot)
+        {
+            SlotId(slot);
+            return Vector3.right * (slot - (Barrels - 1) * 0.5f) * 1.5f;
+        }
+        internal Vector3 MuzzleOffset(int slot) => BreechOffset(slot) + Vector3.forward * (2f + (int)Calibre);
+
         internal HullInstallation(DefinitionId id, InstallationKind kind, InstallationCalibre calibre,
             Vector3 position, Quaternion orientation, int barrels, float degreesPerSecond, float coneHalfAngle,
             float azimuthLimit, float minimumElevation, float maximumElevation)
