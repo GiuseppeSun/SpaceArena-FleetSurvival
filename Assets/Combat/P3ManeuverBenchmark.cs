@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -20,7 +21,7 @@ namespace FleetSurvival.Combat
             internal int Ordinary, Guided, Plans;
         }
 
-        internal static bool TryRun(string[] args)
+        internal static bool TryStart(MonoBehaviour host, string[] args)
         {
             string count = Read(args, "-fleet-c2-benchmark");
             if (count == null)
@@ -33,8 +34,7 @@ namespace FleetSurvival.Combat
                 int ships = int.Parse(count, CultureInfo.InvariantCulture);
                 if (ships is < 2 or > 200 || ticks is < 100 or > 10000 || name is not ("short" or "long" or "dense" or "ordnance"))
                     throw new ArgumentOutOfRangeException(nameof(args), "Expected 2–200 ships, 100–10000 ticks and a C2 workload.");
-                Run(name, ships, ticks, Read(args, "-fleet-c2-results"));
-                Application.Quit();
+                host.StartCoroutine(Record(name, ships, ticks, Read(args, "-fleet-c2-results")));
             }
             catch (Exception exception)
             {
@@ -44,13 +44,55 @@ namespace FleetSurvival.Combat
             return true;
         }
 
+        private static IEnumerator Record(string name, int count, int ticks, string output)
+        {
+            using var frameBytes = ProfilerRecorder.StartNew(ProfilerCategory.Memory, "GC Allocated In Frame", 4);
+            using var frameCount = ProfilerRecorder.StartNew(ProfilerCategory.Memory, "GC Allocation In Frame Count", 4);
+            yield return null;
+            long heapBefore = GC.GetTotalMemory(false);
+            string report = null;
+            try
+            {
+                report = Run(name, count, ticks, output != null);
+            }
+            catch (Exception exception)
+            {
+                Debug.LogException(exception);
+                Application.Quit(2);
+            }
+            if (report == null)
+                yield break;
+            long heapAfter = GC.GetTotalMemory(false);
+            yield return null;
+            long bytes = frameBytes.Valid && frameBytes.Count > 0 ? frameBytes.LastValue : -1;
+            long allocations = frameCount.Valid && frameCount.Count > 0 ? frameCount.LastValue : -1;
+            var memory = FormattableString.Invariant(
+                $"frameBytes={bytes} frameAllocations={allocations} heapBefore={heapBefore} heapAfter={heapAfter}");
+            if (output != null)
+                report = report.Insert(report.IndexOf("tick,c1_ms", StringComparison.Ordinal), memory + Environment.NewLine);
+            else
+                report += memory + Environment.NewLine;
+            try
+            {
+                Debug.Log(string.Join(Environment.NewLine, report.Split('\n').Take(4)));
+                if (!string.IsNullOrEmpty(output))
+                    File.WriteAllText(output, report);
+                Application.Quit();
+            }
+            catch (Exception exception)
+            {
+                Debug.LogException(exception);
+                Application.Quit(2);
+            }
+        }
+
         private static string Read(string[] args, string name)
         {
             int index = Array.IndexOf(args, name);
             return index >= 0 && index + 1 < args.Length ? args[index + 1] : null;
         }
 
-        private static void Run(string name, int count, int ticks, string output)
+        private static string Run(string name, int count, int ticks, bool includeSamples)
         {
             const int seed = 41;
             using var combat = new CombatRun();
@@ -140,8 +182,7 @@ namespace FleetSurvival.Combat
             message.AppendLine(FormattableString.Invariant($"bytes={allocatedBytes} allocations={allocationCount} collections={collections} tempo={ticks * 0.02 / elapsed:F3}"));
             message.Append(FormattableString.Invariant($"queries={m.Queries} candidates={m.Candidates} exact={m.Exact} threats={m.DetectedThreats} evasions={m.Evasions} avoidance={m.Avoidances} "));
             message.AppendLine(FormattableString.Invariant($"indexMs={Ms(m.IndexTime):F4} queryMs={Ms(m.QueryTime):F4} geometryMs={Ms(m.GeometryTime):F4} planMs={Ms(m.PlanTime):F4} threatMs={Ms(m.ThreatTime):F4} controllerMs={Ms(m.ControllerTime):F4}"));
-            Debug.Log(message.ToString());
-            if (!string.IsNullOrEmpty(output))
+            if (includeSamples)
             {
                 message.AppendLine("tick,c1_ms,c2_ms,physics_ms,bytes,allocations,ordinary,guided,plans");
                 for (int i = 0; i < samples.Length; i++)
@@ -151,8 +192,8 @@ namespace FleetSurvival.Combat
                     long countEvents = allocationCount >= 0 ? row.Allocations : -1;
                     message.AppendLine(FormattableString.Invariant($"{i + 1},{Ms(row.C1):F6},{Ms(row.C2):F6},{Ms(row.Physics):F6},{bytes},{countEvents},{row.Ordinary},{row.Guided},{row.Plans}"));
                 }
-                File.WriteAllText(output, message.ToString());
             }
+            return message.ToString();
         }
 
         private static void LaunchWorkload(ShipMotor[] motors, ProjectileRun flights)

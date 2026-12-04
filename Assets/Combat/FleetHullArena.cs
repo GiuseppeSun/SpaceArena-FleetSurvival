@@ -72,7 +72,7 @@ namespace FleetSurvival.Combat
             int equipmentDemo = Array.IndexOf(args, "-fleet-b9-demo");
             int aiDemo = Array.IndexOf(args, "-fleet-c1-demo");
             int maneuverDemo = Array.IndexOf(args, "-fleet-c2-demo");
-            if (P3ManeuverBenchmark.TryRun(args))
+            if (P3ManeuverBenchmark.TryStart(this, args))
                 return;
             if (maneuverDemo >= 0)
             {
@@ -197,7 +197,9 @@ namespace FleetSurvival.Combat
                 ships[selected].Battery.Piloted = false;
             weaponRun.CancelManual();
             ResetWeaponPanel();
-            ships[selected % ships.Count].Motor.Command = default;
+            var previous = ships[selected % ships.Count];
+            if (weaponRun.Maneuvers == null || previous.Battery.Piloted)
+                previous.Motor.Command = default;
             selected = index;
             heading = null;
             resourceMessage = "";
@@ -264,8 +266,10 @@ namespace FleetSurvival.Combat
                 var manual = MovementArena.ReadCommand(keyboard);
                 if (manual.Rotation != Vector3.zero)
                     heading = null;
-                motor.Command = weaponRun.Ai == null || ships[selected].Battery.Piloted
-                    ? new MovementCommand(manual.Translation, manual.Rotation, manual.Brake, heading) : default;
+                if (weaponRun.Ai == null || ships[selected].Battery.Piloted)
+                    motor.Command = new MovementCommand(manual.Translation, manual.Rotation, manual.Brake, heading);
+                else if (weaponRun.Maneuvers == null)
+                    motor.Command = default;
             }
 
             run.AdvanceFrame(Time.unscaledDeltaTime);

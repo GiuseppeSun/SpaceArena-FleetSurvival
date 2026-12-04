@@ -318,6 +318,35 @@ namespace FleetSurvival.PlayMode.Tests
             Assert.That(battle.Read(own).Threat.IsValid, Is.False);
         }
 
+        [Test]
+        public void C2_FastShotCanBeFoundBeyondAnInstantaneousNeighborRadius()
+        {
+            using var battle = new Battle();
+            var own = battle.Add(FleetHullClass.U, Vector3.zero);
+            var source = battle.Add(FleetHullClass.E, new Vector3(700, 0, -9000), false);
+            var shot = P3ManeuverFixture.LaunchOrdinary(battle.Weapons.Flights, source.Snapshot.Id, ShipSide.Player,
+                ShotOrigin.Manual, new Vector3(0, 0, -8800), Vector3.forward, speed: 22000, range: 12000);
+            battle.Advance(3);
+            Assert.That(battle.Read(own).Threat, Is.EqualTo(shot));
+            Assert.That(battle.Read(own).ThreatTime, Is.InRange(0.3f, 0.4f));
+        }
+
+        [Test]
+        public void C2_GuidedProjectileCanRemainDangerousAfterLosingTarget()
+        {
+            using var battle = new Battle();
+            var own = battle.Add(FleetHullClass.U, new Vector3(70, 0, 0), orientation: Quaternion.Euler(0, 90, 0));
+            var target = battle.Add(FleetHullClass.F, Vector3.forward * 800, false);
+            var source = battle.Add(FleetHullClass.E, new Vector3(800, 0, -3200), false, ShipSide.Enemy);
+            var shot = P3ManeuverFixture.LaunchGuided(battle.Weapons.Flights, source.Snapshot.Id, target.Snapshot.Id,
+                ShipSide.Enemy, new Vector3(0, 0, -225), GuidedFamily.Missile);
+            Assert.That(battle.Combat.QueueP3DiagnosticHit(target.Snapshot.Id, float.MaxValue, float.MaxValue), Is.True);
+            battle.Advance(5);
+            Assert.That(battle.Weapons.Flights.TryGetGuided(shot, out var inertial), Is.True);
+            Assert.That(inertial.IsGuided, Is.False);
+            Assert.That(battle.Read(own).Threat, Is.EqualTo(shot));
+        }
+
         [TestCase((int)P3ModuleCarrier.F, (int)P3ModuleCarrier.A, true)]
         [TestCase((int)P3ModuleCarrier.A, (int)P3ModuleCarrier.F, false)]
         [TestCase((int)P3ModuleCarrier.U, (int)P3ModuleCarrier.U, true)]
