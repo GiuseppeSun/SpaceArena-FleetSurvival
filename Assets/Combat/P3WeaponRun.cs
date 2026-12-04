@@ -80,11 +80,15 @@ namespace FleetSurvival.Combat
         internal P3Volley LastVolley { get; private set; }
         internal ShotOrigin? Pending { get; set; }
         internal bool RepeatAutomatic { get; set; }
+        internal bool TrackAiTarget { get; set; }
+        internal P3InstalledWeapon EquippedWeapon => representative;
+        private readonly Action loadoutChanged;
 
-        internal P3Mount(HullInstallation definition, InstanceId carrier = default)
+        internal P3Mount(HullInstallation definition, InstanceId carrier = default, Action loadoutChanged = null)
         {
             Definition = definition;
             Carrier = carrier;
+            this.loadoutChanged = loadoutChanged;
             slots = new P3InstalledWeapon[definition.Barrels];
         }
 
@@ -104,6 +108,7 @@ namespace FleetSurvival.Combat
 
         internal void ApplyEquipmentStats(P3InstalledWeapon[] prepared)
         {
+            ReportLoadoutChange(prepared);
             _ = Validate(prepared, out representative, out int occupied, out double cost);
             prepared.CopyTo(slots, 0);
             EquippedCount = occupied;
@@ -131,12 +136,23 @@ namespace FleetSurvival.Combat
                         cancellation = P3ShotStatus.InvalidLoadout;
                         break;
                     }
+            ReportLoadoutChange(candidate);
             candidate.CopyTo(slots);
             representative = first;
             EquippedCount = occupied;
             CostMJ = cost;
             Pending = null;
             return true;
+        }
+
+        private void ReportLoadoutChange(ReadOnlySpan<P3InstalledWeapon> candidate)
+        {
+            for (int i = 0; i < slots.Length; i++)
+                if (candidate[i] != slots[i])
+                {
+                    loadoutChanged?.Invoke();
+                    return;
+                }
         }
 
         private bool Validate(ReadOnlySpan<P3InstalledWeapon> candidate, out P3InstalledWeapon first,
@@ -179,10 +195,10 @@ namespace FleetSurvival.Combat
 
         private Vector3? AimPoint(CombatRun combat, in ShipSnapshot source)
         {
-            if (FiringWeapon?.Stats.Guided == null && (!UsesPattern || !LockedTarget.IsValid))
+            if (!TrackAiTarget && FiringWeapon?.Stats.Guided == null && (!UsesPattern || !LockedTarget.IsValid))
                 return Target;
             return combat.TryGetLivingP3Target(LockedTarget, out var target) &&
-                (FiringWeapon?.Stats.Guided == null || target.Side != source.Side)
+                (!TrackAiTarget && FiringWeapon?.Stats.Guided == null || target.Side != source.Side)
                 ? target.Kinematics.Position : null;
         }
 
@@ -323,6 +339,7 @@ namespace FleetSurvival.Combat
         private readonly FleetHullClass? hullClass;
         private bool piloted;
         internal IReadOnlyList<P3Mount> Mounts { get; }
+        internal long LoadoutRevision { get; private set; }
         internal InstanceId Source => motor.Snapshot.Id;
         internal event Action<P3Volley> VolleyFired;
 
@@ -332,9 +349,11 @@ namespace FleetSurvival.Combat
             this.hullClass = hullClass;
             var mounts = new P3Mount[definitions.Count];
             for (int i = 0; i < mounts.Length; i++)
-                mounts[i] = new P3Mount(definitions[i], motor.Snapshot.Id);
+                mounts[i] = new P3Mount(definitions[i], motor.Snapshot.Id, LoadoutChanged);
             Mounts = Array.AsReadOnly(mounts);
         }
+
+        private void LoadoutChanged() => LoadoutRevision++;
 
         internal bool Piloted
         {
@@ -442,6 +461,7 @@ namespace FleetSurvival.Combat
         internal ProjectileRun Flights { get; }
         internal P3FunctionalModules Modules { get; }
         internal P3EquipmentRun Equipment { get; }
+        internal P3AiRun Ai { get; private set; }
         internal event Action FlightsAdvanced;
         internal event Action<P3FlightResult> FlightFinished;
         internal event Action<FlightEnd> GuidedFinished;
@@ -471,6 +491,9 @@ namespace FleetSurvival.Combat
             batteries.Add(battery);
             return battery;
         }
+
+        internal P3AiRun EnableAi(IP3AiBattleRating rating, bool stagger = true) =>
+            Ai ??= new P3AiRun(combat, rating, stagger, batteries);
 
         internal IEnumerable<P3Mount> MountsOn(InstanceId carrier)
         {
@@ -577,11 +600,13 @@ namespace FleetSurvival.Combat
             FlightsAdvanced?.Invoke();
             if (step % P3EquipmentRun.UpdateTicks == 0)
                 Equipment.Tick();
+            Ai?.UpdateStrategic(step);
             if (moduleTick)
                 Modules.Tick(step, bodies, count);
             if (weaponTick)
             {
                 BeginWeaponTick(count);
+                Ai?.UpdateLocal(step);
                 foreach (var battery in batteries)
                     battery.Tick(combat, this, step, ref spread);
                 WriteWeaponMetrics(ref metrics);
@@ -657,6 +682,7 @@ namespace FleetSurvival.Combat
             combat.StepCompleted -= PublishFinished;
             Modules.Dispose();
             Equipment.Dispose();
+            Ai?.Dispose();
             if (combat.Equipment == Equipment)
                 combat.Equipment = null;
         }
