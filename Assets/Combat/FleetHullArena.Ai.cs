@@ -53,6 +53,15 @@ namespace FleetSurvival.Combat
 
         private static FleetHull[] ConcentrationHulls(FleetHull hull) => Enumerable.Repeat(hull, 8).ToArray();
 
+        private float AiOverviewSize => currentAiDemo == "concentration" ? 5000 : 3600;
+
+        private void FrameAiScenario()
+        {
+            float z = currentAiDemo == "concentration" ? 4250 : -200;
+            var center = new Vector3(-AiOverviewSize * view.aspect * 0.53f, 9000, z);
+            view.transform.SetPositionAndRotation(center, Quaternion.LookRotation(Vector3.down, Vector3.forward));
+        }
+
         private static ShipSide AiDemoSide(int index, string demo) =>
             (demo == "concentration" ? index >= 6 : index is 1 or 2 or 5) ? ShipSide.Enemy : ShipSide.Player;
 
@@ -111,11 +120,14 @@ namespace FleetSurvival.Combat
             Select(focus);
             var selectedShip = ships[focus].Motor.Snapshot;
             if (currentAiDemo == "retreat")
+            {
+                StepGuided(25);
                 run.TrySetDiagnosticP3Shield(selectedShip.Id, selectedShip.Stats.MaxShield * 0.2f);
+            }
             if (mixed)
                 ai.SetForcedAttackTarget(selectedShip.Id, ships[5].Motor.Snapshot.Id);
 
-            StepGuided(50);
+            StepGuided(currentAiDemo == "retreat" ? 25 : 50);
             Overview();
             showEquipment = showModules = showFire = showWeapons = showBallistics = showGuided = false;
             showAi = true;
@@ -191,6 +203,8 @@ namespace FleetSurvival.Combat
             GUILayout.EndScrollView();
             GUILayout.EndArea();
 
+            if (state != null)
+                DrawAiIntent(state.Intent, ship.Kinematics.Position);
             if (restart != null)
                 StartAiDemo(restart);
         }
@@ -222,12 +236,6 @@ namespace FleetSurvival.Combat
             var orientation = state.Intent.PreferredOrientation;
             GUILayout.Label($"Направление отхода {direction.ToString("F2")}" +
                 $" · предпочтительный курс {(orientation.HasValue ? (orientation.Value * Vector3.forward).ToString("F2") : "—")}");
-            if (direction != Vector3.zero)
-                DrawBarrelSegment(ship.Kinematics.Position, ship.Kinematics.Position + direction * 850, Color.yellow, 4);
-            if (orientation.HasValue)
-                DrawBarrelSegment(ship.Kinematics.Position, ship.Kinematics.Position +
-                    (orientation.Value * Vector3.forward) * 700, Color.cyan, 3);
-
             GUILayout.Label($"Следующие тики · ресурсы {state.NextResource}, поиск {state.NextSearch}, " +
                 $"переоценка {state.NextReassessment}, оружие {state.NextLocal}");
             foreach (var entry in ships)
@@ -246,6 +254,14 @@ namespace FleetSurvival.Combat
                     $" · {mount.EquippedWeapon?.Stats.RangeMetres.ToString("G5") ?? "—"} м · {AiName(state.LocalTargets[i].Target)}" +
                     $" · {mount.Phase(run.Movement.StepNumber)}");
             }
+        }
+
+        private void DrawAiIntent(in P3AiIntent intent, Vector3 position)
+        {
+            if (intent.RetreatDirection != Vector3.zero)
+                DrawBarrelSegment(position, position + intent.RetreatDirection * 850, Color.yellow, 4);
+            if (intent.PreferredOrientation is { } orientation)
+                DrawBarrelSegment(position, position + (orientation * Vector3.forward) * 700, Color.cyan, 3);
         }
 
         private void DrawAiControls(Entry entry, P3AiSnapshot state, in ShipSnapshot ship, P3AiRun ai)
