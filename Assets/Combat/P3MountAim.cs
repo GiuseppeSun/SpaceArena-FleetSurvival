@@ -60,8 +60,13 @@ namespace FleetSurvival.Combat
 
             var origin = hull.transform.InverseTransformPoint(start) - hull.center;
             var delta = hull.transform.InverseTransformVector(end - start);
+            return BlockedLocal(origin, delta, hull.size * 0.5f);
+        }
+
+        internal static bool BlockedLocal(Vector3 origin, Vector3 delta, Vector3 halfSize)
+        {
             // Ignore surface contact within 1 mm and test the open interior of the actual oriented B2 box.
-            var half = hull.size * 0.5f - Vector3.one * 0.001f;
+            var half = halfSize - Vector3.one * 0.001f;
             float entry = 0f, exit = 1f;
             for (int axis = 0; axis < 3; axis++)
             {

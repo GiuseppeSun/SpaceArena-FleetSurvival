@@ -216,6 +216,33 @@ namespace FleetSurvival.Combat
             return true;
         }
 
+        internal void CaptureAiContacts(List<P3AiContact> contacts)
+        {
+            contacts.Clear();
+            foreach (var ship in ships.Values)
+            {
+                if (!ship.UsesP3Resources || !ship.Alive || ship.Motor.HullCollider is not BoxCollider box)
+                    continue;
+                var snapshot = ship.Motor.Snapshot;
+                bool stationary = ship.Motor.Stationary || snapshot.Id == ProtectedBase;
+                if (stationary || ship.FleetClass.HasValue)
+                    contacts.Add(new P3AiContact(snapshot, stationary ? P3ModuleCarrier.Base :
+                        (P3ModuleCarrier)ship.FleetClass.Value, box.center, box.size * 0.5f));
+            }
+        }
+
+        internal bool TrySetDiagnosticP3Shield(InstanceId id, float shield)
+        {
+            if (!TryGetLivingP3Target(id, out var snapshot) || !Nonnegative(shield) || shield > snapshot.Stats.MaxShield)
+                return false;
+            var ship = ships[id.Value];
+            var resources = snapshot.Resources;
+            ship.Motor.State.SetCombatResources(shield, resources.ExactHull, resources.EnergyJoules, resources.LifeStatus);
+            ship.LastDamageStep = ship.ShieldRecoveryAnchorStep = Movement.StepNumber;
+            ship.ShieldAtAnchor = shield;
+            return true;
+        }
+
         internal bool TryGetRepairTarget(InstanceId source, ShipSide side, InstanceId target, out ShipSnapshot snapshot)
         {
             snapshot = default;

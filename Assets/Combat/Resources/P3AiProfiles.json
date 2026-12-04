@@ -1,0 +1,52 @@
+{
+  "profiles": [
+    {
+      "id": "ai.c1.attack-run",
+      "behavior": "AttackRun",
+      "classes": [
+        "F",
+        "D",
+        "C",
+        "U"
+      ],
+      "calibreRule": "LargestInstalled",
+      "priorities": [],
+      "rangeFactor": 0.9,
+      "shieldExit": 0.2,
+      "shieldReturn": 0.8,
+      "energyExit": 0.1,
+      "energyReturn": 0.6,
+      "searchSeconds": 0.5,
+      "reassessSeconds": 1,
+      "hysteresis": 0.25,
+      "concentration": 2,
+      "threatCount": 4,
+      "threatRadius": 12000,
+      "minimumThreatDistance": 20
+    },
+    {
+      "id": "ai.c1.positional",
+      "behavior": "Positional",
+      "classes": [
+        "U",
+        "O",
+        "E",
+        "A"
+      ],
+      "calibreRule": "LargestInstalled",
+      "priorities": [],
+      "rangeFactor": 0.9,
+      "shieldExit": 0.2,
+      "shieldReturn": 0.8,
+      "energyExit": 0.1,
+      "energyReturn": 0.6,
+      "searchSeconds": 0.5,
+      "reassessSeconds": 1,
+      "hysteresis": 0.25,
+      "concentration": 2,
+      "threatCount": 4,
+      "threatRadius": 12000,
+      "minimumThreatDistance": 20
+    }
+  ]
+}
