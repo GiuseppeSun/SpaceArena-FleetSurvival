@@ -278,10 +278,30 @@ namespace FleetSurvival.PlayMode.Tests
                 ShipSide.Enemy, new Vector3(-35, 0, -960), family);
             battle.Advance(10);
             Assert.That(battle.Read(own).Threat, Is.EqualTo(id));
-            Assert.That(battle.Weapons.Flights.TryDamageGuided(id, 50, out var end), Is.True);
-            Assert.That(end?.Reason, Is.EqualTo(EndReason.Intercepted));
-            battle.Advance(1);
+            var pd = SurvivalCatalog.Stock.EquipmentModules.Find(new DefinitionId("module.b7.test.pd.1x1"));
+            Assert.That(battle.Weapons.Equipment.TryApplyDiagnostic(own.Snapshot.Id,
+                new[] { new P3EquipmentPlacement(default, pd, Vector2Int.zero, 0) }, out var error), Is.True, error);
+            EndReason? reason = null;
+            battle.Weapons.GuidedFinished += end => { if (end.Shot.Id == id) reason = end.Reason; };
+            for (int tick = 0; tick < 60 && !reason.HasValue; tick++)
+                battle.Advance(1);
+            Assert.That(reason, Is.EqualTo(EndReason.Intercepted));
             Assert.That(battle.Read(own).Threat.IsValid, Is.False);
+        }
+
+        [Test]
+        public void C2_TorpedoAimedAtDifferentHullIsDetectedThroughSplash()
+        {
+            using var battle = new Battle();
+            var own = battle.Add(FleetHullClass.U, Vector3.zero);
+            var source = battle.Add(FleetHullClass.E, new Vector3(800, 0, -3200), false, ShipSide.Enemy);
+            var other = battle.Add(FleetHullClass.F, new Vector3(105, 0, 40), false);
+            var id = P3ManeuverFixture.LaunchGuided(battle.Weapons.Flights, source.Snapshot.Id, other.Snapshot.Id,
+                ShipSide.Enemy, new Vector3(105, 0, -975), GuidedFamily.Torpedo);
+            battle.Advance(10);
+            Assert.That(battle.Weapons.Flights.TryGetGuided(id, out var torpedo), Is.True);
+            Assert.That(torpedo.Target, Is.EqualTo(other.Snapshot.Id));
+            Assert.That(battle.Read(own).Threat, Is.EqualTo(id));
         }
 
         [Test]
@@ -487,6 +507,56 @@ namespace FleetSurvival.PlayMode.Tests
             Assert.That(Vector3.Distance(slow.Pose.Position, fast.Pose.Position), Is.LessThan(0.01f));
             Assert.That(slow.Plans, Is.EqualTo(fast.Plans));
             Assert.That(slow.Plans, Is.InRange(50, 54));
+        }
+
+        [Test]
+        public void C2_DistributedPlansApplyToIndependentHullsAndSwitchForcedTarget()
+        {
+            using var battle = new Battle();
+            var first = battle.Add(FleetHullClass.F, Vector3.left * 900);
+            var second = battle.Add(FleetHullClass.U, Vector3.right * 900);
+            var targets = new[]
+            {
+                battle.Add(FleetHullClass.O, Vector3.forward * 2500, false, ShipSide.Enemy),
+                battle.Add(FleetHullClass.E, Vector3.back * 2900, false, ShipSide.Enemy)
+            };
+            battle.Ai.SetForcedAttackTarget(first.Snapshot.Id, targets[0].Snapshot.Id);
+            battle.Ai.SetForcedAttackTarget(second.Snapshot.Id, targets[1].Snapshot.Id);
+            battle.Advance(50);
+            var a = battle.Read(first);
+            var b = battle.Read(second);
+            Assert.That(a.Target, Is.EqualTo(targets[0].Snapshot.Id));
+            Assert.That(b.Target, Is.EqualTo(targets[1].Snapshot.Id));
+            Assert.That(a.NextPlan, Is.Not.EqualTo(b.NextPlan));
+            var velocity = first.Snapshot.Kinematics.LinearVelocity;
+            battle.Ai.SetForcedAttackTarget(first.Snapshot.Id, targets[1].Snapshot.Id);
+            battle.Advance(1);
+            Assert.That(battle.Read(first).Target, Is.EqualTo(targets[1].Snapshot.Id));
+            Assert.That(Vector3.Distance(velocity, first.Snapshot.Kinematics.LinearVelocity), Is.LessThan(15));
+            Assert.That(battle.Combat.QueueP3DiagnosticHit(targets[1].Snapshot.Id, float.MaxValue, float.MaxValue), Is.True);
+            battle.Advance(1);
+            Assert.That(battle.Read(first).Target, Is.Not.EqualTo(targets[1].Snapshot.Id));
+            Assert.That(battle.Read(second).Target, Is.Not.EqualTo(targets[1].Snapshot.Id));
+        }
+
+        [Test]
+        public void C2_PositioningAndResourceRetreatKeepB4AutomaticWeaponsAvailable()
+        {
+            using var battle = new Battle();
+            var own = battle.Add(FleetHullClass.U, Vector3.zero, armed: true, range: 1200);
+            var target = battle.Add(FleetHullClass.O, Vector3.forward * 1350, false, ShipSide.Enemy);
+            battle.Ai.SetForcedAttackTarget(own.Snapshot.Id, target.Snapshot.Id);
+            battle.Combat.TrySetDiagnosticP3Shield(own.Snapshot.Id, 0);
+            battle.Advance(45);
+            var retreat = battle.Read(own);
+            Assert.That(retreat.Mode, Is.EqualTo(P3AiMode.Retreat));
+            Assert.That(retreat.Applied.Heading.HasValue, Is.True);
+            Assert.That(Vector3.Dot(retreat.Applied.Heading.Value * Vector3.forward, retreat.Applied.Velocity), Is.Negative);
+            Assert.That(battle.Weapons.Flights.Created, Is.Positive);
+            battle.Combat.TrySetDiagnosticP3Shield(own.Snapshot.Id, own.Snapshot.Stats.MaxShield);
+            battle.Advance(10);
+            Assert.That(battle.Read(own).Mode, Is.EqualTo(P3AiMode.Combat));
+            Assert.That(battle.Read(own).Target, Is.EqualTo(retreat.Target));
         }
     }
 }

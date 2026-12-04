@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using FleetSurvival.Ballistics;
 using FleetSurvival.Core;
 using UnityEngine;
@@ -21,12 +22,14 @@ namespace FleetSurvival.Combat
         private bool showManeuvers;
         private Vector2 maneuverScroll;
         private readonly List<Vector3> maneuverThreatPath = new();
+        private string maneuverNote;
 
         private void StartManeuverDemo(string name)
         {
-            if (Array.IndexOf(ManeuverDemos, name) < 0 && name is not ("evasion-control" or "evasion-safe" or "evasion-late"))
+            if (Array.IndexOf(ManeuverDemos, name) < 0 && name is not ("attack-edge" or "evasion-control" or "evasion-safe" or "evasion-late"))
                 name = "attack-run";
             currentManeuverDemo = name;
+            maneuverNote = "";
             if (name == "mixed")
             {
                 StartAiDemo("mixed");
@@ -116,6 +119,8 @@ namespace FleetSurvival.Combat
             if (GUILayout.Button("50 физических тиков")) StepGuided(50);
             if (GUILayout.Button("Сброс сценария")) start = currentManeuverDemo;
             GUILayout.EndHorizontal();
+            if (currentManeuverDemo == "guided" && GUILayout.Button("Развернуть ПРО на выбранном корпусе"))
+                AddManeuverDefense(ship.Id);
 
             GUILayout.Label($"Боевые манёвры · {currentManeuverDemo} · seed {diagnosticSeed} · тик {run.Movement.StepNumber}");
             if (maneuvers.TryCapture(ship.Id, out var state))
@@ -146,10 +151,30 @@ namespace FleetSurvival.Combat
             }
             else
                 GUILayout.Label("Этот корпус вне автоматического управления C2.");
+            if (!string.IsNullOrEmpty(maneuverNote))
+                GUILayout.Label(maneuverNote);
             GUILayout.EndScrollView();
             GUILayout.EndArea();
             if (start != null)
                 StartManeuverDemo(start);
+        }
+
+        private void AddManeuverDefense(InstanceId id)
+        {
+            var equipment = weaponRun.Equipment;
+            var current = equipment.Read(id);
+            if (current == null)
+                return;
+            var model = SurvivalCatalog.Stock.EquipmentModules.Find(new DefinitionId("module.b7.test.pd.1x1"));
+            var draft = current.Grid.Placements.ToList();
+            if (draft.Any(placement => placement.Model == model))
+            {
+                maneuverNote = "ПРО уже развёрнута.";
+                return;
+            }
+            draft.Add(new P3EquipmentPlacement(default, model, Vector2Int.zero, 0));
+            if (equipment.TryApplyDiagnostic(id, draft, out maneuverNote))
+                maneuverNote = "ПРО развёрнута. Перехват произойдёт при входе боеприпаса в рабочую дальность.";
         }
 
         private void DrawManeuverVectors(in ShipSnapshot ship, in P3ManeuverSnapshot state, Vector3 desired)

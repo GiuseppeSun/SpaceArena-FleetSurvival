@@ -30,6 +30,11 @@ namespace FleetSurvival.Combat
                 new(FleetHullClass.C, new(850, 0, -3400)),
                 new(FleetHullClass.A, Vector3.zero, false, ShipSide.Enemy, new Vector3(12, 0, 0), 90)
             },
+            "attack-edge" => new P3ManeuverFixture[]
+            {
+                new(FleetHullClass.F, new(0, 0, 20600), speed: new Vector3(0, 0, 250)),
+                new(FleetHullClass.E, new(0, 0, 23700), false, ShipSide.Enemy)
+            },
             "orbit" => new P3ManeuverFixture[]
             {
                 new(FleetHullClass.O, new(-3000, 550, -4700), speed: new Vector3(20, 6, 0), yaw: -35),

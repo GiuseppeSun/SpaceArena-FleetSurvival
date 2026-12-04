@@ -8,6 +8,7 @@ $RunDirectory = (Resolve-Path -LiteralPath $RunDirectory).Path
 $player = Join-Path $RunDirectory 'Windows-x64/FleetSurvival.exe'
 $cases = [ordered]@{
     'attack-run' = 'mode=Combat, priority=\w+, threat=0'
+    'attack-edge' = 'mode=Combat, priority=\w+, threat=0'
     'orbit' = 'mode=Combat, priority=\w+, threat=0'
     'retreat' = 'mode=Retreat, priority=\w+, threat=0'
     'avoidance' = 'mode=Combat, priority=Navigation, threat=0'
@@ -28,7 +29,8 @@ $results = foreach ($scenario in $cases.Keys) {
     foreach ($path in @($log, $image)) {
         if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path }
     }
-    $process = Start-Process -FilePath $player -WorkingDirectory (Split-Path -Parent $player) -WindowStyle Hidden `
+    $windowStyle = if ($Screenshots) { 'Normal' } else { 'Hidden' }
+    $process = Start-Process -FilePath $player -WorkingDirectory (Split-Path -Parent $player) -WindowStyle $windowStyle `
         -ArgumentList $arguments -PassThru
     try {
         $deadline = [DateTime]::UtcNow.AddSeconds(35)
