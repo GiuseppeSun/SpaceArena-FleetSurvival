@@ -231,6 +231,13 @@ namespace FleetSurvival.Combat
             }
         }
 
+        internal void ApplyManeuverCommand(InstanceId id, in MovementCommand command)
+        {
+            if (ships.TryGetValue(id.Value, out var participant) && participant.Alive && !participant.Motor.Stationary &&
+                id != ProtectedBase)
+                participant.Motor.Command = command;
+        }
+
         internal bool TrySetDiagnosticP3Shield(InstanceId id, float shield)
         {
             if (!TryGetLivingP3Target(id, out var snapshot) || !Nonnegative(shield) || shield > snapshot.Stats.MaxShield)

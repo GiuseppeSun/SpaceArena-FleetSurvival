@@ -444,6 +444,12 @@ namespace FleetSurvival.Ballistics
         private static bool SkipsAlly(in Projectile shot, in Body body, ContactPolicy policy)
             => SkipsAlly(shot.Side, shot.Origin, body, policy);
 
+        internal static bool CanContactP3(in Projectile shot, in Body body) =>
+            shot.Source != body.Id && !SkipsAlly(shot, body, ContactPolicy.Ordinary);
+
+        internal static bool CanDamageP3Direct(in Projectile shot, in Body body) =>
+            CanContactP3(shot, body) && !BlocksShot(shot, body, ContactPolicy.Ordinary);
+
         private static bool SkipsAlly(ShipSide side, ShotOrigin origin, in Body body, ContactPolicy policy)
         {
             if (body.IsBox || body.Side != side)

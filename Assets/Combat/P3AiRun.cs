@@ -107,6 +107,22 @@ namespace FleetSurvival.Combat
             return false;
         }
 
+        internal bool TryGetMotionContext(InstanceId carrier, out P3AiBehavior behavior,
+            out P3AiRetreatReason retreatReason, out bool manual)
+        {
+            if (states.TryGetValue(carrier.Value, out var state))
+            {
+                behavior = state.Profile.Behavior;
+                retreatReason = state.RetreatReason;
+                manual = state.Battery.Piloted;
+                return true;
+            }
+            behavior = default;
+            retreatReason = default;
+            manual = false;
+            return false;
+        }
+
         internal P3AiSnapshot Capture(InstanceId carrier)
         {
             if (!states.TryGetValue(carrier.Value, out var state))

@@ -462,6 +462,7 @@ namespace FleetSurvival.Combat
         internal P3FunctionalModules Modules { get; }
         internal P3EquipmentRun Equipment { get; }
         internal P3AiRun Ai { get; private set; }
+        internal P3ManeuverRun Maneuvers { get; private set; }
         internal event Action FlightsAdvanced;
         internal event Action<P3FlightResult> FlightFinished;
         internal event Action<FlightEnd> GuidedFinished;
@@ -494,6 +495,10 @@ namespace FleetSurvival.Combat
 
         internal P3AiRun EnableAi(IP3AiBattleRating rating, bool stagger = true) =>
             Ai ??= new P3AiRun(combat, rating, stagger, batteries);
+
+        internal P3ManeuverRun EnableManeuvers(int seed, bool stagger = true, bool evasion = true, bool exhaustive = false) =>
+            Maneuvers ??= new P3ManeuverRun(combat, Ai ?? throw new InvalidOperationException("Configure P3 AI first."),
+                Flights, seed, stagger, evasion, exhaustive);
 
         internal IEnumerable<P3Mount> MountsOn(InstanceId carrier)
         {
@@ -682,6 +687,7 @@ namespace FleetSurvival.Combat
             combat.StepCompleted -= PublishFinished;
             Modules.Dispose();
             Equipment.Dispose();
+            Maneuvers?.Dispose();
             Ai?.Dispose();
             if (combat.Equipment == Equipment)
                 combat.Equipment = null;
