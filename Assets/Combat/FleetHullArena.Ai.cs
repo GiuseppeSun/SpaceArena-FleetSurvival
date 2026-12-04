@@ -228,7 +228,7 @@ namespace FleetSurvival.Combat
                 DrawBarrelSegment(ship.Kinematics.Position, ship.Kinematics.Position +
                     (orientation.Value * Vector3.forward) * 700, Color.cyan, 3);
 
-            GUILayout.Label($"Следующие тики: ресурсы {state.NextResource}, поиск {state.NextSearch}, " +
+            GUILayout.Label($"Следующие тики · ресурсы {state.NextResource}, поиск {state.NextSearch}, " +
                 $"переоценка {state.NextReassessment}, оружие {state.NextLocal}");
             foreach (var entry in ships)
             {
@@ -312,6 +312,7 @@ namespace FleetSurvival.Combat
         private bool SetAiResources(in ShipSnapshot ship)
         {
             if (!TryNumber(aiShield, out double shield) || !TryNumber(aiEnergy, out double energy) ||
+                !double.IsFinite(shield) || !double.IsFinite(energy) ||
                 shield < 0 || shield > ship.Stats.MaxShield || energy < 0 ||
                 energy > ship.Stats.P3Resources.MaxWeaponEnergyMJ)
                 return false;
