@@ -123,13 +123,17 @@ namespace FleetSurvival.Combat
                 AddManeuverDefense(ship.Id);
 
             GUILayout.Label($"Боевые манёвры · {currentManeuverDemo} · seed {diagnosticSeed} · тик {run.Movement.StepNumber}");
-            if (maneuvers.TryCapture(ship.Id, out var state))
+            bool captured = maneuvers.TryCapture(ship.Id, out var state);
+            var desired = Vector3.zero;
+            if (captured)
             {
                 var speed = ship.Kinematics.LinearVelocity;
                 var motion = ship.Stats.Motion;
                 var flight = motion.Flight;
-                var desired = P3ManeuverFlight.Limit(state.Applied.Velocity, ship.Kinematics.Orientation, flight);
-                GUILayout.Label($"{state.Behavior} · {state.Phase} · циклы {state.Cycles} · цель {AiName(state.Target)}");
+                desired = P3ManeuverFlight.Limit(state.Applied.Velocity, ship.Kinematics.Orientation, flight);
+                var tactic = state.Behavior == P3AiBehavior.AttackRun ? $"{state.Phase} · циклы {state.Cycles}" :
+                    state.OrbitActive ? "Орбитальное движение" : state.Target.IsValid ? "Сближение" : "Ожидание цели";
+                GUILayout.Label($"{state.Behavior} · {tactic} · цель {AiName(state.Target)}");
                 GUILayout.Label($"{state.Mode} · {state.Priority} · {state.Reason}");
                 GUILayout.Label($"Дистанция {state.Distance:F0} м · рабочая {state.Range:F0} м · выход {state.ExitDistance:F0} м");
                 GUILayout.Label($"Скорость {speed.magnitude:F1} → {desired.magnitude:F1} м/с · " +
@@ -147,7 +151,6 @@ namespace FleetSurvival.Combat
                         LoadAiInputs(aiState, ship);
                     DrawAiControls(entry, aiState, ship, weaponRun.Ai);
                 }
-                DrawManeuverVectors(ship, state, desired);
             }
             else
                 GUILayout.Label("Этот корпус вне автоматического управления C2.");
@@ -155,6 +158,8 @@ namespace FleetSurvival.Combat
                 GUILayout.Label(maneuverNote);
             GUILayout.EndScrollView();
             GUILayout.EndArea();
+            if (captured)
+                DrawManeuverVectors(ship, state, desired);
             if (start != null)
                 StartManeuverDemo(start);
         }

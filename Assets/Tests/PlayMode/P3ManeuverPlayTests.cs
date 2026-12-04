@@ -215,8 +215,26 @@ namespace FleetSurvival.PlayMode.Tests
             Assert.That(Mathf.Abs(Vector3.Dot(plane, Vector3.up)), Is.LessThan(0.999f));
             var snapshot = battle.Read(own);
             Assert.That(snapshot.Applied.Heading.HasValue, Is.True);
+            Assert.That(snapshot.RangeUnreachable, Is.False);
             Assert.That(Mathf.Abs(Vector3.Dot((snapshot.Applied.Heading.Value * Vector3.forward), snapshot.Applied.Velocity.normalized)),
                 Is.LessThan(0.9f));
+        }
+
+        [Test]
+        public void C2_FasterDisengagingTargetReportsUnattainableOrbitAndKeepsPursuing()
+        {
+            using var battle = new Battle();
+            var own = battle.Add(FleetHullClass.O, Vector3.zero, range: 1200);
+            var target = battle.Add(FleetHullClass.F, Vector3.forward * 2200, false, ShipSide.Enemy,
+                Vector3.forward * 400);
+            target.Command = new MovementCommand(Vector3.forward, Vector3.zero);
+            battle.Advance(10);
+            var state = battle.Read(own);
+            Assert.That(state.RangeUnreachable, Is.True);
+            Assert.That(state.Target, Is.EqualTo(target.Snapshot.Id));
+            Assert.That(Vector3.Dot(state.Applied.Velocity, Vector3.forward), Is.Positive);
+            Assert.That(P3ManeuverFlight.Limit(state.Applied.Velocity, own.Snapshot.Kinematics.Orientation,
+                own.Snapshot.Stats.Motion.Flight).magnitude, Is.LessThanOrEqualTo(110.01f));
         }
 
         [TestCase((int)InstallationCalibre.S, 0, 3500, false)]

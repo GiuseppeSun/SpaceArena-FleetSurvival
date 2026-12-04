@@ -254,8 +254,8 @@ namespace FleetSurvival.Combat
                 tangentLimit = Mathf.Min(tangentLimit, range * own.Ship.Stats.Motion.MaxAngularSpeed * 0.8f);
             state.OrbitActive = blend > 0.5f;
             var velocity = target.Pose.LinearVelocity + tangent * (tangentLimit * 0.78f * blend) + radial * correction;
-            var limited = P3ManeuverFlight.Limit(velocity, pose.Orientation, flight);
-            if ((velocity - limited).sqrMagnitude > 1f && Vector3.Dot(velocity - limited, -radial) > 1f)
+            float fastestDirection = Mathf.Max(flight.ForwardSpeed, Mathf.Max(flight.LateralSpeed, flight.ReverseSpeed));
+            if (error < 0 && Vector3.Dot(target.Pose.LinearVelocity, -radial) > fastestDirection)
                 state.RangeUnreachable = true;
             return new P3MotionIntent(velocity, preferred ?? P3ManeuverFlight.Heading(-radial, pose.Orientation));
         }
