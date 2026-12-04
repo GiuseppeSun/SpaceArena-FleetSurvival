@@ -226,8 +226,7 @@ namespace FleetSurvival.Combat
                 var other = bodies[i];
                 if (other.Id == own.Id || !Responsible(own.Class, other.Class))
                     continue;
-                metrics.Exact++;
-                float time = FirstContact(own, other, intent);
+                float time = FirstContact(own, other, intent, ref metrics.Exact);
                 if (time < first || time == first && time < float.PositiveInfinity && other.Id.Value < result.Id.Value)
                 {
                     first = time;
@@ -269,6 +268,13 @@ namespace FleetSurvival.Combat
 
         internal static float FirstContact(in P3NavigationHull own, in P3NavigationHull other, in P3MotionIntent intent)
         {
+            long exact = 0;
+            return FirstContact(own, other, intent, ref exact);
+        }
+
+        private static float FirstContact(in P3NavigationHull own, in P3NavigationHull other, in P3MotionIntent intent,
+            ref long exact)
+        {
             var a = own.Pose;
             var b = other.Pose;
             float radius = own.Radius + other.Radius + 2 * Margin;
@@ -283,11 +289,19 @@ namespace FleetSurvival.Combat
             {
                 float time = i * length;
                 var end = a.Position + P3ManeuverFlight.Travel(own.Ship, intent, time + length);
+                var beginOffset = b.Position + b.LinearVelocity * time - start;
+                var endOffset = b.Position + b.LinearVelocity * (time + length) - end;
+                if (!P3ManeuverFlight.SweptRadius(beginOffset, endOffset, radius))
+                {
+                    start = end;
+                    continue;
+                }
                 var rotationA = P3ManeuverFlight.OrientationAt(a, time + length * 0.5f);
                 var rotationB = P3ManeuverFlight.OrientationAt(b, time + length * 0.5f);
                 var offset = b.Position + b.LinearVelocity * time + rotationB * other.Contact.LocalColliderCenter -
                     start - rotationA * own.Contact.LocalColliderCenter;
                 var velocity = b.LinearVelocity - (end - start) / length;
+                exact++;
                 float contact = SweptBoxes(offset, velocity, rotationA, rotationB, own.Contact.ColliderHalfSize,
                     other.Contact.ColliderHalfSize, length);
                 if (float.IsFinite(contact))
@@ -302,6 +316,8 @@ namespace FleetSurvival.Combat
         {
             Span<Vector3> first = stackalloc Vector3[] { a * Vector3.right, a * Vector3.up, a * Vector3.forward };
             Span<Vector3> second = stackalloc Vector3[] { b * Vector3.right, b * Vector3.up, b * Vector3.forward };
+            var inverseA = Quaternion.Inverse(a);
+            var inverseB = Quaternion.Inverse(b);
             float begin = 0, end = limit;
             for (int i = 0; i < 3; i++)
             {
@@ -318,8 +334,8 @@ namespace FleetSurvival.Combat
                 if (axis.sqrMagnitude < 1e-10f)
                     return true;
                 axis.Normalize();
-                var localA = Quaternion.Inverse(a) * axis;
-                var localB = Quaternion.Inverse(b) * axis;
+                var localA = inverseA * axis;
+                var localB = inverseB * axis;
                 float radius = Projection(localA, halfA) + Projection(localB, halfB) + Margin;
                 float position = Vector3.Dot(axis, offset);
                 float speed = Vector3.Dot(axis, velocity);

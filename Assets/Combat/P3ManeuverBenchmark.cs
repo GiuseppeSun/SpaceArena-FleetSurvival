@@ -7,6 +7,7 @@ using FleetSurvival.Ballistics;
 using FleetSurvival.Core;
 using FleetSurvival.Movement;
 using UnityEngine;
+using Unity.Profiling;
 using Clock = System.Diagnostics.Stopwatch;
 
 namespace FleetSurvival.Combat
@@ -15,7 +16,7 @@ namespace FleetSurvival.Combat
     {
         private struct Sample
         {
-            internal long C1, C2, Physics, Allocation;
+            internal long C1, C2, Physics, Allocation, Allocations;
             internal int Ordinary, Guided, Plans;
         }
 
@@ -98,17 +99,21 @@ namespace FleetSurvival.Combat
             }
 
             var samples = new Sample[ticks];
+            using var allocated = ProfilerRecorder.StartNew(ProfilerCategory.Memory, "GC Allocated In Frame");
+            using var allocations = ProfilerRecorder.StartNew(ProfilerCategory.Memory, "GC Allocation In Frame Count");
             long physical = 0;
             combat.Movement.MeasureStep = elapsed => physical = elapsed;
-            int collectionCount = GC.CollectionCount(0) + GC.CollectionCount(1) + GC.CollectionCount(2);
+            int collectionCount = GC.CollectionCount(0);
             long wall = Clock.GetTimestamp();
             for (int i = 0; i < ticks; i++)
             {
                 if (name == "ordnance" && i % 30 == 0)
                     LaunchWorkload(motors, weapons.Flights);
-                long allocated = GC.GetAllocatedBytesForCurrentThread();
+                long bytesBefore = allocated.Valid ? allocated.CurrentValue : -1;
+                long eventsBefore = allocations.Valid ? allocations.CurrentValue : -1;
                 combat.AdvanceStep();
-                samples[i].Allocation = GC.GetAllocatedBytesForCurrentThread() - allocated;
+                samples[i].Allocation = allocated.Valid ? allocated.CurrentValue - bytesBefore : -1;
+                samples[i].Allocations = allocations.Valid ? allocations.CurrentValue - eventsBefore : -1;
                 var c1 = ai.Metrics;
                 var c2 = maneuvers.Metrics;
                 samples[i].C1 = c1.LastStrategicTime + c1.LastLocalTime;
@@ -119,7 +124,11 @@ namespace FleetSurvival.Combat
                 samples[i].Plans = c2.PlannedThisTick;
             }
             double elapsed = (Clock.GetTimestamp() - wall) / (double)Clock.Frequency;
-            int collections = GC.CollectionCount(0) + GC.CollectionCount(1) + GC.CollectionCount(2) - collectionCount;
+            int collections = GC.CollectionCount(0) - collectionCount;
+            long allocatedBytes = allocated.Valid ? samples.Sum(row => row.Allocation) : -1;
+            long allocationCount = allocations.Valid ? samples.Sum(row => row.Allocations) : -1;
+            if (allocatedBytes <= 0 && collections > 0)
+                allocatedBytes = allocationCount = -1;
             var m = maneuvers.Metrics;
             double Ms(double value) => value * (1000d / Clock.Frequency);
             double P95(Func<Sample, long> selector) => Ms(samples.Select(selector).OrderBy(value => value).ElementAt((int)Math.Ceiling(ticks * 0.95) - 1));
@@ -128,17 +137,19 @@ namespace FleetSurvival.Combat
             message.AppendLine(FormattableString.Invariant($"ordinaryPeak={samples.Max(row => row.Ordinary)} guidedPeak={samples.Max(row => row.Guided)} launched={weapons.Flights.Created} plans={m.Plans} peakPlans={m.PeakPlans}"));
             message.Append(FormattableString.Invariant($"c1MeanMs={Ms(samples.Average(row => row.C1)):F4} c2MeanMs={Ms(samples.Average(row => row.C2)):F4} c1P95Ms={P95(row => row.C1):F4} c2P95Ms={P95(row => row.C2):F4} "));
             message.Append(FormattableString.Invariant($"jointP95Ms={P95(row => row.C1 + row.C2):F4} physicsMeanMs={Ms(samples.Average(row => row.Physics)):F4} physicsP95Ms={P95(row => row.Physics):F4} "));
-            message.AppendLine(FormattableString.Invariant($"bytes={samples.Sum(row => row.Allocation)} collections={collections} tempo={ticks * 0.02 / elapsed:F3}"));
+            message.AppendLine(FormattableString.Invariant($"bytes={allocatedBytes} allocations={allocationCount} collections={collections} tempo={ticks * 0.02 / elapsed:F3}"));
             message.Append(FormattableString.Invariant($"queries={m.Queries} candidates={m.Candidates} exact={m.Exact} threats={m.DetectedThreats} evasions={m.Evasions} avoidance={m.Avoidances} "));
             message.AppendLine(FormattableString.Invariant($"indexMs={Ms(m.IndexTime):F4} queryMs={Ms(m.QueryTime):F4} geometryMs={Ms(m.GeometryTime):F4} planMs={Ms(m.PlanTime):F4} threatMs={Ms(m.ThreatTime):F4} controllerMs={Ms(m.ControllerTime):F4}"));
             Debug.Log(message.ToString());
             if (!string.IsNullOrEmpty(output))
             {
-                message.AppendLine("tick,c1_ms,c2_ms,physics_ms,bytes,ordinary,guided,plans");
+                message.AppendLine("tick,c1_ms,c2_ms,physics_ms,bytes,allocations,ordinary,guided,plans");
                 for (int i = 0; i < samples.Length; i++)
                 {
                     var row = samples[i];
-                    message.AppendLine(FormattableString.Invariant($"{i + 1},{Ms(row.C1):F6},{Ms(row.C2):F6},{Ms(row.Physics):F6},{row.Allocation},{row.Ordinary},{row.Guided},{row.Plans}"));
+                    long bytes = allocatedBytes >= 0 ? row.Allocation : -1;
+                    long countEvents = allocationCount >= 0 ? row.Allocations : -1;
+                    message.AppendLine(FormattableString.Invariant($"{i + 1},{Ms(row.C1):F6},{Ms(row.C2):F6},{Ms(row.Physics):F6},{bytes},{countEvents},{row.Ordinary},{row.Guided},{row.Plans}"));
                 }
                 File.WriteAllText(output, message.ToString());
             }

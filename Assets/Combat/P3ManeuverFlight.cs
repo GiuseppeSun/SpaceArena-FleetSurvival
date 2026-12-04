@@ -99,6 +99,13 @@ namespace FleetSurvival.Combat
             return speed < 1e-5f ? pose.Orientation :
                 Quaternion.AngleAxis(speed * seconds * Mathf.Rad2Deg, pose.AngularVelocity / speed) * pose.Orientation;
         }
+
+        internal static bool SweptRadius(Vector3 start, Vector3 end, float radius)
+        {
+            var travel = end - start;
+            float t = Mathf.Clamp01(-Vector3.Dot(start, travel) / Mathf.Max(travel.sqrMagnitude, 1e-8f));
+            return (start + travel * t).sqrMagnitude <= radius * radius;
+        }
     }
 
     internal readonly struct P3NavigationHull
