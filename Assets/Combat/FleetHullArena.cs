@@ -389,7 +389,7 @@ namespace FleetSurvival.Combat
                     continue;
                 var label = entry.View.transform.position + Vector3.forward * (entry.Hull.Flight.Size.z * 0.5f + 48f);
                 var point = view.WorldToScreenPoint(label);
-                GUI.color = Colours[i];
+                GUI.color = Colours[(int)ships[i].Hull.Class];
                 GUI.Label(new Rect(point.x - 56, Screen.height - point.y - 20, 112, 22), entry.View.Identifier, nameStyle);
             }
             GUI.color = Color.white;
