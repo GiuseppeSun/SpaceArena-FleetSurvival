@@ -6,6 +6,7 @@ using FleetSurvival.Combat;
 using FleetSurvival.Core;
 using FleetSurvival.Movement;
 using NUnit.Framework;
+using Unity.Mathematics;
 using UnityEngine;
 using Clock = System.Diagnostics.Stopwatch;
 
@@ -252,6 +253,31 @@ namespace FleetSurvival.PlayMode.Tests
         }
 
         [Test]
+        public void C1_T34_T61_T66_T67_ForcedHeavyTargetStillRespectsEnergyAndFriendlyObstacles()
+        {
+            using var battle = new Battle(stagger: false);
+            var (_, source) = battle.Add(3, Vector3.zero, mounts: new[] {
+                Mount("safety", InstallationCalibre.S, Vector3.forward * 100, barrels: 2) });
+            var (blocker, _) = battle.Add(3, new Vector3(0, 0, 550), configure: false);
+            battle.Target(0, new Vector3(500, 0, 650));
+            var forced = battle.Target(6, new Vector3(0, 0, 2200));
+            Equip(battle, source, 0, Gun(InstallationCalibre.S), 2);
+            battle.Ai.SetForcedAttackTarget(source.Source, forced);
+            battle.Resources(source, 1000, 1.5);
+            battle.Advance(5);
+            var mount = source.Mounts[0];
+            Assert.That(mount.LockedTarget, Is.EqualTo(forced));
+            Assert.That(mount.LastAttempt, Is.EqualTo(P3ShotStatus.NoEnergy));
+            Assert.That(battle.Weapons.Flights.Count, Is.Zero);
+            Assert.That(battle.Read(source).Task.Target, Is.EqualTo(forced));
+            battle.Resources(source, 1000, 10);
+            battle.Advance(35);
+            Assert.That(mount.LastVolley.Projectiles.Count, Is.EqualTo(2));
+            Assert.That(blocker.Snapshot.Resources.Shield, Is.EqualTo(1000));
+            Assert.That(battle.Weapons.Flights.Count, Is.Zero);
+        }
+
+        [Test]
         public void C1_T68_T70_ActiveBeamKeepsItsLockAndB9RevisionDoesNotResetTheAction()
         {
             using var battle = new Battle();
@@ -438,6 +464,72 @@ namespace FleetSurvival.PlayMode.Tests
             Assert.That(battle.Read(source).ShieldRatio, Is.Null);
             Assert.That(battle.Read(source).EnergyRatio, Is.Null);
             Assert.That(battle.Read(source).Intent.Mode, Is.EqualTo(P3AiMode.Combat));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void C1_T82_T83_OnlyThePresentResourceGatesRecovery(bool hasShield)
+        {
+            using var battle = new Battle(stagger: false);
+            var (_, source) = battle.Add(3, Vector3.zero);
+            var maxima = new P3ResourceProfile(1000, hasShield ? 1000 : 0, 0, 0, hasShield ? 0 : 1000, 0);
+            Assert.That(battle.Combat.TrySetP3Resources(source.Source, maxima), Is.True);
+            battle.Resources(source, hasShield ? 200 : 0, hasShield ? 0 : 100);
+            battle.Advance(5);
+            var retreat = battle.Read(source);
+            Assert.That(retreat.Intent.Mode, Is.EqualTo(P3AiMode.Retreat));
+            Assert.That(retreat.RetreatReason, Is.EqualTo(hasShield ? P3AiRetreatReason.Shield : P3AiRetreatReason.Energy));
+            battle.Resources(source, hasShield ? 800 : 0, hasShield ? 0 : 600);
+            battle.Advance(5);
+            Assert.That(battle.Read(source).Intent.Mode, Is.EqualTo(P3AiMode.Combat));
+        }
+
+        [Test]
+        public void C1_T24_T90_PointDefenseContinuesInRetreatAndKeepsOrdnanceOutOfShipTargets()
+        {
+            using var battle = new Battle(stagger: false);
+            var (_, source) = battle.Add(3, Vector3.zero);
+            var equipment = SurvivalCatalog.Stock.EquipmentModules;
+            var pd = equipment.Find(new DefinitionId("module.b7.test.pd.1x1"));
+            Assert.That(battle.Weapons.Equipment.TryApplyDiagnostic(source.Source, new[] {
+                new P3EquipmentPlacement(default, pd, Vector2Int.zero, 0) }, out var error), Is.True, error);
+            battle.Resources(source, 0, 0);
+            battle.Advance(5);
+            Assert.That(battle.Read(source).Intent.Mode, Is.EqualTo(P3AiMode.Retreat));
+
+            var fixture = new DefinitionId("weapon.c1.pd-fixture");
+            var hostile = new InstanceId(100001);
+            var guidance = new GuidedParameters(GuidedFamily.Missile, GuidedFuse.Contact, 0, 1, 1, 25,
+                20, 18000, 50, 0, 250, 0, true);
+            var shot = new GuidedLaunch(hostile, ShipSide.Enemy, ShotOrigin.Manual, fixture, fixture, hostile, 0,
+                1, source.Source, new double3(0, 200, 200), new double3(0, 0, 1), default, 2500, 1, 1,
+                guidance, 100, 60);
+            var launched = new InstanceId[1];
+            Assert.That(battle.Weapons.Flights.TryLaunchGuidedBatch(new[] { shot }, launched, () => true), Is.True);
+            Assert.That(battle.Ai.SetForcedAttackTarget(source.Source, launched[0]), Is.False);
+            var interceptions = new List<P3PointDefenseEvent>();
+            battle.Weapons.Modules.Interception += interceptions.Add;
+            battle.Advance(20);
+            Assert.That(interceptions.Single().Ordnance, Is.EqualTo(launched[0]));
+            Assert.That(interceptions.Single().Destroyed, Is.True);
+            Assert.That(battle.Read(source).Intent.Mode, Is.EqualTo(P3AiMode.Retreat));
+            Assert.That(battle.Read(source).Task.Target.IsValid, Is.False);
+        }
+
+        [Test]
+        public void C1_T93_T98_WeightedThreatsIgnoreCoincidentCentresWithoutPhysics()
+        {
+            using var battle = new Battle();
+            battle.Add(3, Vector3.zero);
+            battle.Target(0, Vector3.right * 100);
+            battle.Target(0, Vector3.forward * 200);
+            battle.Target(0, Vector3.zero);
+            var contacts = new List<P3AiContact>();
+            battle.Combat.CaptureAiContacts(contacts);
+            var result = new P3AiGeometry().Retreat(contacts[0], contacts, Profile(3));
+            Assert.That(result.x, Is.EqualTo(-2 / Math.Sqrt(5)).Within(1e-6));
+            Assert.That(result.z, Is.EqualTo(-1 / Math.Sqrt(5)).Within(1e-6));
+            Assert.That(result.magnitude, Is.EqualTo(1).Within(1e-6));
         }
 
         [Test]
