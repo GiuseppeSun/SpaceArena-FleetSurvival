@@ -13,14 +13,22 @@ namespace FleetSurvival.Combat
     {
         internal InstanceId Id { get; }
         internal P3WeaponModel Model { get; }
+        internal P3WeaponStats BaseStats { get; }
         internal P3WeaponStats Stats { get; }
 
         internal P3InstalledWeapon(InstanceId id, P3WeaponModel model, P3WeaponStats effective)
+            : this(id, model, effective, effective) { }
+
+        private P3InstalledWeapon(InstanceId id, P3WeaponModel model, P3WeaponStats baseline, P3WeaponStats effective)
         {
             Id = id;
             Model = model;
+            BaseStats = baseline;
             Stats = effective;
         }
+
+        internal P3InstalledWeapon WithStats(in P3WeaponStats stats) => Stats.Matches(stats)
+            ? this : new(Id, Model, BaseStats, stats);
     }
 
     internal enum P3ShotStatus
@@ -56,8 +64,12 @@ namespace FleetSurvival.Combat
     {
         private readonly P3InstalledWeapon[] slots;
         private P3InstalledWeapon representative;
+        private P3InstalledWeapon FiringWeapon => actionWeapon ?? representative;
+        private P3InstalledWeapon[] FiringSlots => actionSlots ?? slots;
+        private double FiringCost => HasAction ? actionCost : CostMJ;
         private double nextFireStep;
         internal HullInstallation Definition { get; }
+        internal InstanceId Carrier { get; }
         internal int EquippedCount { get; private set; }
         internal double CostMJ { get; private set; }
         internal Vector3 LocalAim { get; private set; } = Vector3.forward;
@@ -69,13 +81,34 @@ namespace FleetSurvival.Combat
         internal ShotOrigin? Pending { get; set; }
         internal bool RepeatAutomatic { get; set; }
 
-        internal P3Mount(HullInstallation definition)
+        internal P3Mount(HullInstallation definition, InstanceId carrier = default)
         {
             Definition = definition;
+            Carrier = carrier;
             slots = new P3InstalledWeapon[definition.Barrels];
         }
 
         internal P3InstalledWeapon At(int slot) => slots[slot];
+
+        internal P3InstalledWeapon[] PrepareEquipmentStats(IReadOnlyList<P3ResolvedEffect> effects)
+        {
+            var candidate = (P3InstalledWeapon[])slots.Clone();
+            for (int i = 0; i < candidate.Length; i++)
+                if (candidate[i] is { } weapon)
+                    candidate[i] = weapon.WithStats(P3EquipmentStats.Weapon(weapon.Model, Definition.Kind,
+                        weapon.BaseStats, effects));
+            if (!Validate(candidate, out _, out _, out _))
+                throw new ArithmeticException("Invalid effective weapon installation.");
+            return candidate;
+        }
+
+        internal void ApplyEquipmentStats(P3InstalledWeapon[] prepared)
+        {
+            _ = Validate(prepared, out representative, out int occupied, out double cost);
+            prepared.CopyTo(slots, 0);
+            EquippedCount = occupied;
+            CostMJ = cost;
+        }
         internal bool Ready(int step) => !HasAction && EquippedCount > 0 && AimStatus == P3ShotStatus.None && step >= nextFireStep;
 
         internal bool TrySetSlot(int slot, P3InstalledWeapon replacement)
@@ -126,7 +159,7 @@ namespace FleetSurvival.Combat
                     !P3WeaponModel.Fits(weapon.Model.Calibre, Definition.Calibre))
                     return false;
                 if (first != null && (weapon.Model.Id != first.Model.Id || weapon.Model.Calibre != first.Model.Calibre ||
-                    !weapon.Stats.Matches(first.Stats)))
+                    !weapon.BaseStats.Matches(first.BaseStats) || !weapon.Stats.Matches(first.Stats)))
                     return false;
                 for (int j = 0; j < i; j++)
                     if (candidate[j]?.Id == weapon.Id)
@@ -146,10 +179,10 @@ namespace FleetSurvival.Combat
 
         private Vector3? AimPoint(CombatRun combat, in ShipSnapshot source)
         {
-            if (representative?.Stats.Guided == null && (!UsesPattern || !LockedTarget.IsValid))
+            if (FiringWeapon?.Stats.Guided == null && (!UsesPattern || !LockedTarget.IsValid))
                 return Target;
             return combat.TryGetLivingP3Target(LockedTarget, out var target) &&
-                (representative?.Stats.Guided == null || target.Side != source.Side)
+                (FiringWeapon?.Stats.Guided == null || target.Side != source.Side)
                 ? target.Kinematics.Position : null;
         }
 
@@ -160,7 +193,7 @@ namespace FleetSurvival.Combat
             var offset = aim.GetValueOrDefault() - pivot;
             float distance = offset.magnitude;
             if (!aim.HasValue || !float.IsFinite(distance) || distance < 0.001f ||
-                (representative != null && distance > representative.Stats.RangeMetres))
+                (FiringWeapon != null && distance > FiringWeapon.Stats.RangeMetres))
             {
                 AimStatus = P3ShotStatus.InvalidTarget;
                 return;
@@ -201,7 +234,8 @@ namespace FleetSurvival.Combat
         {
             if (EquippedCount == 0)
                 return P3ShotStatus.Empty;
-            if (!Validate(slots, out _, out _, out _))
+            var firingSlots = FiringSlots;
+            if (!Validate(firingSlots, out _, out _, out _))
                 return P3ShotStatus.InvalidLoadout;
             if (step < nextFireStep)
                 return P3ShotStatus.Cooldown;
@@ -210,7 +244,7 @@ namespace FleetSurvival.Combat
             if (AimStatus != P3ShotStatus.None)
                 return AimStatus;
 
-            bool guided = representative.Stats.Guided.HasValue;
+            bool guided = FiringWeapon.Stats.Guided.HasValue;
             if (guided && !AimPoint(combat, snapshot).HasValue)
                 return P3ShotStatus.InvalidTarget;
             int amount = releaseSlot < 0 ? EquippedCount : 1;
@@ -219,11 +253,11 @@ namespace FleetSurvival.Combat
             var tentativeSpread = spread;
             Geometry(snapshot.Kinematics, out _, out var frame);
             int count = 0;
-            for (int i = 0; i < slots.Length; i++)
+            for (int i = 0; i < firingSlots.Length; i++)
             {
-                if (slots[i] == null || releaseSlot >= 0 && releaseSlot != i)
+                if (firingSlots[i] == null || releaseSlot >= 0 && releaseSlot != i)
                     continue;
-                var weapon = slots[i];
+                var weapon = firingSlots[i];
                 var stats = weapon.Stats;
                 var (breech, muzzle, axis) = Barrel(snapshot.Kinematics, i);
                 var direction = tentativeSpread.Sample(math.normalize((double3)(float3)axis), stats.SpreadDegrees,
@@ -246,7 +280,7 @@ namespace FleetSurvival.Combat
                 count++;
             }
 
-            double cost = releaseCost ?? CostMJ;
+            double cost = releaseCost ?? FiringCost;
             if (snapshot.P3WeaponEnergyMJ < cost)
                 return P3ShotStatus.NoEnergy;
             var projectiles = new InstanceId[count];
@@ -264,7 +298,7 @@ namespace FleetSurvival.Combat
                 return spendingAttempted ? P3ShotStatus.NoEnergy : P3ShotStatus.InvalidLaunch;
 
             spread = tentativeSpread;
-            var effective = representative.Stats;
+            var effective = FiringWeapon.Stats;
             if (!effective.Pattern.HasValue)
                 nextFireStep = step + 60d / effective.RoundsPerMinute / MovementSimulation.StepSeconds;
             LastVolley = new P3Volley(source, Definition.Id, step, origin, cost, effective, projectiles);
@@ -298,7 +332,7 @@ namespace FleetSurvival.Combat
             this.hullClass = hullClass;
             var mounts = new P3Mount[definitions.Count];
             for (int i = 0; i < mounts.Length; i++)
-                mounts[i] = new P3Mount(definitions[i]);
+                mounts[i] = new P3Mount(definitions[i], motor.Snapshot.Id);
             Mounts = Array.AsReadOnly(mounts);
         }
 
@@ -407,6 +441,7 @@ namespace FleetSurvival.Combat
         internal ulong SpreadState => spread.State;
         internal ProjectileRun Flights { get; }
         internal P3FunctionalModules Modules { get; }
+        internal P3EquipmentRun Equipment { get; }
         internal event Action FlightsAdvanced;
         internal event Action<P3FlightResult> FlightFinished;
         internal event Action<FlightEnd> GuidedFinished;
@@ -423,6 +458,8 @@ namespace FleetSurvival.Combat
             Flights = new ProjectileRun(projectileCapacity, 8, combat.Movement.RunIds, algorithm, 128,
                 elasticCapacity: elasticCapacity);
             Modules = new P3FunctionalModules(combat, this);
+            Equipment = new P3EquipmentRun(combat, this);
+            combat.Equipment = Equipment;
             combat.StepStarting += combat.CaptureOrdinaryStart;
             combat.OrdinaryFlightPhase += Advance;
             combat.StepCompleted += PublishFinished;
@@ -435,6 +472,14 @@ namespace FleetSurvival.Combat
             return battery;
         }
 
+        internal IEnumerable<P3Mount> MountsOn(InstanceId carrier)
+        {
+            foreach (var battery in batteries)
+                if (battery.Source == carrier)
+                    foreach (var mount in battery.Mounts)
+                        yield return mount;
+        }
+
         internal bool Equip(P3Mount mount, int slot, P3WeaponModel model)
         {
             if (model == null)
@@ -444,8 +489,12 @@ namespace FleetSurvival.Combat
             if (ids.LastReserved == long.MaxValue)
                 return false;
             var id = new InstanceId(ids.LastReserved + 1);
-            if (!mount.TrySetSlot(slot, new P3InstalledWeapon(id, model, model.BaseStats)))
-                return false;
+            try
+            {
+                if (!mount.TrySetSlot(slot, Equipment.ForLoadout(mount, new P3InstalledWeapon(id, model, model.BaseStats))))
+                    return false;
+            }
+            catch (ArithmeticException) { return false; }
             ids.Register(id);
             return true;
         }
@@ -456,8 +505,15 @@ namespace FleetSurvival.Combat
             if (count < 1 || count > mount.Definition.Barrels || ids.LastReserved > long.MaxValue - count)
                 return false;
             var loadout = new P3InstalledWeapon[mount.Definition.Barrels];
-            for (int i = 0; i < count; i++)
-                loadout[i] = new P3InstalledWeapon(new InstanceId(ids.LastReserved + i + 1), model, stats);
+            if (model == null || !stats.IsValid)
+                return false;
+            try
+            {
+                for (int i = 0; i < count; i++)
+                    loadout[i] = Equipment.ForLoadout(mount,
+                        new P3InstalledWeapon(new InstanceId(ids.LastReserved + i + 1), model, stats));
+            }
+            catch (ArithmeticException) { return false; }
             if (!mount.TryEquip(loadout))
                 return false;
             ids.Register(loadout[count - 1].Id);
@@ -519,6 +575,8 @@ namespace FleetSurvival.Combat
                 finished.Add(new P3FlightResult(end, null, impactBegin, impacts.Count));
             }
             FlightsAdvanced?.Invoke();
+            if (step % P3EquipmentRun.UpdateTicks == 0)
+                Equipment.Tick();
             if (moduleTick)
                 Modules.Tick(step, bodies, count);
             if (weaponTick)
@@ -598,6 +656,9 @@ namespace FleetSurvival.Combat
             combat.OrdinaryFlightPhase -= Advance;
             combat.StepCompleted -= PublishFinished;
             Modules.Dispose();
+            Equipment.Dispose();
+            if (combat.Equipment == Equipment)
+                combat.Equipment = null;
         }
     }
 }

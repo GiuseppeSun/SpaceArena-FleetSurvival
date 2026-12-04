@@ -83,6 +83,7 @@ namespace FleetSurvival.Combat
         internal P3GuidedWeaponCatalog GuidedWeapons { get; }
         internal P3FireCatalog P3Weapons { get; }
         internal P3ModuleCatalog DiagnosticModules { get; }
+        internal P3EquipmentCatalog EquipmentModules { get; }
 
         private SurvivalCatalog(Func<string, string> source, Func<string, bool> resourceExists)
         {
@@ -95,6 +96,7 @@ namespace FleetSurvival.Combat
             GuidedWeapons = new P3GuidedWeaponCatalog(Read(P3GuidedWeaponCatalog.ResourceName));
             P3Weapons = new P3FireCatalog(Read(P3FireCatalog.ResourceName), DiagnosticWeapons.Models, GuidedWeapons.Models);
             DiagnosticModules = new P3ModuleCatalog(Read(P3ModuleCatalog.ResourceName));
+            EquipmentModules = new P3EquipmentCatalog(Read(P3EquipmentCatalog.ResourceName), DiagnosticModules, P3Weapons);
             Layouts = EquipmentLayout.Load(Read(EquipmentLayout.CatalogName), hulls);
             Equipment = EquipmentStock.LoadCatalog(Read(EquipmentStock.CatalogName), weapons, Layouts);
             Rating = new BattleRatingCalculator(Read(BattleRatingCalculator.CatalogName));

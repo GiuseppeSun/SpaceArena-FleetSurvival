@@ -92,6 +92,8 @@ namespace FleetSurvival.Combat
         private P3MountPhase action;
         private ShotOrigin actionOrigin;
         private P3InstalledWeapon actionWeapon;
+        private P3InstalledWeapon[] actionSlots;
+        private double actionCost;
         private P3ShotStatus? cancellation;
         private double beamSeconds, nextActionStep;
         private double3[] beamOffsets;
@@ -200,6 +202,8 @@ namespace FleetSurvival.Combat
             action = phase;
             actionOrigin = origin;
             actionWeapon = representative;
+            actionSlots = (P3InstalledWeapon[])slots.Clone();
+            actionCost = CostMJ;
             actionBarrelCount = EquippedCount;
             startedStep = step;
             nextActionStep = After(step, delay);
@@ -218,6 +222,7 @@ namespace FleetSurvival.Combat
                 After(step, actionWeapon.Stats.Pattern.Value.CooldownSeconds);
             action = P3MountPhase.Ready;
             actionWeapon = null;
+            actionSlots = null;
             cancellation = null;
             nextBarrel = -1;
             beamSeconds = 0;
@@ -331,7 +336,7 @@ namespace FleetSurvival.Combat
             if (status != P3ShotStatus.None)
                 return status;
             double scale = mode == P3FireMode.Continuous ? seconds : 1;
-            double cost = CostMJ * scale;
+            double cost = FiringCost * scale;
             Span<(InstanceId Target, double3 End, double3 Normal, bool Blocked)> contacts =
                 stackalloc (InstanceId, double3, double3, bool)[rays.Length];
             if (mode != P3FireMode.Continuous)
@@ -345,7 +350,7 @@ namespace FleetSurvival.Combat
             if (mode == P3FireMode.Continuous)
                 for (int i = 0; i < rays.Length; i++)
                     contacts[i] = weapons.TraceBeam(rays[i], snapshot, origin);
-            var stats = representative.Stats;
+            var stats = FiringWeapon.Stats;
             for (int i = 0; i < rays.Length; i++)
                 weapons.ApplyBeam(rays[i], snapshot, Definition.Id, origin, mode, seconds, step, cost / rays.Length,
                     (float)(stats.ShieldDamageF * scale), (float)(stats.HullDamageHP * scale), contacts[i]);
@@ -365,9 +370,10 @@ namespace FleetSurvival.Combat
             Geometry(snapshot.Kinematics, out _, out var frame);
             var pointing = BarrelFrame(frame);
             int emitted = 0;
-            for (int i = 0; i < slots.Length; i++)
+            var firingSlots = FiringSlots;
+            for (int i = 0; i < firingSlots.Length; i++)
             {
-                var weapon = slots[i];
+                var weapon = firingSlots[i];
                 if (weapon == null)
                     continue;
                 var (breech, muzzle, axis) = Barrel(snapshot.Kinematics, i);

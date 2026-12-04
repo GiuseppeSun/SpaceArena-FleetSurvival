@@ -1,0 +1,97 @@
+{
+  "modules": [
+    {
+      "id": "module.b9.test.shield", "name": "Щитовая матрица", "category": "Shield",
+      "cells": [{"x":0,"y":0},{"x":1,"y":0},{"x":0,"y":1}],
+      "carriers": ["F","D","C","U","O","E","A","Base"], "rotations": [0,90,180,270],
+      "permanent": [
+        {"id":"shield.capacity", "stat":"Shield", "kind":"Absolute", "value":20000},
+        {"id":"shield.speed-penalty", "stat":"ForwardSpeed", "kind":"Relative", "value":-0.1}
+      ], "local": [], "conditions": []
+    },
+    {
+      "id": "module.b9.test.regenerator", "name": "Регенератор щита", "category": "Shield",
+      "cells": [{"x":0,"y":0}], "carriers": ["F","D","C","U","O","E","A","Base"], "rotations": [0],
+      "permanent": [
+        {"id":"regen.capacity", "stat":"Shield", "kind":"Relative", "value":0.2},
+        {"id":"regen.rate", "stat":"ShieldRecovery", "kind":"Absolute", "value":1000},
+        {"id":"regen.delay", "stat":"ShieldDelay", "kind":"Relative", "value":-0.1}
+      ], "local": [], "conditions": []
+    },
+    {
+      "id": "module.b9.test.brace", "name": "Рёбра жёсткости", "category": "Structure",
+      "cells": [{"x":0,"y":0},{"x":1,"y":0},{"x":2,"y":0},{"x":1,"y":1}],
+      "carriers": ["F","D","C","U","O","E","A","Base"], "rotations": [0,90,180,270],
+      "permanent": [{"id":"brace.hull", "stat":"Hull", "kind":"Relative", "value":0.2}],
+      "local": [], "conditions": []
+    },
+    {
+      "id": "module.b9.test.reactor", "name": "Оружейный реактор", "category": "Energy",
+      "cells": [{"x":0,"y":0},{"x":0,"y":1}], "carriers": ["F","D","C","U","O","E","A","Base"],
+      "rotations": [0,90,180,270],
+      "permanent": [
+        {"id":"reactor.buffer", "stat":"EnergyCapacity", "kind":"Absolute", "value":400},
+        {"id":"reactor.power", "stat":"EnergyGeneration", "kind":"Absolute", "value":150}
+      ], "local": [], "conditions": []
+    },
+    {
+      "id": "module.b9.test.drive", "name": "Двигательный блок", "category": "Drive",
+      "cells": [{"x":0,"y":0}], "carriers": ["F","D","C","U","O","E","A"], "rotations": [0,90,180,270], "limit":2,
+      "permanent": [
+        {"id":"drive.forward", "stat":"ForwardSpeed", "kind":"Relative", "value":0.2},
+        {"id":"drive.lateral", "stat":"LateralSpeed", "kind":"Relative", "value":0.15},
+        {"id":"drive.reverse", "stat":"ReverseSpeed", "kind":"Relative", "value":0.15},
+        {"id":"drive.acceleration", "stat":"Acceleration", "kind":"Relative", "value":0.25},
+        {"id":"drive.turn", "stat":"TurnRate", "kind":"Relative", "value":0.15}
+      ], "local": [], "conditions": []
+    },
+    {
+      "id": "module.b9.test.targeting", "name": "Контур наведения", "category": "Weapon",
+      "cells": [{"x":0,"y":0}], "carriers": ["F","D","C","U","O","E","A","Base"], "rotations": [0],
+      "permanent": [
+        {"id":"targeting.shield", "stat":"WeaponShieldDamage", "kind":"Relative", "value":0.25, "family":"Beam", "calibre":"S", "mount":"Turret"},
+        {"id":"targeting.hull", "stat":"WeaponHullDamage", "kind":"Relative", "value":0.25, "family":"Ballistic"},
+        {"id":"targeting.range", "stat":"WeaponRange", "kind":"Relative", "value":0.1, "calibre":"S"},
+        {"id":"targeting.rate", "stat":"WeaponRate", "kind":"Relative", "value":0.1, "mount":"Gimbal"},
+        {"id":"targeting.cost", "stat":"WeaponCost", "kind":"Relative", "value":-0.1, "model":"weapon.b8.test.beam.pulse"},
+        {"id":"targeting.power", "stat":"BeamPower", "kind":"Relative", "value":-0.1, "family":"Beam"},
+        {"id":"targeting.spread", "stat":"WeaponSpread", "kind":"Relative", "value":-0.1}
+      ], "local": [], "conditions": []
+    },
+    {
+      "id": "module.b9.test.coupler", "name": "Усилитель матрицы", "category": "Adjacency",
+      "cells": [{"x":0,"y":0},{"x":0,"y":1}], "carriers": ["F","D","C","U","O","E","A","Base"], "rotations": [0,90,180,270],
+      "permanent": [], "local": [
+        {"id":"coupler.shield", "targetEffect":"shield.capacity", "mode":"Orthogonal", "change":"IncreaseMagnitude", "fraction":0.5}
+      ], "conditions": []
+    },
+    {
+      "id": "module.b9.test.stabilizer", "name": "Компенсатор тяги", "category": "Adjacency",
+      "cells": [{"x":0,"y":0}], "carriers": ["F","D","C","U","O","E","A","Base"], "rotations": [0],
+      "permanent": [], "local": [
+        {"id":"stabilizer.speed", "targetEffect":"shield.speed-penalty", "mode":"IncludingDiagonal", "change":"CompensatePenalty", "fraction":0.5},
+        {"id":"stabilizer.recovery", "targetEffect":"regen.rate", "mode":"PerSide", "change":"IncreaseMagnitude", "fraction":0.1}
+      ], "conditions": []
+    },
+    {
+      "id": "module.b9.test.relay", "name": "Реле усилителя", "category": "Adjacency",
+      "cells": [{"x":0,"y":0}], "carriers": ["F","D","C","U","O","E","A","Base"], "rotations": [0],
+      "permanent": [], "local": [
+        {"id":"relay.coupler", "targetEffect":"coupler.shield", "mode":"Orthogonal", "change":"IncreaseMagnitude", "fraction":0.5}
+      ], "conditions": []
+    },
+    {
+      "id": "module.b9.test.reserve", "name": "Аварийный резерв", "category": "Conditional",
+      "cells": [{"x":0,"y":0}], "carriers": ["F","D","C","U","O","E","A","Base"], "rotations": [0,90,180,270],
+      "permanent": [], "local": [], "conditions": [
+        {"id":"reserve.shield", "resource":"Shield", "comparison":"AtMost", "threshold":0.3, "duration":3, "cooldown":5,
+         "effects":[{"id":"reserve.capacity", "stat":"Shield", "kind":"Relative", "value":0.5},
+                    {"id":"reserve.recovery", "stat":"ShieldRecovery", "kind":"Relative", "value":0.3}]},
+        {"id":"reserve.hull", "resource":"Hull", "comparison":"Below", "threshold":0.5, "duration":2, "cooldown":4,
+         "effects":[{"id":"reserve.damage", "stat":"WeaponHullDamage", "kind":"Relative", "value":0.2}]},
+        {"id":"reserve.energy", "resource":"Energy", "comparison":"AtMost", "threshold":0.25, "duration":2, "cooldown":3,
+         "effects":[{"id":"reserve.power", "stat":"EnergyGeneration", "kind":"Relative", "value":0.4}]}
+      ]
+    }
+  ]
+}
