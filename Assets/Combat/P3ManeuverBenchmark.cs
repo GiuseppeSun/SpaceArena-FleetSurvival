@@ -17,13 +17,14 @@ namespace FleetSurvival.Combat
     {
         private struct Sample
         {
-            internal long C1, C2, Physics, Allocation, Allocations;
+            internal long C1, C2, C3, Physics, Allocation, Allocations;
             internal int Ordinary, Guided, Plans;
         }
 
         internal static bool TryStart(MonoBehaviour host, string[] args)
         {
-            string count = Read(args, "-fleet-c2-benchmark");
+            string orderCount = Read(args, "-fleet-c3-benchmark");
+            string count = orderCount ?? Read(args, "-fleet-c2-benchmark");
             if (count == null)
                 return false;
             try
@@ -34,7 +35,8 @@ namespace FleetSurvival.Combat
                 int ships = int.Parse(count, CultureInfo.InvariantCulture);
                 if (ships is < 2 or > 200 || ticks is < 100 or > 10000 || name is not ("short" or "long" or "dense" or "ordnance"))
                     throw new ArgumentOutOfRangeException(nameof(args), "Expected 2–200 ships, 100–10000 ticks and a C2 workload.");
-                host.StartCoroutine(Record(name, ships, ticks, Read(args, "-fleet-c2-results")));
+                bool churn = orderCount != null && Array.IndexOf(args, "-fleet-c3-churn") >= 0;
+                host.StartCoroutine(Record(name, ships, ticks, Read(args, "-fleet-c2-results"), orderCount != null, churn));
             }
             catch (Exception exception)
             {
@@ -44,7 +46,7 @@ namespace FleetSurvival.Combat
             return true;
         }
 
-        private static IEnumerator Record(string name, int count, int ticks, string output)
+        private static IEnumerator Record(string name, int count, int ticks, string output, bool orders, bool churn)
         {
             using var frameBytes = ProfilerRecorder.StartNew(ProfilerCategory.Memory, "GC Allocated In Frame", 4);
             using var frameCount = ProfilerRecorder.StartNew(ProfilerCategory.Memory, "GC Allocation In Frame Count", 4);
@@ -53,7 +55,7 @@ namespace FleetSurvival.Combat
             string report = null;
             try
             {
-                report = Run(name, count, ticks, output != null);
+                report = Run(name, count, ticks, output != null, orders, churn);
             }
             catch (Exception exception)
             {
@@ -92,7 +94,7 @@ namespace FleetSurvival.Combat
             return index >= 0 && index + 1 < args.Length ? args[index + 1] : null;
         }
 
-        private static string Run(string name, int count, int ticks, bool includeSamples)
+        private static string Run(string name, int count, int ticks, bool includeSamples, bool orders, bool churn)
         {
             const int seed = 41;
             using var combat = new CombatRun();
@@ -140,6 +142,24 @@ namespace FleetSurvival.Combat
                 ai.Configure(battery, catalog.AiProfiles.DefaultFor(hull.Class));
             }
 
+            if (orders)
+                for (int i = 0; i < count; i++)
+                {
+                    var own = motors[i].Snapshot;
+                    int opponent = i ^ 1;
+                    var enemy = motors[opponent < count ? opponent : 0].Snapshot;
+                    var ally = motors[i >= 2 ? i - 2 : (i + 2) % count].Snapshot;
+                    var request = (i % 5) switch
+                    {
+                        0 => new P3OrderRequest(P3OrderKind.AttackEnemies),
+                        1 => new P3OrderRequest(P3OrderKind.AttackTarget, enemy.Id),
+                        2 => new P3OrderRequest(P3OrderKind.MoveTo, point: own.Kinematics.Position + Vector3.up * 110),
+                        3 => new P3OrderRequest(P3OrderKind.Follow, enemy.Id),
+                        _ => new P3OrderRequest(P3OrderKind.Protect, ally.Id)
+                    };
+                    ai.IssueOrder(own.Id, request, P3OrderMode.Replace);
+                }
+
             var samples = new Sample[ticks];
             using var allocated = ProfilerRecorder.StartNew(ProfilerCategory.Memory, "GC Allocated In Frame");
             using var allocations = ProfilerRecorder.StartNew(ProfilerCategory.Memory, "GC Allocation In Frame Count");
@@ -153,6 +173,16 @@ namespace FleetSurvival.Combat
                     LaunchWorkload(motors, weapons.Flights);
                 long bytesBefore = allocated.Valid ? allocated.CurrentValue : -1;
                 long eventsBefore = allocations.Valid ? allocations.CurrentValue : -1;
+                long mutationTime = 0;
+                if (churn)
+                {
+                    long editing = Clock.GetTimestamp();
+                    var subject = motors[i % count].Snapshot;
+                    var next = subject.Kinematics.Position + Vector3.up * (i % 10 == 0 ? 10 : 130);
+                    ai.IssueOrder(subject.Id, new P3OrderRequest(P3OrderKind.MoveTo, point: next), P3OrderMode.Replace);
+                    ai.IssueOrder(subject.Id, new P3OrderRequest(P3OrderKind.AttackEnemies), P3OrderMode.Append);
+                    mutationTime = Clock.GetTimestamp() - editing;
+                }
                 combat.AdvanceStep();
                 samples[i].Allocation = allocated.Valid ? allocated.CurrentValue - bytesBefore : -1;
                 samples[i].Allocations = allocations.Valid ? allocations.CurrentValue - eventsBefore : -1;
@@ -160,6 +190,7 @@ namespace FleetSurvival.Combat
                 var c2 = maneuvers.Metrics;
                 samples[i].C1 = c1.LastStrategicTime + c1.LastLocalTime;
                 samples[i].C2 = c2.LastTickTime;
+                samples[i].C3 = ai.OrderMetrics.LastTicks + mutationTime;
                 samples[i].Physics = physical;
                 samples[i].Ordinary = weapons.Flights.Count - weapons.Flights.GuidedCount;
                 samples[i].Guided = weapons.Flights.GuidedCount;
@@ -182,15 +213,26 @@ namespace FleetSurvival.Combat
             message.AppendLine(FormattableString.Invariant($"bytes={allocatedBytes} allocations={allocationCount} collections={collections} tempo={ticks * 0.02 / elapsed:F3}"));
             message.Append(FormattableString.Invariant($"queries={m.Queries} candidates={m.Candidates} exact={m.Exact} threats={m.DetectedThreats} evasions={m.Evasions} avoidance={m.Avoidances} "));
             message.AppendLine(FormattableString.Invariant($"indexMs={Ms(m.IndexTime):F4} queryMs={Ms(m.QueryTime):F4} geometryMs={Ms(m.GeometryTime):F4} planMs={Ms(m.PlanTime):F4} threatMs={Ms(m.ThreatTime):F4} controllerMs={Ms(m.ControllerTime):F4}"));
+            if (orders)
+            {
+                var totals = ai.OrderMetrics;
+                var activeOrders = ai.OrderCounts();
+                message.AppendLine(FormattableString.Invariant(
+                    $"C3-PROFILE queues={activeOrders.Queues} orders={activeOrders.Orders} replace={totals.Replacements} append={totals.Appends} completed={totals.Completed} skipped={totals.Skipped} checks={totals.Checks} activations={totals.Activations} c3MeanMs={Ms(samples.Average(row => row.C3)):F6} c3P95Ms={P95(row => row.C3):F6} c3MaxMs={Ms(samples.Max(row => row.C3)):F6} churn={churn}"));
+            }
             if (includeSamples)
             {
-                message.AppendLine("tick,c1_ms,c2_ms,physics_ms,bytes,allocations,ordinary,guided,plans");
+                message.AppendLine(orders ? "tick,c1_ms,c2_ms,physics_ms,bytes,allocations,ordinary,guided,plans,c3_ms" :
+                    "tick,c1_ms,c2_ms,physics_ms,bytes,allocations,ordinary,guided,plans");
                 for (int i = 0; i < samples.Length; i++)
                 {
                     var row = samples[i];
                     long bytes = allocatedBytes >= 0 ? row.Allocation : -1;
                     long countEvents = allocationCount >= 0 ? row.Allocations : -1;
-                    message.AppendLine(FormattableString.Invariant($"{i + 1},{Ms(row.C1):F6},{Ms(row.C2):F6},{Ms(row.Physics):F6},{bytes},{countEvents},{row.Ordinary},{row.Guided},{row.Plans}"));
+                    message.Append(FormattableString.Invariant($"{i + 1},{Ms(row.C1):F6},{Ms(row.C2):F6},{Ms(row.Physics):F6},{bytes},{countEvents},{row.Ordinary},{row.Guided},{row.Plans}"));
+                    if (orders)
+                        message.Append(FormattableString.Invariant($",{Ms(row.C3):F6}"));
+                    message.AppendLine();
                 }
             }
             return message.ToString();

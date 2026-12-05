@@ -494,7 +494,7 @@ namespace FleetSurvival.Combat
         }
 
         internal P3AiRun EnableAi(IP3AiBattleRating rating, bool stagger = true) =>
-            Ai ??= new P3AiRun(combat, rating, stagger, batteries);
+            Ai ??= new P3AiRun(combat, rating, stagger, batteries, (float)Flights.ArenaRadius);
 
         internal P3ManeuverRun EnableManeuvers(int seed, bool stagger = true, bool evasion = true, bool exhaustive = false) =>
             Maneuvers ??= new P3ManeuverRun(combat, Ai ?? throw new InvalidOperationException("Configure P3 AI first."),

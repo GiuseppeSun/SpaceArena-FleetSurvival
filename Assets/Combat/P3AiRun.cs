@@ -8,7 +8,7 @@ using Clock = System.Diagnostics.Stopwatch;
 
 namespace FleetSurvival.Combat
 {
-    internal sealed class P3AiRun : IDisposable
+    internal sealed partial class P3AiRun : IDisposable
     {
         private readonly CombatRun combat;
         private readonly IP3AiBattleRating rating;
@@ -33,12 +33,14 @@ namespace FleetSurvival.Combat
         internal event Action<P3AiTargetEvent> TargetChanged;
         internal event Action<P3AiResourceEvent> ResourceChanged;
 
-        internal P3AiRun(CombatRun combat, IP3AiBattleRating rating, bool stagger, List<P3Battery> batteries)
+        internal P3AiRun(CombatRun combat, IP3AiBattleRating rating, bool stagger, List<P3Battery> batteries,
+            float orderArenaRadius)
         {
             this.combat = combat;
             this.rating = rating ?? throw new ArgumentNullException(nameof(rating));
             this.batteries = batteries;
             this.stagger = stagger;
+            this.orderArenaRadius = orderArenaRadius;
             combat.Destroyed += OnDestroyed;
             combat.StepCompleted += Publish;
             combat.RunReset += Reset;
@@ -73,15 +75,12 @@ namespace FleetSurvival.Combat
 
         internal bool SetForcedAttackTarget(InstanceId carrier, InstanceId target)
         {
-            if (!states.TryGetValue(carrier.Value, out var state) ||
-                target.IsValid && !Enemy(target, state.Side))
-                return false;
-            if (state.ForcedAttackTarget != target)
-            {
-                state.ForcedAttackTarget = target;
-                state.OrderChanged = true;
-            }
-            return true;
+            if (target.Value == 0)
+                return CancelOrders(carrier);
+            if (states.TryGetValue(carrier.Value, out var state) && state.ActiveOrder.Source == P3OrderSource.Individual &&
+                state.Orders.Count == 1 && state.ForcedAttackTarget == target && Enemy(target, state.Side))
+                return true;
+            return IssueOrder(carrier, new P3OrderRequest(P3OrderKind.AttackTarget, target), P3OrderMode.Replace);
         }
 
         internal bool SetManualOverride(InstanceId carrier, bool manual)
@@ -92,6 +91,9 @@ namespace FleetSurvival.Combat
             {
                 state.Battery.Piloted = manual;
                 state.CheckResources = true;
+                UpdateSuppression(combat.Movement.StepNumber, carrier, state);
+                if (combat.Movement.Paused)
+                    PublishOrders();
             }
             return true;
         }
@@ -108,18 +110,20 @@ namespace FleetSurvival.Combat
         }
 
         internal bool TryGetMotionContext(InstanceId carrier, out P3AiBehavior behavior,
-            out P3AiRetreatReason retreatReason, out bool manual)
+            out P3AiRetreatReason retreatReason, out bool manual, out P3Order order)
         {
             if (states.TryGetValue(carrier.Value, out var state))
             {
                 behavior = state.Profile.Behavior;
                 retreatReason = state.RetreatReason;
                 manual = state.Battery.Piloted;
+                order = state.ActiveOrder;
                 return true;
             }
             behavior = default;
             retreatReason = default;
             manual = false;
+            order = default;
             return false;
         }
 
@@ -182,6 +186,7 @@ namespace FleetSurvival.Combat
             for (int i = 0; i < contacts.Count; i++)
                 contactIndex.Add(contacts[i].Ship.Id, i);
             BuildAssignments();
+            orderMetrics.LastTicks = 0;
 
             foreach (var (key, state) in states)
             {
@@ -200,6 +205,9 @@ namespace FleetSurvival.Combat
                 bool resourceUpdated = resourceDue || manualChanged || state.CheckResources;
                 if (resourceUpdated)
                     UpdateResources(step, carrier, source, state);
+
+                if (state.Orders != null || GroupOrders != null || FleetOrders != null)
+                    UpdateOrders(step, source, state);
 
                 bool searchDue = step >= state.NextSearch;
                 bool reassessDue = step >= state.NextReassessment;
@@ -336,14 +344,19 @@ namespace FleetSurvival.Combat
                 return true;
             }
 
-            state.ForcedAttackTarget = default;
-            bool valid = Contact(state.Task.Target, out var current) && current.Ship.Side != state.Side;
+            if (state.ActiveOrder.IsIndependentMovement)
+                return ChangeTask(step, source.Ship.Id, state, default, P3AiTargetSource.None, P3AiTargetReason.OrderCleared);
+
+            var order = state.ActiveOrder;
+            bool protecting = order.Kind == P3OrderKind.Protect;
+            var zone = ProtectZone(order);
+            bool valid = Contact(state.Task.Target, out var current) && Eligible(state.Side, current, protecting, zone);
             bool cleared = state.Task.Source == P3AiTargetSource.ForcedAttack;
             bool lost = state.Task.Target.IsValid && !valid;
             if (lost)
                 ChangeTask(step, source.Ship.Id, state, default, P3AiTargetSource.None, P3AiTargetReason.Invalid);
 
-            bool search = !valid && searchDue || cleared || orderChanged;
+            bool search = !valid && (searchDue || lost && zone.HasValue) || cleared || orderChanged;
             bool recheck = valid && reassessDue && !state.Retreating && state.Profile.Behavior == P3AiBehavior.Positional;
             if (!search && !recheck)
                 return lost;
@@ -357,7 +370,7 @@ namespace FleetSurvival.Combat
             Candidate best = default;
             foreach (var target in contacts)
             {
-                if (target.Ship.Side == state.Side)
+                if (!Eligible(state.Side, target, protecting, zone))
                     continue;
                 metrics.StrategicCandidates++;
                 var score = Score(source, target, state);
@@ -516,11 +529,14 @@ namespace FleetSurvival.Combat
 
         private InstanceId ChooseLocal(in P3AiContact source, P3AiState state, P3Mount mount, InstallationCalibre calibre)
         {
+            var order = state.ActiveOrder;
+            bool protecting = order.Kind == P3OrderKind.Protect;
+            var zone = ProtectZone(order);
             var localSource = source;
             bool CanAim(in P3AiContact target) => P3AiGeometry.AvailableBarrels(localSource, target.Ship.Kinematics.Position,
                 mount, localSource.Ship.Kinematics.Orientation, respectRange: true) == mount.EquippedCount;
             if ((state.Task.Source == P3AiTargetSource.ForcedAttack || state.Loadout.Calibre == calibre) &&
-                Contact(state.Task.Target, out var main))
+                Contact(state.Task.Target, out var main) && Eligible(state.Side, main, protecting, zone))
             {
                 metrics.LocalCandidates++;
                 if (CanAim(main))
@@ -530,7 +546,7 @@ namespace FleetSurvival.Combat
             Candidate best = default;
             foreach (var target in contacts)
             {
-                if (target.Ship.Side == state.Side)
+                if (!Eligible(state.Side, target, protecting, zone))
                     continue;
                 metrics.LocalCandidates++;
                 var next = new Candidate(target.Ship.Id, P3AiProfile.CalibrePriority(target.Category, calibre),
@@ -546,11 +562,15 @@ namespace FleetSurvival.Combat
         {
             var id = dead.After.Id;
             bool removedAi = states.Remove(id.Value);
-            bool assignedAttack = false;
+            bool assignedAttack = false, switchedOrder = false;
             foreach (var (key, state) in states)
             {
-                if (state.ForcedAttackTarget == id)
-                    state.ForcedAttackTarget = default;
+                if (state.ActiveOrder.Target == id &&
+                    combat.TryGetAiContact(new InstanceId(key), out var source))
+                {
+                    ResolveOrder(dead.Step, source, state, allowArrival: false);
+                    switchedOrder = true;
+                }
                 if (state.Task.Target == id)
                 {
                     assignedAttack = true;
@@ -558,7 +578,7 @@ namespace FleetSurvival.Combat
                     state.PreferredOrientation = null;
                 }
             }
-            if (removedAi || assignedAttack)
+            if (removedAi || assignedAttack || switchedOrder)
             {
                 combat.CaptureAiContacts(contacts);
                 contactIndex.Clear();
@@ -566,6 +586,13 @@ namespace FleetSurvival.Combat
                     contactIndex.Add(contacts[i].Ship.Id, i);
                 BuildAssignments();
             }
+            if (switchedOrder)
+                foreach (var (key, state) in states)
+                    if (state.OrderChanged && state.ActiveOrder.Id != 0 && Contact(new InstanceId(key), out var source))
+                    {
+                        UpdateMain(dead.Step, source, state, searchDue: false, reassessDue: false);
+                        UpdateIntent(source, state);
+                    }
         }
 
         private void Publish()
@@ -576,6 +603,7 @@ namespace FleetSurvival.Combat
                 ResourceChanged?.Invoke(item);
             targetEvents.Clear();
             resourceEvents.Clear();
+            PublishOrders();
         }
 
         private void Reset()
@@ -596,6 +624,7 @@ namespace FleetSurvival.Combat
             resourceEvents.Clear();
             AssignmentCount = 0;
             metrics = default;
+            ResetOrders();
         }
 
         public void Dispose()
