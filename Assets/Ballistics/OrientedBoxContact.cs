@@ -51,8 +51,17 @@ namespace FleetSurvival.Ballistics
         private static double Frozen(double3 start, double3 velocity, in Body body, double lo, double hi,
             double orientationTime, double inflation, double proximity)
         {
-            var point = ToLocal(start, body, orientationTime) - body.BoxOffset;
-            var rate = ToLocal(velocity, body, orientationTime);
+            var orientation = body.BoxOrientation;
+            var inverse = new double4(-orientation.xyz, orientation.w);
+            double angle = -body.Angle * orientationTime / ContinuousContact.Step;
+            if (angle != 0)
+            {
+                double cosine = Math.Cos(angle), sine = Math.Sin(angle);
+                start = Turn(start, body.Spin, cosine, sine);
+                velocity = Turn(velocity, body.Spin, cosine, sine);
+            }
+            var point = Rotate(inverse, start) - body.BoxOffset;
+            var rate = Rotate(inverse, velocity);
             if (proximity > 0)
                 return FirstWithinRadius(point, rate, body.BoxHalf, lo, hi, proximity + inflation);
             var half = body.BoxHalf + inflation;
@@ -163,9 +172,11 @@ namespace FleetSurvival.Ballistics
         private static double3 Turn(double3 vector, double3 axis, double angle)
         {
             if (angle == 0) return vector;
-            double c = Math.Cos(angle), s = Math.Sin(angle);
-            return c * vector + s * math.cross(axis, vector) + (1 - c) * math.dot(axis, vector) * axis;
+            return Turn(vector, axis, Math.Cos(angle), Math.Sin(angle));
         }
+
+        private static double3 Turn(double3 vector, double3 axis, double cosine, double sine) =>
+            cosine * vector + sine * math.cross(axis, vector) + (1 - cosine) * math.dot(axis, vector) * axis;
 
         private static double3 Rotate(double4 q, double3 v) =>
             v + 2 * math.cross(q.xyz, math.cross(q.xyz, v) + q.w * v);
