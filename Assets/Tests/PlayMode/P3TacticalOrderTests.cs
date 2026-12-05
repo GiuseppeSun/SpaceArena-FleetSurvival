@@ -246,9 +246,11 @@ namespace FleetSurvival.PlayMode.Tests
                 if (error <= P3ManeuverOrders.SmallGap * P3ManeuverOrders.GapTolerance)
                     stable++;
             }
-            TestContext.WriteLine($"C3-FOLLOW stable={stable}/{sampleTicks} meanError={totalError / sampleTicks:F3} maxError={maximumError:F3}");
+            float relativeSpeed = (ship.Snapshot.Kinematics.LinearVelocity - tracked.Snapshot.Kinematics.LinearVelocity).magnitude;
+            TestContext.WriteLine(FormattableString.Invariant(
+                $"C3-FOLLOW stable={stable}/{sampleTicks} meanError={totalError / sampleTicks:F3} maxError={maximumError:F3} relativeSpeed={relativeSpeed:F3}"));
             Assert.That(stable, Is.GreaterThanOrEqualTo(sampleTicks * 0.8f));
-            Assert.That((ship.Snapshot.Kinematics.LinearVelocity - tracked.Snapshot.Kinematics.LinearVelocity).magnitude, Is.LessThan(8));
+            Assert.That(relativeSpeed, Is.LessThan(8));
             Assert.That(battle.Read(ship).Active.Kind, Is.EqualTo(P3OrderKind.Follow));
         }
 
@@ -318,6 +320,50 @@ namespace FleetSurvival.PlayMode.Tests
             battle.Advance(5);
             Assert.That(battle.Read(ship).Active.Id, Is.Zero);
             Assert.That(battle.Read(ship).Active.Source, Is.EqualTo(P3OrderSource.Default));
+        }
+
+        [Test]
+        public void C3_ProtectAllowsResourceRetreatBeyondItsLeashAndReturnsToEscort()
+        {
+            using var battle = new Battle(evasion: false);
+            var guard = battle.Add(Vector3.back * 4890);
+            var anchor = battle.Add(Vector3.zero, ai: false);
+            var threat = battle.Add(Vector3.forward * 1500, side: ShipSide.Enemy, ai: false);
+            var id = guard.Snapshot.Id;
+            Assert.That(battle.Issue(guard, To(P3OrderKind.Protect, anchor)), Is.True);
+            Assert.That(battle.Combat.TrySetDiagnosticP3Shield(id, 0), Is.True);
+            int outsideAt = 0;
+            float maxRadius = 0;
+            for (int tick = 1; tick <= 200 && outsideAt == 0; tick++)
+            {
+                battle.Advance(1);
+                var radius = guard.Snapshot.Kinematics.Position.magnitude;
+                maxRadius = Mathf.Max(maxRadius, radius);
+                if (radius > P3AiRun.ProtectRadius)
+                    outsideAt = tick;
+            }
+            Assert.That(outsideAt, Is.GreaterThan(0));
+            Assert.That(battle.Ai.Capture(id).Retreating, Is.True);
+            var previous = battle.Read(guard).Active;
+            battle.Destroy(threat);
+            Assert.That(battle.Combat.TrySetDiagnosticP3Shield(id, guard.Snapshot.Stats.MaxShield), Is.True);
+            int enteredAt = 0, escortAt = 0;
+            for (int tick = 1; tick <= 1800 && escortAt == 0; tick++)
+            {
+                battle.Advance(1);
+                var radius = guard.Snapshot.Kinematics.Position.magnitude;
+                maxRadius = Mathf.Max(maxRadius, radius);
+                if (enteredAt == 0 && radius <= P3AiRun.ProtectRadius)
+                    enteredAt = tick;
+                var current = battle.Read(guard);
+                Assert.That(current.Active, Is.EqualTo(previous));
+                if (Mathf.Abs(current.SurfaceGap - P3ManeuverOrders.SmallGap) <= 30f && current.Speed <= 22f)
+                    escortAt = tick;
+            }
+            Assert.That(enteredAt, Is.GreaterThan(0));
+            Assert.That(escortAt, Is.GreaterThan(enteredAt));
+            TestContext.WriteLine(FormattableString.Invariant(
+                $"C3-PROTECT-RETREAT outsideAt={outsideAt} maxRadius={maxRadius:F3} returnTicks={enteredAt} escortTicks={escortAt}"));
         }
 
         [Test]
