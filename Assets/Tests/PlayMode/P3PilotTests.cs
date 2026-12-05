@@ -519,6 +519,19 @@ namespace FleetSurvival.PlayMode.Tests
         }
 
         [Test]
+        public void C5_T124_DisposalAfterUnityDestroysTheColliderClearsOwnership()
+        {
+            using var b = new Battle();
+            var ship = b.Add(Vector3.zero, arm: true);
+            b.Take(ship);
+            var battery = b.Ai.PilotBattery(Id(ship));
+            UnityEngine.Object.DestroyImmediate(ship.HullCollider);
+            Assert.DoesNotThrow(b.Pilot.Dispose);
+            Assert.That(battery.Piloted || b.Pilot.InputActive || b.Pilot.PilotedCarrier.IsValid, Is.False);
+            Assert.That(b.Pilot.Mode, Is.EqualTo(P3CameraMode.TacticalObserver));
+        }
+
+        [Test]
         public void C5_T48_T53_T135_CameraClearsHullAndSnapshotHasDurableState()
         {
             using var b = new Battle();

@@ -235,7 +235,7 @@ namespace FleetSurvival.Combat
         internal bool TryGetAiContact(InstanceId id, out P3AiContact contact)
         {
             if (TryGetModuleCarrier(id, out var ship, out var category) &&
-                ships[id.Value].Motor.HullCollider is BoxCollider box)
+                ships[id.Value].Motor.HullCollider is BoxCollider box && box)
             {
                 contact = new P3AiContact(ship, category, box.center, box.size * 0.5f);
                 return true;

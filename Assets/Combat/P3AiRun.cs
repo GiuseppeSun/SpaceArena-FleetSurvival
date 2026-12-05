@@ -94,7 +94,8 @@ namespace FleetSurvival.Combat
                 state.Battery.Piloted = manual;
                 state.CheckResources = true;
                 int tick = combat.Movement.StepNumber;
-                bool handoff = combat.TryGetAiContact(carrier, out var source) && authority != null;
+                P3AiContact source = default;
+                bool handoff = authority != null && combat.TryGetAiContact(carrier, out source);
                 if (handoff)
                     UpdateResources(tick, carrier, source, state);
                 FleetGroups?.DutyChanged(carrier);

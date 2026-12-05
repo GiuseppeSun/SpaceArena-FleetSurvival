@@ -45,7 +45,6 @@ $results = foreach ($scenario in $scenarios.Keys) {
             $imageReady = !$Screenshots -or ((Test-Path -LiteralPath $image) -and (Get-Item -LiteralPath $image).Length -eq 5760054)
         } until (($line -and $imageReady) -or $process.HasExited -or [DateTime]::UtcNow -gt $deadline)
         if (!$line -or !$imageReady -or $process.HasExited) { throw "Player check $scenario did not complete. See $log." }
-        "PASS c5-$scenario $($line.Line)"
     } finally {
         if (!$process.HasExited) {
             if (!$process.CloseMainWindow() -or !$process.WaitForExit(3000)) { $process.Kill() }
@@ -53,5 +52,8 @@ $results = foreach ($scenario in $scenarios.Keys) {
         }
         $process.Dispose()
     }
+    $failure = Select-String -LiteralPath $log -Pattern '^\S+Exception:|\[ERROR\]|Crash!!!' | Select-Object -First 1
+    if ($failure) { throw "$scenario reported $($failure.Line). See $log." }
+    "PASS c5-$scenario $($line.Line)"
 }
 $results | Tee-Object -FilePath (Join-Path $RunDirectory 'Player-c5-smoke.txt')
