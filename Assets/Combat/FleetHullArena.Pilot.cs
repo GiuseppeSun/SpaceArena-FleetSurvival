@@ -149,6 +149,11 @@ namespace FleetSurvival.Combat
 
             bool typing = GUIUtility.keyboardControl != 0;
             bool manual = pilot.PilotedCarrier.IsValid;
+            if (typing && mouse?.leftButton.wasPressedThisFrame == true && !PointerOverPilotPanel(mouse.position.ReadValue()))
+            {
+                GUIUtility.keyboardControl = 0;
+                typing = false;
+            }
             if (keyboard != null && pilot.Focused)
             {
                 if (keyboard.f3Key.wasPressedThisFrame && manual)
@@ -200,14 +205,51 @@ namespace FleetSurvival.Combat
             else if (!manual && pilot.Focused && !blockPilotPointer && mouse?.leftButton.wasPressedThisFrame == true)
             {
                 var point = mouse.position.ReadValue();
-                if (!PointerOverPilotPanel(point) && observer.Pick(point) is { } target)
+                if (!PointerOverPilotPanel(point))
+                {
+                    var target = observer.Pick(point);
+                    int nearest = -1;
+                    float nearestDistance = 13f * 13f;
                     for (int i = 0; i < ships.Count; i++)
+                    {
                         if (ships[i].View == target)
                         {
-                            Select(i);
+                            nearest = i;
                             break;
                         }
+                        if (!ships[i].View.isActiveAndEnabled)
+                            continue;
+                        var screen = view.WorldToScreenPoint(ships[i].View.Center);
+                        float distance = (point - (Vector2)screen).sqrMagnitude;
+                        if (screen.z > 0 && distance < nearestDistance)
+                        {
+                            nearestDistance = distance;
+                            nearest = i;
+                        }
+                    }
+                    if (nearest >= 0)
+                        Select(nearest);
+                }
             }
+        }
+
+        private void DrawPilotSelectionMarkers()
+        {
+            if (Event.current.type != EventType.Repaint)
+                return;
+            nameStyle ??= new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter };
+            foreach (var entry in ships)
+            {
+                if (!entry.View.isActiveAndEnabled)
+                    continue;
+                var point = view.WorldToScreenPoint(entry.View.Center);
+                if (point.z <= 0 || PointerOverPilotPanel(point))
+                    continue;
+                var colour = entry.Motor.Snapshot.Side == ShipSide.Player ? Colours[(int)entry.Hull.Class] : new Color(1f, 0.6f, 0.5f);
+                GUI.color = colour;
+                GUI.Label(new Rect(point.x - 56, Screen.height - point.y + 8, 112, 22), entry.View.Identifier, nameStyle);
+            }
+            GUI.color = Color.white;
         }
 
         private void SelectNextPilotCarrier()
@@ -237,6 +279,7 @@ namespace FleetSurvival.Combat
                 return;
             if (pilot.InputActive)
             {
+                GUIUtility.keyboardControl = 0;
                 pilotInput.Enable();
                 discardPilotDelta = true;
                 SetPilotCursor(true);
@@ -357,7 +400,8 @@ namespace FleetSurvival.Combat
                 pilotHudTrigger = pilot.Trigger;
             }
 
-            var rect = new Rect(16, Screen.height - 185, 660, 169);
+            float left = pilot.InputActive ? 16 : Mathf.Max(16, Screen.width - 676);
+            var rect = new Rect(left, Screen.height - 185, 660, 169);
             GUI.Box(rect, GUIContent.none);
             GUI.Label(new Rect(rect.x + 10, rect.y + 4, 640, 158), pilotHudText);
             var center = new Vector2(Screen.width * 0.5f, Screen.height * 0.5f);

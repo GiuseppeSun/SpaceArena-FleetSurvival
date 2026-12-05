@@ -18,7 +18,7 @@ namespace FleetSurvival.Combat
             var half = bounds.extents;
             Vector3 offset;
             if (mode == P3CameraMode.ManualFirstPerson)
-                offset = new Vector3(0, half.y + Mathf.Max(0.5f, half.y * 0.16f), half.z * 0.35f);
+                offset = new Vector3(0, half.y + Mathf.Max(0.75f, half.y * 0.35f), half.z * 0.70f);
             else
             {
                 offset = new Vector3(0, half.y + Mathf.Max(6f, half.magnitude * 0.35f),

@@ -115,7 +115,7 @@ namespace FleetSurvival.Combat
             GUILayout.BeginHorizontal();
             aimAzimuth = ResourceField("Азимут", aimAzimuth);
             aimElevation = ResourceField("Угол места", aimElevation);
-            if (GUILayout.Button("Навести", GUILayout.Width(75)))
+            if (pilot == null && GUILayout.Button("Навести", GUILayout.Width(75)))
             {
                 if (TryAimAngles(aimAzimuth, aimElevation, out var desiredAngles))
                 {
@@ -140,7 +140,7 @@ namespace FleetSurvival.Combat
                     ship.Battery.Piloted = manual;
             }
             var origin = ship.Battery.AllowedOrigin(mount);
-            using (new GuiEnabled(origin == ShotOrigin.Automatic))
+            using (new GuiEnabled(pilot == null && origin == ShotOrigin.Automatic))
                 mount.RepeatAutomatic = GUILayout.Toggle(mount.RepeatAutomatic, "Автоогонь");
             if (pilot == null && GUILayout.Button(origin == ShotOrigin.Manual ? "Ручной спуск" : "Авто: один залп"))
                 if (origin != ShotOrigin.Manual || !run.Movement.Paused)

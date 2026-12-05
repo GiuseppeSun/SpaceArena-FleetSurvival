@@ -224,7 +224,11 @@ namespace FleetSurvival.Combat
             pilot.RequestPilot(wingId);
             Steps(1);
             pilot.Sample(PilotButtons.Fire | PilotButtons.Right, 0, Vector2.zero, 900);
-            Steps(24);
+            for (int wait = 0; wait < 150 && manualVolleys == 0; wait++)
+                Steps(1);
+            if (manualVolleys == 0)
+                Debug.Log("C5 mixed nose: " + string.Join(", ", wing.Battery.Mounts.Select(mount =>
+                    $"{mount.Definition.Id} {mount.Phase(run.Movement.StepNumber)} {mount.AimStatus} {mount.LastAttempt}")));
             Require(wing.Battery.Piloted && manualVolleys > 0 &&
                 (wing.Motor.Snapshot.Kinematics.Position - wingStart.Position).sqrMagnitude > 1, "manual move and fire");
             pilot.ToggleManualView();

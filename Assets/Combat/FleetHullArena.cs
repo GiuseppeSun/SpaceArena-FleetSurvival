@@ -354,12 +354,17 @@ namespace FleetSurvival.Combat
             }
             GUILayout.BeginArea(new Rect(16, 16, Screen.width - 32, 52), GUI.skin.box);
             GUILayout.BeginHorizontal();
-            if (weaponRun.Ai?.FleetGroups != null && ships.Count > 10)
+            if (pilot != null || weaponRun.Ai?.FleetGroups != null && ships.Count > 10)
             {
                 var name = $"#{ships[selected].Motor.Snapshot.Id.Value} {ships[selected].View.Identifier}";
                 int next = Cycle("Корабль", selected, ships.Count, name);
                 if (next != selected)
-                    Select(next);
+                {
+                    if (pilot != null)
+                        SelectNextPilotCarrier();
+                    else
+                        Select(next);
+                }
             }
             else
             {
@@ -404,7 +409,7 @@ namespace FleetSurvival.Combat
                 showFire = false;
                 showEquipment = false;
             }
-            if (GUILayout.Button("Ракеты / торпеды"))
+            if (GUILayout.Button(pilot == null ? "Ракеты / торпеды" : "Ракеты"))
             {
                 showGroups = false;
                 showOrders = false;
@@ -437,7 +442,7 @@ namespace FleetSurvival.Combat
                 showGuided = showBallistics = showModules = showWeapons = false;
                 showEquipment = false;
             }
-            if (GUILayout.Button("Модульное оснащение"))
+            if (GUILayout.Button(pilot == null ? "Модульное оснащение" : "Модули"))
             {
                 showGroups = false;
                 showOrders = false;
@@ -537,7 +542,11 @@ namespace FleetSurvival.Combat
             }
 
             if (pilot != null)
+            {
                 DrawPilotPanel();
+                if (pilot.Mode == P3CameraMode.TacticalObserver)
+                    DrawPilotSelectionMarkers();
+            }
 
             if (!overview)
                 return;
