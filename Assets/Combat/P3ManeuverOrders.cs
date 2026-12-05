@@ -82,6 +82,29 @@ namespace FleetSurvival.Combat
         internal static float Gap(in P3NavigationHull own, in P3NavigationHull target, Vector3 radial) =>
             Vector3.Distance(own.Pose.Position, target.Pose.Position) - own.Support(-radial) - target.Support(radial);
 
+        internal static P3MotionIntent Formation(P3ManeuverState state, in P3NavigationHull own,
+            in P3NavigationHull leader, in P3FormationIntent slot)
+        {
+            var pose = own.Pose;
+            var flight = own.Ship.Stats.Motion.Flight;
+            var error = leader.Pose.Position + slot.Offset - pose.Position;
+            float distance = error.magnitude;
+            var axis = P3ManeuverFlight.Unit(error, Vector3.zero);
+            float acceleration = P3ManeuverFlight.BrakeAcceleration(flight);
+            if (axis != Vector3.zero)
+                acceleration = Mathf.Min(acceleration, P3ManeuverFlight.Acceleration(-axis, pose.Orientation, flight));
+            float correction = Mathf.Min(ClosingSpeed(acceleration, distance), distance * 0.6f);
+            var desired = leader.Pose.LinearVelocity + slot.OffsetVelocity + axis * correction;
+            var limited = P3ManeuverFlight.Limit(desired, pose.Orientation, flight);
+            var bearing = distance > FollowBrakingDistance ? desired : slot.Course;
+            var heading = P3ManeuverFlight.Heading(bearing, pose.Orientation);
+            state.Reason = P3MotionReason.Formation;
+            state.Distance = distance;
+            state.Range = P3FleetGroups.SlotTolerance;
+            state.RangeUnreachable = (desired - limited).sqrMagnitude > 1f && distance > P3FleetGroups.SlotTolerance;
+            return new P3MotionIntent(limited, heading);
+        }
+
         private static float ClosingSpeed(float deceleration, float distance)
         {
             float reaction = deceleration * PlanSeconds;

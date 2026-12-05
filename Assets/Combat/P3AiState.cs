@@ -164,6 +164,7 @@ namespace FleetSurvival.Combat
         internal long? RetreatStarted;
         internal double? ShieldRatio, EnergyRatio;
         internal bool Retreating, ManualObserved, CheckResources, OrderChanged;
+        internal int LastFleetResourceTick;
         internal Vector3 RetreatDirection;
         internal Quaternion? PreferredOrientation;
 

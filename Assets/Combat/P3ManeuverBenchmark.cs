@@ -17,14 +17,15 @@ namespace FleetSurvival.Combat
     {
         private struct Sample
         {
-            internal long C1, C2, C3, Physics, Allocation, Allocations;
+            internal long C1, C2, C3, C4, Physics, Allocation, Allocations, ManagedBytes;
             internal int Ordinary, Guided, Plans;
         }
 
         internal static bool TryStart(MonoBehaviour host, string[] args)
         {
             string orderCount = Read(args, "-fleet-c3-benchmark");
-            string count = orderCount ?? Read(args, "-fleet-c2-benchmark");
+            string groupCount = Read(args, "-fleet-c4-benchmark");
+            string count = groupCount ?? orderCount ?? Read(args, "-fleet-c2-benchmark");
             if (count == null)
                 return false;
             try
@@ -36,7 +37,10 @@ namespace FleetSurvival.Combat
                 if (ships is < 2 or > 200 || ticks is < 100 or > 10000 || name is not ("short" or "long" or "dense" or "ordnance"))
                     throw new ArgumentOutOfRangeException(nameof(args), "Expected 2–200 ships, 100–10000 ticks and a C2 workload.");
                 bool churn = orderCount != null && Array.IndexOf(args, "-fleet-c3-churn") >= 0;
-                host.StartCoroutine(Record(name, ships, ticks, Read(args, "-fleet-c2-results"), orderCount != null, churn));
+                string shape = groupCount == null ? null : Read(args, "-fleet-c4-shape") ?? "mixed";
+                if (shape is not (null or "small" or "mixed" or "large" or "reserves" or "detached" or "churn"))
+                    throw new ArgumentOutOfRangeException(nameof(args), "Unknown C4 group layout.");
+                host.StartCoroutine(Record(name, ships, ticks, Read(args, "-fleet-c2-results"), orderCount != null, churn, shape));
             }
             catch (Exception exception)
             {
@@ -46,7 +50,7 @@ namespace FleetSurvival.Combat
             return true;
         }
 
-        private static IEnumerator Record(string name, int count, int ticks, string output, bool orders, bool churn)
+        private static IEnumerator Record(string name, int count, int ticks, string output, bool orders, bool churn, string shape)
         {
             using var frameBytes = ProfilerRecorder.StartNew(ProfilerCategory.Memory, "GC Allocated In Frame", 4);
             using var frameCount = ProfilerRecorder.StartNew(ProfilerCategory.Memory, "GC Allocation In Frame Count", 4);
@@ -55,7 +59,7 @@ namespace FleetSurvival.Combat
             string report = null;
             try
             {
-                report = Run(name, count, ticks, output != null, orders, churn);
+                report = Run(name, count, ticks, output != null, orders, churn, shape);
             }
             catch (Exception exception)
             {
@@ -76,7 +80,7 @@ namespace FleetSurvival.Combat
                 report += memory + Environment.NewLine;
             try
             {
-                Debug.Log(string.Join(Environment.NewLine, report.Split('\n').Take(4)));
+                Debug.Log(string.Join(Environment.NewLine, report.Split('\n').Take(shape == null ? 4 : 5)));
                 if (!string.IsNullOrEmpty(output))
                     File.WriteAllText(output, report);
                 Application.Quit();
@@ -94,7 +98,7 @@ namespace FleetSurvival.Combat
             return index >= 0 && index + 1 < args.Length ? args[index + 1] : null;
         }
 
-        private static string Run(string name, int count, int ticks, bool includeSamples, bool orders, bool churn)
+        private static string Run(string name, int count, int ticks, bool includeSamples, bool orders, bool churn, string shape)
         {
             const int seed = 41;
             using var combat = new CombatRun();
@@ -160,6 +164,11 @@ namespace FleetSurvival.Combat
                     ai.IssueOrder(own.Id, request, P3OrderMode.Replace);
                 }
 
+            var groups = shape == null ? null : ai.EnableFleetGroups();
+            var groupIds = groups == null ? null : ConfigureGroups(shape, groups, ai, combat, motors);
+            if (shape == "reserves")
+                combat.AdvanceStep();
+            int aliveAtStart = groups?.MemberCount ?? count;
             var samples = new Sample[ticks];
             using var allocated = ProfilerRecorder.StartNew(ProfilerCategory.Memory, "GC Allocated In Frame");
             using var allocations = ProfilerRecorder.StartNew(ProfilerCategory.Memory, "GC Allocation In Frame Count");
@@ -174,6 +183,25 @@ namespace FleetSurvival.Combat
                 long bytesBefore = allocated.Valid ? allocated.CurrentValue : -1;
                 long eventsBefore = allocations.Valid ? allocations.CurrentValue : -1;
                 long mutationTime = 0;
+                long groupTime = 0;
+                long managed = groups == null ? 0 : GC.GetAllocatedBytesForCurrentThread();
+                if (shape == "churn")
+                {
+                    long editing = Clock.GetTimestamp();
+                    var ship = motors[(i * 13) % count].Snapshot;
+                    if (ship.Resources.LifeStatus == ShipLifeStatus.Alive)
+                    {
+                        var from = groups.GroupOf(ship.Id);
+                        var possible = groupIds[(int)ship.Side - 1];
+                        var to = from == possible[0] ? possible[1] : possible[0];
+                        if (from.IsValid)
+                            groups.Transfer(to, ship.Id);
+                        else
+                            groups.Add(to, ship.Id);
+                        groups.AssignFlagship(to, ship.Id);
+                    }
+                    groupTime = Clock.GetTimestamp() - editing;
+                }
                 if (churn)
                 {
                     long editing = Clock.GetTimestamp();
@@ -191,6 +219,11 @@ namespace FleetSurvival.Combat
                 samples[i].C1 = c1.LastStrategicTime + c1.LastLocalTime;
                 samples[i].C2 = c2.LastTickTime;
                 samples[i].C3 = ai.OrderMetrics.LastTicks + mutationTime;
+                if (groups != null)
+                {
+                    samples[i].C4 = groups.Metrics.LastTicks + groupTime;
+                    samples[i].ManagedBytes = GC.GetAllocatedBytesForCurrentThread() - managed;
+                }
                 samples[i].Physics = physical;
                 samples[i].Ordinary = weapons.Flights.Count - weapons.Flights.GuidedCount;
                 samples[i].Guided = weapons.Flights.GuidedCount;
@@ -204,7 +237,9 @@ namespace FleetSurvival.Combat
                 allocatedBytes = allocationCount = -1;
             var m = maneuvers.Metrics;
             double Ms(double value) => value * (1000d / Clock.Frequency);
-            double P95(Func<Sample, long> selector) => Ms(samples.Select(selector).OrderBy(value => value).ElementAt((int)Math.Ceiling(ticks * 0.95) - 1));
+            double Percentile(Func<Sample, long> selector, double percentile) =>
+                Ms(samples.Select(selector).OrderBy(value => value).ElementAt((int)Math.Ceiling(ticks * percentile) - 1));
+            double P95(Func<Sample, long> selector) => Percentile(selector, 0.95);
             var message = new StringBuilder();
             message.Append(FormattableString.Invariant($"C2-PROFILE {name} seed={seed} ships={count} ticks={ticks} classes={string.Join("/", classes)} mounts={mounted} active={m.Active} "));
             message.AppendLine(FormattableString.Invariant($"ordinaryPeak={samples.Max(row => row.Ordinary)} guidedPeak={samples.Max(row => row.Guided)} launched={weapons.Flights.Created} plans={m.Plans} peakPlans={m.PeakPlans}"));
@@ -220,10 +255,24 @@ namespace FleetSurvival.Combat
                 message.AppendLine(FormattableString.Invariant(
                     $"C3-PROFILE queues={activeOrders.Queues} orders={activeOrders.Orders} replace={totals.Replacements} append={totals.Appends} completed={totals.Completed} skipped={totals.Skipped} checks={totals.Checks} activations={totals.Activations} c3MeanMs={Ms(samples.Average(row => row.C3)):F6} c3P95Ms={P95(row => row.C3):F6} c3MaxMs={Ms(samples.Max(row => row.C3)):F6} churn={churn}"));
             }
+            if (groups != null)
+            {
+                var totals = groups.Metrics;
+                var state = groups.CaptureRun().Groups;
+                int members = groups.MemberCount, slots = state.Sum(group => group.Slots.Length);
+                int activeOrders = state.Count(group => group.Orders.Length != 0);
+                long managedBytes = samples.Sum(row => row.ManagedBytes);
+                message.AppendLine(FormattableString.Invariant(
+                    $"C4-PROFILE shape={shape} aliveAtStart={aliveAtStart} groups={groups.Count} members={members} slots={slots} reserves={slots - members} activeOrders={activeOrders} commandChanges={totals.CommandChanges} formationUpdates={totals.FormationUpdates} membershipOps={totals.MembershipOperations} providerQueries={totals.ProviderQueries} c4MeanMs={Ms(samples.Average(row => row.C4)):F6} c4P95Ms={P95(row => row.C4):F6} c4P99Ms={Percentile(row => row.C4, 0.99):F6} c4MaxMs={Ms(samples.Max(row => row.C4)):F6} simulationThreadBytes={(managedBytes > 0 ? managedBytes : -1)}"));
+            }
             if (includeSamples)
             {
-                message.AppendLine(orders ? "tick,c1_ms,c2_ms,physics_ms,bytes,allocations,ordinary,guided,plans,c3_ms" :
-                    "tick,c1_ms,c2_ms,physics_ms,bytes,allocations,ordinary,guided,plans");
+                message.Append("tick,c1_ms,c2_ms,physics_ms,bytes,allocations,ordinary,guided,plans");
+                if (orders)
+                    message.Append(",c3_ms");
+                if (groups != null)
+                    message.Append(",c4_ms,simulation_thread_bytes");
+                message.AppendLine();
                 for (int i = 0; i < samples.Length; i++)
                 {
                     var row = samples[i];
@@ -232,10 +281,49 @@ namespace FleetSurvival.Combat
                     message.Append(FormattableString.Invariant($"{i + 1},{Ms(row.C1):F6},{Ms(row.C2):F6},{Ms(row.Physics):F6},{bytes},{countEvents},{row.Ordinary},{row.Guided},{row.Plans}"));
                     if (orders)
                         message.Append(FormattableString.Invariant($",{Ms(row.C3):F6}"));
+                    if (groups != null)
+                        message.Append(FormattableString.Invariant($",{Ms(row.C4):F6},{(allocatedBytes < 0 && row.ManagedBytes == 0 ? -1 : row.ManagedBytes)}"));
                     message.AppendLine();
                 }
             }
             return message.ToString();
+        }
+
+        private static P3GroupId[][] ConfigureGroups(string shape, P3FleetGroups groups, P3AiRun ai,
+            CombatRun combat, ShipMotor[] motors)
+        {
+            var sides = new[] { ShipSide.Player, ShipSide.Enemy };
+            var result = new P3GroupId[sides.Length][];
+            for (int i = 0; i < sides.Length; i++)
+            {
+                var side = sides[i];
+                var ships = motors.Where(motor => motor.Snapshot.Side == side).ToArray();
+                int size = shape switch { "small" => 3, "large" => 12, "reserves" => 6, "detached" => 7, _ => 5 };
+                int count = Math.Max(shape == "churn" ? 2 : 1, (ships.Length + size - 1) / size);
+                var ids = new P3GroupId[count];
+                result[i] = ids;
+                for (int index = 0; index < count; index++)
+                    ids[index] = groups.Create(side, $"Profile {index + 1}", Color.cyan);
+                for (int j = 0; j < ships.Length; j++)
+                {
+                    var ship = ships[j].Snapshot;
+                    var group = ids[j / size];
+                    groups.Add(group, ship.Id);
+                    if (j % size == 0)
+                    {
+                        var point = ship.Kinematics.Position + (side == ShipSide.Player ? 1 : -1) * Vector3.forward * 2200;
+                        groups.IssueGroup(group, new P3OrderRequest(P3OrderKind.MoveTo, point: point), P3OrderMode.Replace);
+                    }
+                    if (shape == "detached" && j % size == 1)
+                        ai.IssueOrder(ship.Id, new P3OrderRequest(P3OrderKind.AttackEnemies), P3OrderMode.Replace);
+                    if (shape == "reserves" && j % size == 2)
+                    {
+                        groups.SetDesired(group, ship.HullId, size);
+                        combat.QueueP3DiagnosticHit(ship.Id, float.MaxValue, float.MaxValue);
+                    }
+                }
+            }
+            return result;
         }
 
         private static void LaunchWorkload(ShipMotor[] motors, ProjectileRun flights)

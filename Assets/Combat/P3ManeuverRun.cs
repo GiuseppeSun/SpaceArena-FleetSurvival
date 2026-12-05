@@ -245,7 +245,12 @@ namespace FleetSurvival.Combat
             int phase = stagger ? (int)(body.Id.Value % PlanTicks) : 0;
             state.NextPlan = tick + PlanTicks - (tick + PlanTicks - phase) % PlanTicks;
             long start = Stopwatch.GetTimestamp();
-            state.Tactical = P3ManeuverTactics.Plan(state, body, target, aiIntent, retreat, tick, arena, anchor);
+            var groups = ai.FleetGroups;
+            P3FormationIntent? formation = groups != null && groups.TryFormation(body.Id, aiIntent.Order, out var slot)
+                ? slot : null;
+            state.Tactical = P3ManeuverTactics.Plan(state, body, target, aiIntent, retreat, tick, arena, anchor, formation);
+            if (groups != null)
+                state.Tactical = groups.LimitLeader(body, state.Tactical);
             metrics.PlanTime += Stopwatch.GetTimestamp() - start;
             navigation.Find(body, exhaustive, ref metrics);
             var planned = evasion && behavior == P3AiBehavior.Positional

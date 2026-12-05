@@ -71,6 +71,7 @@ namespace FleetSurvival.Combat
             RecordOrder(tick, carrier, orders, P3OrderEventKind.Issued, order, previous);
             RecordOrder(tick, carrier, orders, replace ? P3OrderEventKind.Replaced : P3OrderEventKind.Appended,
                 order, previous, replace ? P3OrderReason.Replaced : P3OrderReason.None);
+            FleetGroups?.DutyChanged(carrier);
             ResolveOrder(tick, source, state, allowArrival: false);
             return FinishMutation(start, true);
         }
@@ -89,6 +90,7 @@ namespace FleetSurvival.Combat
             orders.LastTransition = P3OrderReason.Cancelled;
             orderMetrics.Clears++;
             RecordOrder(tick, carrier, orders, P3OrderEventKind.Cleared, previous, previous, P3OrderReason.Cancelled);
+            FleetGroups?.DutyChanged(carrier);
             ResolveOrder(tick, source, state, allowArrival: false);
             return FinishMutation(start, true);
         }
@@ -129,9 +131,23 @@ namespace FleetSurvival.Combat
         {
             if (count)
                 orderMetrics.Checks++;
+            return ValidateOrder(source.Ship.Side, source.Ship.Id,
+                request.Kind == P3OrderKind.MoveTo ? new P3NavigationHull(source).Radius : 0f, request);
+        }
+
+        internal P3OrderReason ValidateFleetOrder(ShipSide side, InstanceId issuer, in P3OrderRequest request)
+        {
+            if (!issuer.IsValid)
+                return ValidateOrder(side, default, 0f, request);
+            return combat.TryGetAiContact(issuer, out var source)
+                ? Validate(source, request, count: false) : P3OrderReason.InvalidCarrier;
+        }
+
+        private P3OrderReason ValidateOrder(ShipSide side, InstanceId issuer, float hullRadius, in P3OrderRequest request)
+        {
             if (request.Kind == P3OrderKind.MoveTo)
             {
-                float radius = orderArenaRadius - new P3NavigationHull(source).Radius;
+                float radius = orderArenaRadius - hullRadius;
                 var p = request.Point;
                 bool finite = float.IsFinite(p.x) && float.IsFinite(p.y) && float.IsFinite(p.z);
                 return request.Target.Value == 0 && finite && radius > 0 &&
@@ -142,10 +158,10 @@ namespace FleetSurvival.Combat
                     ? P3OrderReason.None : P3OrderReason.InvalidTarget;
             if (request.Kind is not (P3OrderKind.AttackTarget or P3OrderKind.Follow or P3OrderKind.Protect))
                 return P3OrderReason.InvalidType;
-            if (!request.Point.Equals(Vector3.zero) || request.Target == source.Ship.Id ||
+            if (!request.Point.Equals(Vector3.zero) || request.Target == issuer ||
                 !combat.TryGetModuleCarrier(request.Target, out var target, out _))
                 return P3OrderReason.InvalidTarget;
-            bool ally = target.Side == source.Ship.Side;
+            bool ally = target.Side == side;
             return (request.Kind == P3OrderKind.AttackTarget && ally) || (request.Kind == P3OrderKind.Protect && !ally)
                 ? P3OrderReason.InvalidTarget : P3OrderReason.None;
         }
@@ -168,6 +184,7 @@ namespace FleetSurvival.Combat
             var orders = state.Orders;
             var previous = orders.Active;
             var carrier = source.Ship.Id;
+            bool hadIndividual = orders.Count != 0;
             P3Order next = default;
             var transition = P3OrderReason.None;
             for (int remaining = orders.Count; remaining > 0; remaining--)
@@ -183,11 +200,13 @@ namespace FleetSurvival.Combat
                 transition = end;
                 EndOrder(tick, carrier, orders, head, previous, end);
             }
+            if (hadIndividual && orders.Count == 0)
+                FleetGroups?.ScheduleDutyChange(carrier);
 
             if (next.Id == 0 &&
-                !ProviderOrder(tick, source, state, GroupOrders, P3OrderSource.Group, ref orders.EndedGroup,
+                !ProviderOrder(tick, source, state, GroupOrders, P3OrderSource.Group, ref orders.EndedGroup, ref orders.EndedGroupAssignment,
                     allowArrival && transition == P3OrderReason.None, out next))
-                ProviderOrder(tick, source, state, FleetOrders, P3OrderSource.Fleet, ref orders.EndedFleet,
+                ProviderOrder(tick, source, state, FleetOrders, P3OrderSource.Fleet, ref orders.EndedFleet, ref orders.EndedFleetAssignment,
                     allowArrival && transition == P3OrderReason.None, out next);
             if (next != previous)
             {
@@ -205,18 +224,24 @@ namespace FleetSurvival.Combat
         }
 
         private bool ProviderOrder(int tick, in P3AiContact source, P3AiState state, IP3OrderProvider provider,
-            P3OrderSource origin, ref long ended, bool allowArrival, out P3Order next)
+            P3OrderSource origin, ref long ended, ref long endedAssignment, bool allowArrival, out P3Order next)
         {
             next = default;
             if (provider == null || !provider.TryGetOrder(source.Ship.Id, out var supplied) ||
-                supplied.Id <= 0 || supplied.Id == ended)
+                supplied.Id <= 0 || supplied.Id == ended && supplied.AssignmentVersion == endedAssignment)
                 return false;
-            var order = new P3Order(supplied.Id, origin, supplied.Request, supplied.IssuedAtTick);
+            var order = new P3Order(supplied.Id, origin, supplied.Request, supplied.IssuedAtTick, supplied.AssignmentVersion);
             var reason = EndReason(source, state, order, allowArrival);
+            if (reason == P3OrderReason.InvalidPoint && provider is IP3OrderResultProvider)
+                reason = P3OrderReason.None; // A larger replacement leader may make a valid order temporarily unreachable.
             if (reason != P3OrderReason.None)
             {
                 ended = order.Id;
+                endedAssignment = order.AssignmentVersion;
                 EndOrder(tick, source.Ship.Id, state.Orders, order, state.ActiveOrder, reason);
+                if (provider is IP3OrderResultProvider results)
+                    results.OrderEnded(source.Ship.Id, order, reason == P3OrderReason.InvalidTarget
+                        ? P3OrderReason.TargetLost : reason);
                 return false;
             }
             next = order;
@@ -324,6 +349,12 @@ namespace FleetSurvival.Combat
             orderEvents.Clear();
             orderMetrics = default;
             nextOrderId = 0;
+        }
+
+        internal void RecheckFleetOrder(InstanceId carrier)
+        {
+            if (states.TryGetValue(carrier.Value, out var state) && state.Orders != null)
+                state.Orders.NextCheck = 0;
         }
     }
 }
