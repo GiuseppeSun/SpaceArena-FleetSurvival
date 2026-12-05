@@ -69,9 +69,11 @@ namespace FleetSurvival.Combat
         internal readonly double? WorkingRange;
         internal readonly Vector3 RetreatDirection;
         internal readonly Quaternion? PreferredOrientation;
+        internal readonly P3Order Order;
+        internal readonly Vector3 EscortLocalDirection;
 
         internal P3AiIntent(P3AiProfile profile, P3AiTask task, P3AiMode mode, double? range,
-            Vector3 direction, Quaternion? orientation)
+            Vector3 direction, Quaternion? orientation, P3Order order, Vector3 escortLocalDirection)
         {
             Profile = profile.Id;
             Target = task.Target;
@@ -79,6 +81,8 @@ namespace FleetSurvival.Combat
             WorkingRange = range;
             RetreatDirection = direction;
             PreferredOrientation = orientation;
+            Order = order;
+            EscortLocalDirection = escortLocalDirection;
         }
 
         internal bool HasTarget => Target.IsValid;
@@ -150,7 +154,11 @@ namespace FleetSurvival.Combat
         internal P3AiRetreatReason RetreatReason;
         internal P3AiTargetReason LastTargetReason;
         internal P3AiConcentration Concentration;
-        internal InstanceId ForcedAttackTarget;
+        internal P3OrderQueue Orders;
+        internal P3Order ActiveOrder => Orders?.Active ?? default;
+        internal InstanceId ForcedAttackTarget =>
+            ActiveOrder.Kind == P3OrderKind.AttackTarget ? ActiveOrder.Target : default;
+        internal P3OrderMotionStatus OrderMotion;
         internal long LoadoutRevision = -1;
         internal long NextResource, NextSearch, NextReassessment, NextLocal;
         internal long? RetreatStarted;
@@ -168,7 +176,7 @@ namespace FleetSurvival.Combat
         }
 
         internal P3AiIntent Intent => new(Profile, Task, Mode, Loadout.WorkingRange, RetreatDirection,
-            PreferredOrientation);
+            PreferredOrientation, ActiveOrder, Orders?.EscortLocalDirection ?? Vector3.zero);
     }
 
     internal sealed class P3AiSnapshot

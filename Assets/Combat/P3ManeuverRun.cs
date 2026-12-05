@@ -17,6 +17,7 @@ namespace FleetSurvival.Combat
         internal readonly P3MotionPriority Priority;
         internal readonly P3MotionReason Reason;
         internal readonly P3MotionIntent Tactical, Applied;
+        internal readonly P3Order Order;
         internal readonly Vector3 OrbitNormal, Pass, PassSide, BypassSide, RandomSide;
         internal readonly int OrbitSign, NextOrbitChange, Cycles, PhaseSince, NextPlan, BypassUntil, RandomUntil;
         internal readonly float Range, Distance, ExitDistance, ExitBudget, ContactTime, ThreatTime;
@@ -37,6 +38,7 @@ namespace FleetSurvival.Combat
             Reason = state.Reason;
             Tactical = state.Tactical;
             Applied = state.Applied;
+            Order = state.Order;
             OrbitNormal = state.OrbitNormal;
             Pass = state.Pass;
             PassSide = state.PassSide;
@@ -143,7 +145,9 @@ namespace FleetSurvival.Combat
                 if (!ai.TryGetMotionContext(id, out var behavior, out _, out bool manual) || manual ||
                     !combat.TryGetLivingP3Target(id, out var snapshot))
                     continue;
-                var desired = state.Mode != P3AiMode.ManualOverride && state.Behavior == behavior
+                bool stale = state.Priority == P3MotionPriority.Tactical && ai.TryGetIntent(id, out var intent) &&
+                    intent.Order != state.Order;
+                var desired = state.Mode != P3AiMode.ManualOverride && state.Behavior == behavior && !stale
                     ? state.Applied : P3MotionIntent.Stop();
                 combat.ApplyManeuverCommand(id, P3ManeuverFlight.Command(desired, snapshot));
             }
@@ -195,9 +199,12 @@ namespace FleetSurvival.Combat
 
             var target = bodyIndices.TryGetValue(aiIntent.Target, out int index) ? bodies[index] : (P3NavigationHull?)null;
             var targetId = target.HasValue ? aiIntent.Target : default;
+            var anchor = aiIntent.Order.Kind is P3OrderKind.Follow or P3OrderKind.Protect &&
+                bodyIndices.TryGetValue(aiIntent.Order.Target, out int anchorIndex) ? bodies[anchorIndex] : (P3NavigationHull?)null;
             var mode = manual ? P3AiMode.ManualOverride : aiIntent.Mode;
-            bool reset = added || state.Profile != aiIntent.Profile || state.Behavior != behavior ||
-                state.Target != targetId || state.Mode != mode;
+            bool controllerReset = added || state.Profile != aiIntent.Profile || state.Behavior != behavior || state.Mode != mode;
+            bool taskReset = state.Order != aiIntent.Order || state.Target != targetId;
+            bool reset = controllerReset || taskReset && mode == P3AiMode.Combat;
             bool plan = tick >= state.NextPlan || reset || state.Threat.IsValid && !threats.Active(state.Threat) ||
                 state.Obstacle.IsValid && !bodyIndices.ContainsKey(state.Obstacle);
             if (!plan || !reset && manual)
@@ -214,15 +221,20 @@ namespace FleetSurvival.Combat
                     reason = P3MotionReason.Manual;
                 else if (state.Mode != P3AiMode.Combat && mode == P3AiMode.Combat)
                     reason = P3MotionReason.Resume;
-                state.Restart(tick, reason);
+                if (controllerReset)
+                    state.Restart(tick, reason);
+                else
+                    state.RestartTactics(tick, reason);
                 state.Profile = aiIntent.Profile;
                 state.Behavior = behavior;
                 state.Mode = mode;
-                state.Target = targetId;
             }
+            state.Target = targetId;
+            state.Order = aiIntent.Order;
             if (manual)
             {
                 state.Priority = P3MotionPriority.Manual;
+                UpdateOrderStatus(body, state);
                 Publish(tick, before, state, body.Pose);
                 return;
             }
@@ -230,7 +242,7 @@ namespace FleetSurvival.Combat
             int phase = stagger ? (int)(body.Id.Value % PlanTicks) : 0;
             state.NextPlan = tick + PlanTicks - (tick + PlanTicks - phase) % PlanTicks;
             long start = Stopwatch.GetTimestamp();
-            state.Tactical = P3ManeuverTactics.Plan(state, body, target, aiIntent, retreat, tick, arena);
+            state.Tactical = P3ManeuverTactics.Plan(state, body, target, aiIntent, retreat, tick, arena, anchor);
             metrics.PlanTime += Stopwatch.GetTimestamp() - start;
             navigation.Find(body, exhaustive, ref metrics);
             var planned = evasion && behavior == P3AiBehavior.Positional
@@ -245,13 +257,33 @@ namespace FleetSurvival.Combat
                 metrics.Evasions++;
             if (!before.Obstacle.IsValid && state.Obstacle.IsValid)
                 metrics.Avoidances++;
+            UpdateOrderStatus(body, state);
             Publish(tick, before, state, body.Pose);
+        }
+
+        private void UpdateOrderStatus(in P3NavigationHull body, P3ManeuverState state)
+        {
+            if (state.Order.Id == 0)
+                return;
+            var suppression = state.Priority switch
+            {
+                P3MotionPriority.Manual => P3OrderSuppression.Manual,
+                P3MotionPriority.Navigation => P3OrderSuppression.Navigation,
+                P3MotionPriority.Evasion => P3OrderSuppression.Evasion,
+                P3MotionPriority.Retreat => P3OrderSuppression.Retreat,
+                _ => P3OrderSuppression.None
+            };
+            float distance = state.Order.Kind == P3OrderKind.MoveTo
+                ? Vector3.Distance(body.Pose.Position, state.Order.Point) : state.Distance;
+            ai.SetOrderMotion(body.Id, new P3OrderMotionStatus(state.Order, suppression, distance,
+                body.Pose.LinearVelocity.magnitude, state.DesiredGap, state.SurfaceGap,
+                state.RangeUnreachable || state.Obstacle.IsValid || state.BoundaryActive, state.ProtectEngaged));
         }
 
         private void Publish(int tick, in P3ManeuverSnapshot before, P3ManeuverState state, in ShipKinematics pose)
         {
             if (Changed != null && (before.Phase != state.Phase || before.Mode != state.Mode || before.Profile != state.Profile ||
-                before.Target != state.Target || before.Priority != state.Priority || before.Obstacle != state.Obstacle ||
+                before.Target != state.Target || before.Order != state.Order || before.Priority != state.Priority || before.Obstacle != state.Obstacle ||
                 before.OrbitSign != state.OrbitSign || before.OrbitActive != state.OrbitActive || before.Threat != state.Threat ||
                 before.EvasionActive != state.EvasionActive || before.BoundaryActive != state.BoundaryActive ||
                 before.EvasionActive && state.EvasionActive && Vector3.Dot(before.Applied.Velocity, state.Applied.Velocity) < 0))

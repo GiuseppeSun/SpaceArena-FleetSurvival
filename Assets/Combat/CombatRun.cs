@@ -231,6 +231,18 @@ namespace FleetSurvival.Combat
             }
         }
 
+        internal bool TryGetAiContact(InstanceId id, out P3AiContact contact)
+        {
+            if (TryGetModuleCarrier(id, out var ship, out var category) &&
+                ships[id.Value].Motor.HullCollider is BoxCollider box)
+            {
+                contact = new P3AiContact(ship, category, box.center, box.size * 0.5f);
+                return true;
+            }
+            contact = default;
+            return false;
+        }
+
         internal void ApplyManeuverCommand(InstanceId id, in MovementCommand command)
         {
             if (ships.TryGetValue(id.Value, out var participant) && participant.Alive && !participant.Motor.Stationary &&

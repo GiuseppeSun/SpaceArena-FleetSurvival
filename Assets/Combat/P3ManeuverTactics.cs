@@ -9,7 +9,8 @@ namespace FleetSurvival.Combat
     internal enum P3MotionReason
     {
         Assigned, NoTarget, AttackRange, PassComplete, Clearance, TurnComplete, OrbitalRange,
-        OrbitBlocked, Retreat, ShieldDodge, Collision, Boundary, Projectile, Manual, Resume
+        OrbitBlocked, Retreat, ShieldDodge, Collision, Boundary, Projectile, Manual, Resume,
+        MoveTo, Follow, ProtectEscort
     }
 
     internal sealed class P3ManeuverState
@@ -19,6 +20,7 @@ namespace FleetSurvival.Combat
         internal P3AiBehavior Behavior;
         internal P3AiMode Mode;
         internal InstanceId Target, Obstacle, Threat;
+        internal P3Order Order;
         internal P3AttackPhase Phase;
         internal P3MotionPriority Priority;
         internal P3MotionReason Reason;
@@ -26,6 +28,8 @@ namespace FleetSurvival.Combat
         internal Vector3 Pass, PassSide, OrbitNormal, BypassSide, RandomSide;
         internal int OrbitSign, NextOrbitChange, NextPlan, BypassUntil, RandomUntil, Cycles, PhaseSince;
         internal float Distance, Range, ExitDistance, ExitBudget, ContactTime, ThreatTime;
+        internal float DesiredGap, SurfaceGap;
+        internal bool ProtectEngaged;
         internal bool OrbitActive, RangeUnreachable, EvasionActive, BoundaryActive;
         internal uint Random;
 
@@ -42,16 +46,26 @@ namespace FleetSurvival.Combat
 
         internal void Restart(int tick, P3MotionReason reason)
         {
-            Phase = P3AttackPhase.Approach;
-            PhaseSince = tick;
-            Pass = PassSide = OrbitNormal = BypassSide = RandomSide = Vector3.zero;
-            OrbitSign = NextOrbitChange = BypassUntil = RandomUntil = 0;
-            OrbitActive = RangeUnreachable = EvasionActive = BoundaryActive = false;
+            RestartTactics(tick, reason);
+            BypassSide = Vector3.zero;
+            BypassUntil = 0;
+            EvasionActive = BoundaryActive = false;
             Obstacle = Threat = default;
             ContactTime = ThreatTime = float.PositiveInfinity;
+            Applied = P3MotionIntent.Stop();
+        }
+
+        internal void RestartTactics(int tick, P3MotionReason reason)
+        {
+            Phase = P3AttackPhase.Approach;
+            PhaseSince = tick;
+            Pass = PassSide = OrbitNormal = RandomSide = Vector3.zero;
+            OrbitSign = NextOrbitChange = RandomUntil = 0;
+            OrbitActive = RangeUnreachable = ProtectEngaged = false;
             Distance = Range = ExitDistance = ExitBudget = 0;
+            DesiredGap = SurfaceGap = 0;
             Reason = reason;
-            Tactical = Applied = P3MotionIntent.Stop();
+            Tactical = P3MotionIntent.Stop();
         }
 
         internal uint Sample()
@@ -66,25 +80,50 @@ namespace FleetSurvival.Combat
     internal static class P3ManeuverTactics
     {
         internal static P3MotionIntent Plan(P3ManeuverState state, in P3NavigationHull own, P3NavigationHull? target,
-            in P3AiIntent ai, P3AiRetreatReason retreatReason, int tick, float arena)
+            in P3AiIntent ai, P3AiRetreatReason retreatReason, int tick, float arena, P3NavigationHull? anchor = null)
         {
             var pose = own.Pose;
             var flight = own.Ship.Stats.Motion.Flight;
             state.Range = (float)Math.Min(ai.WorkingRange ?? 0, float.MaxValue);
             state.Distance = target.HasValue ? Vector3.Distance(pose.Position, target.Value.Pose.Position) : 0f;
             state.Priority = P3MotionPriority.Tactical;
+            state.ProtectEngaged = false;
+            state.DesiredGap = state.SurfaceGap = 0;
             if (state.Mode == P3AiMode.Retreat)
                 return Retreat(state, pose, flight, ai, retreatReason, tick);
+            if (ai.Order.Kind == P3OrderKind.MoveTo)
+                return P3ManeuverOrders.Move(state, own, ai.Order.Point, arena);
+            if (ai.Order.Kind == P3OrderKind.Follow && anchor is { } followed)
+                return P3ManeuverOrders.Escort(state, own, followed, ai.EscortLocalDirection);
+            if (ai.Order.Kind == P3OrderKind.Protect && anchor is { } guarded)
+            {
+                if (target is { } threat &&
+                    (threat.Pose.Position - guarded.Pose.Position).sqrMagnitude <= P3AiRun.ProtectRadius * P3AiRun.ProtectRadius)
+                {
+                    var engagement = Combat(state, own, threat, ai, tick, arena);
+                    if (P3ManeuverOrders.InsideProtection(own, guarded, engagement))
+                    {
+                        state.ProtectEngaged = true;
+                        return engagement;
+                    }
+                    state.RestartTactics(tick, P3MotionReason.ProtectEscort);
+                }
+                return P3ManeuverOrders.Escort(state, own, guarded, ai.EscortLocalDirection);
+            }
             if (!target.HasValue)
             {
                 state.Reason = P3MotionReason.NoTarget;
                 return P3MotionIntent.Stop();
             }
 
-            return state.Behavior == P3AiBehavior.AttackRun
-                ? AttackRun(state, own, target.Value, tick, arena)
-                : Orbit(state, own, target.Value, ai.PreferredOrientation, tick, arena);
+            return Combat(state, own, target.Value, ai, tick, arena);
         }
+
+        private static P3MotionIntent Combat(P3ManeuverState state, in P3NavigationHull own,
+            in P3NavigationHull target, in P3AiIntent ai, int tick, float arena) =>
+            state.Behavior == P3AiBehavior.AttackRun
+                ? AttackRun(state, own, target, tick, arena)
+                : Orbit(state, own, target, ai.PreferredOrientation, tick, arena);
 
         private static P3MotionIntent Retreat(P3ManeuverState state, in ShipKinematics pose, HullFlightProfile flight,
             in P3AiIntent ai, P3AiRetreatReason reason, int tick)

@@ -90,6 +90,12 @@ namespace FleetSurvival.Editor
         public static void BuildP3C2() => BuildAt("FS-P3-C2", "Assets/Scenes/SurvivalArena.unity",
             "FS_P2_11_PLAYER", GetAcceptanceOutput());
 
+        public static void BuildP3C3() => BuildAt("FS-P3-C3", "Assets/Scenes/SurvivalArena.unity",
+            "FS_P2_11_PLAYER", GetAcceptanceOutput());
+
+        public static void BuildP3C3Memory() => BuildAt("FS-P3-C3-Memory", "Assets/Scenes/SurvivalArena.unity",
+            "FS_P2_11_PLAYER", GetAcceptanceOutput(), BuildOptions.Development);
+
         public static void BuildP2Command() => BuildAt("FS-P2-09", "Assets/Scenes/SurvivalArena.unity");
 
         private static string GetAcceptanceOutput()
@@ -106,7 +112,8 @@ namespace FleetSurvival.Editor
             return args[index + 1];
         }
 
-        private static void BuildAt(string stage, string startupScene, string define = null, string outputOverride = null)
+        private static void BuildAt(string stage, string startupScene, string define = null, string outputOverride = null,
+            BuildOptions flags = BuildOptions.None)
         {
             if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.StandaloneWindows64 ||
                 PlayerSettings.GetScriptingBackend(NamedBuildTarget.Standalone) != ScriptingImplementation.Mono2x ||
@@ -131,7 +138,7 @@ namespace FleetSurvival.Editor
                     scenes = scenes.ToArray(),
                     locationPathName = output,
                     target = BuildTarget.StandaloneWindows64,
-                    options = BuildOptions.StrictMode,
+                    options = BuildOptions.StrictMode | flags,
                     extraScriptingDefines = define == null ? System.Array.Empty<string>() : new[] { define }
                 }).summary;
             }
