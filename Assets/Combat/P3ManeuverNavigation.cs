@@ -311,8 +311,8 @@ namespace FleetSurvival.Combat
             return float.PositiveInfinity;
         }
 
-        private static float SweptBoxes(Vector3 offset, Vector3 velocity, Quaternion a, Quaternion b,
-            Vector3 halfA, Vector3 halfB, float limit)
+        internal static float SweptBoxes(Vector3 offset, Vector3 velocity, Quaternion a, Quaternion b,
+            Vector3 halfA, Vector3 halfB, float limit, float margin = Margin)
         {
             Span<Vector3> first = stackalloc Vector3[] { a * Vector3.right, a * Vector3.up, a * Vector3.forward };
             Span<Vector3> second = stackalloc Vector3[] { b * Vector3.right, b * Vector3.up, b * Vector3.forward };
@@ -336,7 +336,7 @@ namespace FleetSurvival.Combat
                 axis.Normalize();
                 var localA = inverseA * axis;
                 var localB = inverseB * axis;
-                float radius = Projection(localA, halfA) + Projection(localB, halfB) + Margin;
+                float radius = Projection(localA, halfA) + Projection(localB, halfB) + margin;
                 float position = Vector3.Dot(axis, offset);
                 float speed = Vector3.Dot(axis, velocity);
                 if (Mathf.Abs(speed) < 1e-5f)

@@ -32,22 +32,24 @@ namespace FleetSurvival.Combat
         internal readonly P3OrderSource Source;
         internal readonly P3OrderRequest Request;
         internal readonly int IssuedAtTick;
+        internal readonly long AssignmentVersion;
 
-        internal P3Order(long id, P3OrderSource source, P3OrderRequest request, int issuedAtTick)
+        internal P3Order(long id, P3OrderSource source, P3OrderRequest request, int issuedAtTick, long assignmentVersion = 0)
         {
             Id = id;
             Source = source;
             Request = request;
             IssuedAtTick = issuedAtTick;
+            AssignmentVersion = assignmentVersion;
         }
 
         internal P3OrderKind Kind => Request.Kind;
         internal InstanceId Target => Request.Target;
         internal Vector3 Point => Request.Point;
         internal bool IsIndependentMovement => Kind is P3OrderKind.MoveTo or P3OrderKind.Follow;
-        public bool Equals(P3Order other) => Id == other.Id && Source == other.Source;
+        public bool Equals(P3Order other) => Id == other.Id && Source == other.Source && AssignmentVersion == other.AssignmentVersion;
         public override bool Equals(object obj) => obj is P3Order other && Equals(other);
-        public override int GetHashCode() => HashCode.Combine(Id, Source);
+        public override int GetHashCode() => HashCode.Combine(Id, Source, AssignmentVersion);
         public static bool operator ==(P3Order left, P3Order right) => left.Equals(right);
         public static bool operator !=(P3Order left, P3Order right) => !left.Equals(right);
     }
@@ -56,6 +58,11 @@ namespace FleetSurvival.Combat
     internal interface IP3OrderProvider
     {
         bool TryGetOrder(InstanceId carrier, out P3Order order);
+    }
+
+    internal interface IP3OrderResultProvider : IP3OrderProvider
+    {
+        void OrderEnded(InstanceId carrier, in P3Order order, P3OrderReason reason);
     }
 
     internal readonly struct P3OrderEvent
@@ -141,10 +148,11 @@ namespace FleetSurvival.Combat
         internal Vector3 EscortLocalDirection;
         internal P3OrderSuppression Suppression;
         internal P3OrderReason LastTransition, LastRejection;
-        internal long Version, EndedGroup, EndedFleet;
+        internal long Version, EndedGroup, EndedFleet, EndedGroupAssignment, EndedFleetAssignment;
         internal int NextCheck;
         internal int Count => queue.Count;
         internal P3Order Head => queue.Peek();
+        internal IEnumerable<P3Order> Pending => queue;
 
         internal void Push(in P3Order order, bool replace)
         {

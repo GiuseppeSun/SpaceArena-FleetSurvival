@@ -10,7 +10,7 @@ namespace FleetSurvival.Combat
     {
         Assigned, NoTarget, AttackRange, PassComplete, Clearance, TurnComplete, OrbitalRange,
         OrbitBlocked, Retreat, ShieldDodge, Collision, Boundary, Projectile, Manual, Resume,
-        MoveTo, Follow, ProtectEscort
+        MoveTo, Follow, ProtectEscort, Formation
     }
 
     internal sealed class P3ManeuverState
@@ -80,7 +80,8 @@ namespace FleetSurvival.Combat
     internal static class P3ManeuverTactics
     {
         internal static P3MotionIntent Plan(P3ManeuverState state, in P3NavigationHull own, P3NavigationHull? target,
-            in P3AiIntent ai, P3AiRetreatReason retreatReason, int tick, float arena, P3NavigationHull? anchor = null)
+            in P3AiIntent ai, P3AiRetreatReason retreatReason, int tick, float arena, P3NavigationHull? anchor = null,
+            P3FormationIntent? formation = null)
         {
             var pose = own.Pose;
             var flight = own.Ship.Stats.Motion.Flight;
@@ -97,7 +98,7 @@ namespace FleetSurvival.Combat
                 return P3ManeuverOrders.Escort(state, own, followed, ai.EscortLocalDirection);
             if (ai.Order.Kind == P3OrderKind.Protect && anchor is { } guarded)
             {
-                if (target is { } threat &&
+                if (formation is not { HoldLine: true } && target is { } threat &&
                     (threat.Pose.Position - guarded.Pose.Position).sqrMagnitude <= P3AiRun.ProtectRadius * P3AiRun.ProtectRadius)
                 {
                     var engagement = Combat(state, own, threat, ai, tick, arena);
@@ -108,7 +109,8 @@ namespace FleetSurvival.Combat
                     }
                     state.RestartTactics(tick, P3MotionReason.ProtectEscort);
                 }
-                return P3ManeuverOrders.Escort(state, own, guarded, ai.EscortLocalDirection);
+                return formation is { } slot ? P3ManeuverOrders.Formation(state, own, guarded, slot) :
+                    P3ManeuverOrders.Escort(state, own, guarded, ai.EscortLocalDirection);
             }
             if (!target.HasValue)
             {

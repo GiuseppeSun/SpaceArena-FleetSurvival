@@ -119,11 +119,13 @@ namespace FleetSurvival.Combat
         internal float Radius => (Contact.ColliderHalfSize + new Vector3(Mathf.Abs(Contact.LocalColliderCenter.x),
             Mathf.Abs(Contact.LocalColliderCenter.y), Mathf.Abs(Contact.LocalColliderCenter.z))).magnitude;
 
-        internal float Support(Vector3 worldDirection)
+        internal float Support(Vector3 worldDirection) =>
+            Support(Pose.Orientation, Contact.ColliderHalfSize, Contact.LocalColliderCenter, worldDirection);
+
+        internal static float Support(Quaternion rotation, Vector3 half, Vector3 center, Vector3 worldDirection)
         {
-            var axis = Quaternion.Inverse(Pose.Orientation) * worldDirection;
-            var half = Contact.ColliderHalfSize;
-            return Vector3.Dot(axis, Contact.LocalColliderCenter) +
+            var axis = Quaternion.Inverse(rotation) * worldDirection;
+            return Vector3.Dot(axis, center) +
                 Mathf.Abs(axis.x) * half.x + Mathf.Abs(axis.y) * half.y + Mathf.Abs(axis.z) * half.z;
         }
     }

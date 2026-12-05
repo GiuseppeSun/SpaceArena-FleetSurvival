@@ -30,6 +30,7 @@ namespace FleetSurvival.Combat
         internal int Count => states.Count;
         internal int AssignmentCount { get; private set; }
         internal P3AiMetrics Metrics => metrics;
+        internal P3FleetGroups FleetGroups { get; private set; }
         internal event Action<P3AiTargetEvent> TargetChanged;
         internal event Action<P3AiResourceEvent> ResourceChanged;
 
@@ -91,11 +92,48 @@ namespace FleetSurvival.Combat
             {
                 state.Battery.Piloted = manual;
                 state.CheckResources = true;
+                FleetGroups?.DutyChanged(carrier);
                 UpdateSuppression(combat.Movement.StepNumber, carrier, state);
                 if (combat.Movement.Paused)
                     PublishOrders();
             }
             return true;
+        }
+
+        internal P3FleetGroups EnableFleetGroups()
+        {
+            if (FleetGroups != null)
+                return FleetGroups;
+            if (GroupOrders != null || FleetOrders != null)
+                throw new InvalidOperationException("The order sources already have providers.");
+            FleetGroups = new P3FleetGroups(combat, this, orderArenaRadius);
+            GroupOrders = FleetGroups.GroupProvider;
+            FleetOrders = FleetGroups.FleetProvider;
+            return FleetGroups;
+        }
+
+        internal bool HasFleetPilot(InstanceId carrier) => states.ContainsKey(carrier.Value);
+
+        internal bool TryGetFleetSide(InstanceId carrier, out ShipSide side)
+        {
+            if (states.TryGetValue(carrier.Value, out var state))
+            {
+                side = state.Side;
+                return true;
+            }
+            side = default;
+            return false;
+        }
+
+        internal P3FormationStatus GetFleetDuty(InstanceId carrier)
+        {
+            if (!states.TryGetValue(carrier.Value, out var state))
+                return P3FormationStatus.Waiting;
+            if (state.Battery.Piloted)
+                return P3FormationStatus.Manual;
+            if (state.Orders is { Count: > 0 })
+                return P3FormationStatus.Individual;
+            return state.Retreating ? P3FormationStatus.Retreat : P3FormationStatus.InLine;
         }
 
         internal bool TryGetIntent(InstanceId carrier, out P3AiIntent intent)
@@ -188,6 +226,15 @@ namespace FleetSurvival.Combat
             BuildAssignments();
             orderMetrics.LastTicks = 0;
 
+            bool organized = FleetGroups != null;
+            if (organized)
+            {
+                foreach (var (key, state) in states)
+                    if (Contact(new InstanceId(key), out var source))
+                        UpdateResourcesIfDue(step, source, state);
+                FleetGroups.Prepare(step, contacts);
+            }
+
             foreach (var (key, state) in states)
             {
                 var carrier = new InstanceId(key);
@@ -198,13 +245,7 @@ namespace FleetSurvival.Combat
                 }
 
                 RefreshLoadout(state);
-                bool manualChanged = state.ManualObserved != state.Battery.Piloted;
-                bool resourceDue = step >= state.NextResource;
-                if (resourceDue)
-                    state.NextResource = step + (long)ResourceTicks;
-                bool resourceUpdated = resourceDue || manualChanged || state.CheckResources;
-                if (resourceUpdated)
-                    UpdateResources(step, carrier, source, state);
+                bool resourceUpdated = organized ? state.LastFleetResourceTick == step : UpdateResourcesIfDue(step, source, state);
 
                 if (state.Orders != null || GroupOrders != null || FleetOrders != null)
                     UpdateOrders(step, source, state);
@@ -225,6 +266,18 @@ namespace FleetSurvival.Combat
             removed.Clear();
             metrics.LastStrategicTime = Clock.GetTimestamp() - started;
             metrics.MaximumUpdatesPerTick = Math.Max(metrics.MaximumUpdatesPerTick, updatesThisTick);
+        }
+
+        private bool UpdateResourcesIfDue(int step, in P3AiContact source, P3AiState state)
+        {
+            bool due = step >= state.NextResource;
+            if (due)
+                state.NextResource = step + (long)ResourceTicks;
+            if (!due && state.ManualObserved == state.Battery.Piloted && !state.CheckResources)
+                return false;
+            UpdateResources(step, source.Ship.Id, source, state);
+            state.LastFleetResourceTick = step;
+            return true;
         }
 
         private void BuildAssignments()
@@ -474,6 +527,7 @@ namespace FleetSurvival.Combat
 
             if (previous != state.Mode)
             {
+                FleetGroups?.ScheduleDutyChange(carrier);
                 resourceEvents.Add(new P3AiResourceEvent(step, carrier, previous, state, reason));
                 metrics.ResourceTransitions++;
             }
@@ -629,6 +683,7 @@ namespace FleetSurvival.Combat
 
         public void Dispose()
         {
+            FleetGroups?.Dispose();
             combat.Destroyed -= OnDestroyed;
             combat.StepCompleted -= Publish;
             combat.RunReset -= Reset;
