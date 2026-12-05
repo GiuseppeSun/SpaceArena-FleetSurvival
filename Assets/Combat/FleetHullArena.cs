@@ -350,6 +350,8 @@ namespace FleetSurvival.Combat
             }
             if (previewTrace != null)
                 AdvanceTracedPreviewFrame();
+            else if (previewBattle != null)
+                AdvancePreviewFrame();
             else
                 run.AdvanceFrame(Time.unscaledDeltaTime);
             if (previewBattle != null)

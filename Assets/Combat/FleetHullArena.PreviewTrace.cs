@@ -37,7 +37,7 @@ namespace FleetSurvival.Combat
         {
             internal int First, Steps, Collections;
             internal bool Focused;
-            internal double Delta, DebtBefore, DebtAfter;
+            internal double Delta, DebtBefore, DebtAfter, Unadmitted;
             internal long Advance, Gui, Bytes;
         }
 
@@ -46,13 +46,13 @@ namespace FleetSurvival.Combat
             var trace = previewTrace;
             if (!trace.Measure)
             {
-                run.AdvanceFrame(Time.unscaledDeltaTime);
+                AdvancePreviewFrame();
                 return;
             }
             int before = run.Movement.StepNumber;
             double debt = run.Movement.QueuedSeconds;
             long start = Clock.GetTimestamp();
-            run.AdvanceFrame(Time.unscaledDeltaTime);
+            AdvancePreviewFrame();
             long elapsed = Clock.GetTimestamp() - start;
             if (trace.Frames.Count < trace.Frames.Capacity)
             {
@@ -63,6 +63,7 @@ namespace FleetSurvival.Combat
                     Focused = Application.isFocused,
                     DebtBefore = debt,
                     DebtAfter = run.Movement.QueuedSeconds,
+                    Unadmitted = previewUnadmittedSeconds,
                     Advance = elapsed,
                     Delta = Time.unscaledDeltaTime,
                     Gui = trace.GuiClock,
@@ -222,10 +223,10 @@ namespace FleetSurvival.Combat
                 ticks.WriteLine(FormattableString.Invariant(
                     $"{s.Tick},{s.Wall:F6},{s.Cost * ms:F6},{s.Strategic * ms:F6},{s.Local * ms:F6},{s.Orders * ms:F6},{s.Groups * ms:F6},{s.Battle * ms:F6},{s.Weapon * ms:F6},{s.C2 * ms:F6},{s.Threat * ms:F6},{s.Navigation * ms:F6},{s.Index * ms:F6},{s.ClassF},{s.ClassD},{s.ClassC},{s.ClassU},{s.ClassO},{s.ClassE},{s.ClassA},{s.Ordinary},{s.Guided},{s.Mounts},{s.Plans},{s.Candidates},{s.Exact},{s.FuseQueries},{s.FuseExact},{s.Legs},{s.Options},{s.Evasions},{s.Avoidances},{s.Path * ms:F6},{s.Fuse * ms:F6},{s.Risk * ms:F6}"));
             using var frames = File.CreateText(Path.Combine(directory, "frames.csv"));
-            frames.WriteLine("firstTick,steps,inputDeltaMs,advanceMs,queuedBeforeMs,queuedAfterMs,previousGuiMs,gcGeneration0,allocatedBytes,focused");
+            frames.WriteLine("firstTick,steps,inputDeltaMs,advanceMs,queuedBeforeMs,queuedAfterMs,previousGuiMs,gcGeneration0,allocatedBytes,focused,unadmittedSeconds");
             foreach (var s in trace.Frames)
                 frames.WriteLine(FormattableString.Invariant(
-                    $"{s.First},{s.Steps},{s.Delta * 1000:F6},{s.Advance * ms:F6},{s.DebtBefore * 1000:F6},{s.DebtAfter * 1000:F6},{s.Gui * ms:F6},{s.Collections},{s.Bytes},{s.Focused}"));
+                    $"{s.First},{s.Steps},{s.Delta * 1000:F6},{s.Advance * ms:F6},{s.DebtBefore * 1000:F6},{s.DebtAfter * 1000:F6},{s.Gui * ms:F6},{s.Collections},{s.Bytes},{s.Focused},{s.Unadmitted:F6}"));
         }
     }
 }

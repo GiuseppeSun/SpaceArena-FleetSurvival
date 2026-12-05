@@ -78,6 +78,26 @@ namespace FleetSurvival.Movement
             }
         }
 
+        /// <summary>Admits at most the available queue capacity and returns unadmitted wall time.</summary>
+        internal double AdvanceBudgetedFrame(double seconds, int maximumQueuedSteps, int maximumSteps, long budgetTicks,
+            Action<int> beforeStep, Action<int> afterStep)
+        {
+            if (Paused || seconds < 0 || !double.IsFinite(seconds))
+                return 0;
+            double admitted = Math.Min(seconds, Math.Max(0, maximumQueuedSteps * StepSeconds - queuedSeconds));
+            queuedSeconds += admitted;
+            long start = System.Diagnostics.Stopwatch.GetTimestamp();
+            int steps = 0;
+            while (!Paused && queuedSeconds + 1e-10 >= StepSeconds)
+            {
+                queuedSeconds -= StepSeconds;
+                AdvanceStep(beforeStep, afterStep);
+                if (++steps >= maximumSteps || System.Diagnostics.Stopwatch.GetTimestamp() - start >= budgetTicks)
+                    break;
+            }
+            return seconds - admitted;
+        }
+
         internal void AdvanceStep(Action<int> beforeStep, Action<int> afterStep)
         {
             var measure = MeasureStep;

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using FleetSurvival.Core;
@@ -348,6 +349,42 @@ namespace FleetSurvival.Tests
             Assert.That(Kinematics.Position.z, Is.GreaterThan(20f));
             Assert.That(contacts, Is.GreaterThan(0));
             TestContext.WriteLine($"30 snapshots read after PhysicsScene.Simulate; {contacts} contact began after snapshot publication.");
+        }
+
+        [Test]
+        public void PreviewBudgetRetainsAdmittedStepsAndAccountsForWallTimeOverload()
+        {
+            Spawn();
+            var phases = new List<string>();
+            double Frame(double seconds, long budget = long.MaxValue) =>
+                simulation.AdvanceBudgetedFrame(seconds, 6, 3, budget,
+                    tick => phases.Add($"before:{tick}"), tick => phases.Add($"after:{tick}"));
+
+            Assert.That(Frame(0.01), Is.Zero);
+            Assert.That(simulation.StepNumber, Is.Zero);
+            Assert.That(Frame(0.11, budget: 0), Is.Zero);
+            Assert.That(simulation.StepNumber, Is.EqualTo(1));
+            Assert.That(simulation.QueuedSeconds, Is.EqualTo(0.10).Within(1e-10));
+            Assert.That(Frame(0.42), Is.EqualTo(0.40).Within(1e-10));
+            Assert.That(simulation.StepNumber, Is.EqualTo(4));
+            simulation.Paused = true;
+            Assert.That(Frame(30), Is.Zero);
+            Assert.That(simulation.StepNumber, Is.EqualTo(4));
+            Assert.That(simulation.QueuedSeconds, Is.EqualTo(0.06).Within(1e-10));
+            simulation.Paused = false;
+            Assert.That(Frame(0), Is.Zero);
+            Assert.That(simulation.TimeSeconds, Is.EqualTo(0.14).Within(1e-10));
+            Assert.That(simulation.QueuedSeconds, Is.EqualTo(0).Within(1e-10));
+            Assert.That(phases.Count, Is.EqualTo(14));
+            for (int tick = 0; tick < 7; tick++)
+            {
+                Assert.That(phases[tick * 2], Is.EqualTo($"before:{tick}"));
+                Assert.That(phases[tick * 2 + 1], Is.EqualTo($"after:{tick + 1}"));
+            }
+            Frame(0.01);
+            simulation.BeginNewRun();
+            Assert.That(simulation.QueuedSeconds, Is.Zero);
+            Assert.That(simulation.StepNumber, Is.Zero);
         }
 
         private ShipKinematics ReplayAt(int fps)

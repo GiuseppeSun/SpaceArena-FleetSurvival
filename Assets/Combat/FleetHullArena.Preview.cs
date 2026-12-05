@@ -20,6 +20,10 @@ namespace FleetSurvival.Combat
         private Vector2 previewScroll, previewToolsScroll;
         private Vector2Int previewAnchor;
         private double previewTickMilliseconds, previewTempo, previewFps;
+        private double previewUnadmittedSeconds;
+        private const int PreviewMaximumQueuedSteps = 12;
+        private const int PreviewMaximumStepsPerFrame = 4;
+        private static readonly long PreviewFrameBudget = System.Diagnostics.Stopwatch.Frequency * 24 / 1000;
         private long previewPerformanceTime;
         private int previewPerformanceSamples;
         private int previewPerformanceTick;
@@ -66,6 +70,7 @@ namespace FleetSurvival.Combat
             previewPerformanceSamples = previewPerformanceTick = 0;
             previewPerformanceWall = Time.realtimeSinceStartupAsDouble;
             previewTickMilliseconds = previewTempo = previewFps = 0;
+            previewUnadmittedSeconds = 0;
             weaponRun = candidate.Weapons;
             aiRating = candidate.Rating;
             diagnosticSeed = (ulong)candidate.Seed;
@@ -153,6 +158,10 @@ namespace FleetSurvival.Combat
             else
                 StepGuided(ticks);
         }
+
+        private void AdvancePreviewFrame() =>
+            previewUnadmittedSeconds += run.AdvanceBudgetedFrame(Time.unscaledDeltaTime, PreviewMaximumQueuedSteps,
+                PreviewMaximumStepsPerFrame, PreviewFrameBudget);
 
         private void DrawPreview()
         {
@@ -588,6 +597,7 @@ namespace FleetSurvival.Combat
             previewToolsScroll = GUILayout.BeginScrollView(previewToolsScroll);
             GUILayout.Label("Диагностика · воздействия учитываются в итогах");
             GUILayout.Label($"FPS {previewFps:F0} · тик {previewTickMilliseconds:F2} мс · темп {previewTempo:F2}× · живые {previewBattle.Live[0] + previewBattle.Live[1]}");
+            GUILayout.Label($"Долг тиков {Math.Max(0, run.Movement.QueuedSeconds) * 1000:F0} мс · время сверх лимита очереди {previewUnadmittedSeconds:F3} с");
             GUILayout.Label($"Полёты {weaponRun.Flights.Count} · управляемые {weaponRun.Flights.GuidedCount} · перехваты {previewBattle.Intercepted}");
             var entry = PreviewSelection;
             if (entry != null)

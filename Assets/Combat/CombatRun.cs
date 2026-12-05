@@ -365,6 +365,9 @@ namespace FleetSurvival.Combat
 
         public void AdvanceFrame(double seconds) => Movement.AdvanceFrame(seconds, beforeStep, afterStep);
 
+        internal double AdvanceBudgetedFrame(double seconds, int maximumQueuedSteps, int maximumSteps, long budgetTicks) =>
+            Movement.AdvanceBudgetedFrame(seconds, maximumQueuedSteps, maximumSteps, budgetTicks, beforeStep, afterStep);
+
         internal void AdvanceStep()
         {
             if (!Movement.Paused)
