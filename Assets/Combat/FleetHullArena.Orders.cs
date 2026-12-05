@@ -142,10 +142,10 @@ namespace FleetSurvival.Combat
 
         private void DrawOrders()
         {
-            var entry = ships[selected];
-            var ship = entry.Motor.Snapshot;
+            var entry = previewBattle == null ? ships[selected] : PreviewSelection;
+            var ship = entry?.Motor.Snapshot ?? default;
             var ai = weaponRun.Ai;
-            var orders = ai.CaptureOrders(ship.Id);
+            var orders = entry == null ? null : ai.CaptureOrders(ship.Id);
             if (orders is { } visible && Event.current.type == EventType.Repaint)
             {
                 ai.TryGetIntent(ship.Id, out var intent);
@@ -164,7 +164,7 @@ namespace FleetSurvival.Combat
                 DrawOrderControls(ship, ai, available);
             else
             {
-                GUILayout.Label("Этот объект не принимает приказы.");
+                GUILayout.Label(entry == null ? "Нет выбранного живого корабля" : "Этот объект не принимает приказы.");
                 if (pilot == null && ship.Resources.LifeStatus == ShipLifeStatus.Alive &&
                     GUILayout.Button(entry.Battery.Piloted ? "Прекратить ручное движение" : "Ручное движение объекта"))
                 {
@@ -181,16 +181,19 @@ namespace FleetSurvival.Combat
         private void DrawOrderControls(in ShipSnapshot ship, P3AiRun ai, in P3OrderSnapshot orders)
         {
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button("1 тик")) StepGuided(1);
-            if (GUILayout.Button("50 тиков")) StepGuided(50);
+            if (GUILayout.Button("1 тик")) StepFromPanel(1);
+            if (GUILayout.Button("50 тиков")) StepFromPanel(50);
             var state = ai.Capture(ship.Id);
+            bool enabled = GUI.enabled;
+            GUI.enabled = enabled && (previewBattle == null || ship.Side == ShipSide.Player);
             if (GUILayout.Button(state.ManualOverride ? "Вернуть автоматику" : "Ручное управление"))
             {
                 if (pilot != null)
-                    TogglePilot(ships[selected]);
+                    TogglePilot(previewBattle == null ? ships[selected] : PreviewSelection);
                 else
                     ai.SetManualOverride(ship.Id, !state.ManualOverride);
             }
+            GUI.enabled = enabled;
             GUILayout.EndHorizontal();
 
             orderKind = GUILayout.SelectionGrid(orderKind, OrderLabels, OrderLabels.Length);
@@ -222,7 +225,9 @@ namespace FleetSurvival.Combat
                 if (orderTargets.Count > 0)
                 {
                     orderTarget %= orderTargets.Count;
-                    orderTarget = Cycle("Цель", orderTarget, orderTargets.Count, ships[orderTargets[orderTarget]].View.Identifier);
+                    var choice = ships[orderTargets[orderTarget]];
+                    orderTarget = Cycle("Цель", orderTarget, orderTargets.Count,
+                        previewBattle == null ? choice.View.Identifier : AiName(choice.Motor.Snapshot.Id));
                     target = ships[orderTargets[orderTarget]].Motor.Snapshot.Id;
                 }
                 else
@@ -232,11 +237,11 @@ namespace FleetSurvival.Combat
             var request = new P3OrderRequest(kind, target, validPoint ? point : Vector3.one * float.NaN);
             GUILayout.BeginHorizontal();
             bool shift = Keyboard.current?.shiftKey.isPressed ?? false;
-            if (GUILayout.Button(shift ? "Добавить (Shift)" : "Заменить"))
+            if (GUILayout.Button(shift ? "Добавить (Shift)" : "Заменить") && SelectedOrderCarrierIsValid(ship.Id))
                 ai.IssueOrder(ship.Id, request, shift ? P3OrderMode.Append : P3OrderMode.Replace);
-            if (GUILayout.Button("Добавить"))
+            if (GUILayout.Button("Добавить") && SelectedOrderCarrierIsValid(ship.Id))
                 ai.IssueOrder(ship.Id, request, P3OrderMode.Append);
-            if (GUILayout.Button("Очистить очередь"))
+            if (GUILayout.Button("Очистить очередь") && SelectedOrderCarrierIsValid(ship.Id))
                 ai.CancelOrders(ship.Id);
             GUILayout.EndHorizontal();
 
@@ -252,6 +257,9 @@ namespace FleetSurvival.Combat
             }
             DrawOrderReadout(ship, orders);
         }
+
+        private bool SelectedOrderCarrierIsValid(InstanceId id) =>
+            previewBattle == null || PreviewSelection?.Motor.Snapshot.Id == id;
 
         private static string OrderCoordinate(string axis, string value)
         {

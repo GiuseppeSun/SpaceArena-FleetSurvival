@@ -178,7 +178,8 @@ namespace FleetSurvival.Combat
         private void DrawGroups()
         {
             var groups = weaponRun.Ai.FleetGroups;
-            var carrier = ships[selected].Motor.Snapshot;
+            var entry = previewBattle == null ? ships[selected] : PreviewSelection;
+            var carrier = entry?.Motor.Snapshot ?? default;
             var ids = groups.GroupIds();
             var group = groups.Capture(activeGroup);
             if (Event.current.type == EventType.Repaint && group != null)
@@ -193,17 +194,20 @@ namespace FleetSurvival.Combat
                     start = GroupDemos[i];
             GUILayout.EndHorizontal();
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button("1 тик")) StepGuided(1);
-            if (GUILayout.Button("50 тиков")) StepGuided(50);
-            if (GUILayout.Button("5 секунд")) StepGuided(250);
-            bool manual = ships[selected].Battery.Piloted;
+            if (GUILayout.Button("1 тик")) StepFromPanel(1);
+            if (GUILayout.Button("50 тиков")) StepFromPanel(50);
+            if (GUILayout.Button("5 секунд")) StepFromPanel(250);
+            bool manual = entry?.Battery.Piloted == true;
+            bool enabled = GUI.enabled;
+            GUI.enabled = enabled && entry != null && (previewBattle == null || carrier.Side == ShipSide.Player);
             if (GUILayout.Button(manual ? "Вернуть автоматику" : "Ручное управление"))
             {
                 if (pilot != null)
-                    TogglePilot(ships[selected]);
+                    TogglePilot(entry);
                 else
                     weaponRun.Ai.SetManualOverride(carrier.Id, !manual);
             }
+            GUI.enabled = enabled;
             GUILayout.EndHorizontal();
             if (ids.Length > 0)
             {
@@ -221,15 +225,17 @@ namespace FleetSurvival.Combat
             groupName = GUILayout.TextField(groupName, 36);
             groupColor = GUILayout.TextField(groupColor, 6, GUILayout.Width(75));
             var colorValid = ColorUtility.TryParseHtmlString("#" + groupColor, out var color);
-            if (GUILayout.Button("Создать") && colorValid)
+            GUI.enabled = enabled && entry != null;
+            if (GUILayout.Button("Создать") && colorValid && SelectedOrderCarrierIsValid(carrier.Id))
                 activeGroup = groups.Create(carrier.Side, groupName, color);
+            GUI.enabled = enabled;
             if (group != null && GUILayout.Button("Название и цвет") && colorValid)
                 groups.SetMetadata(activeGroup, groupName, color);
             GUILayout.EndHorizontal();
 
             if (group != null)
                 DrawGroupRoster(groups, group, carrier);
-            ShipSide side = group?.Side ?? carrier.Side;
+            ShipSide side = group?.Side ?? entry?.Motor.Snapshot.Side ?? ShipSide.Player;
             fleetScope = GUILayout.Toggle(fleetScope, $"Флотовый приказ стороны {side}");
             if (fleetScope || group != null)
                 DrawGroupOrders(groups, group, side);
@@ -245,13 +251,19 @@ namespace FleetSurvival.Combat
         {
             var previous = groups.GroupOf(carrier.Id);
             GUILayout.BeginHorizontal();
-            if (previous != group.Id && GUILayout.Button(previous.IsValid ? "Перевести выбранного" : "Добавить выбранного"))
+            bool enabled = GUI.enabled;
+            GUI.enabled = enabled && (previewBattle == null || (carrier.Id.IsValid && carrier.Side == group.Side));
+            if (previous != group.Id && GUILayout.Button(previous.IsValid ? "Перевести выбранного" : "Добавить выбранного") &&
+                SelectedOrderCarrierIsValid(carrier.Id))
                 GroupFeedback(previous.IsValid ? groups.Transfer(group.Id, carrier.Id) : groups.Add(group.Id, carrier.Id));
             if (previous == group.Id)
             {
-                if (GUILayout.Button("Исключить")) GroupFeedback(groups.Remove(group.Id, carrier.Id));
-                if (GUILayout.Button("Назначить флагманом")) GroupFeedback(groups.AssignFlagship(group.Id, carrier.Id));
+                if (GUILayout.Button("Исключить") && SelectedOrderCarrierIsValid(carrier.Id))
+                    GroupFeedback(groups.Remove(group.Id, carrier.Id));
+                if (GUILayout.Button("Назначить флагманом") && SelectedOrderCarrierIsValid(carrier.Id))
+                    GroupFeedback(groups.AssignFlagship(group.Id, carrier.Id));
             }
+            GUI.enabled = enabled;
             if (GUILayout.Button("Расформировать")) GroupFeedback(groups.Disband(group.Id));
             GUILayout.EndHorizontal();
             float speed = run.TryGetLivingP3Target(group.Leader, out var leader) ? leader.Kinematics.LinearVelocity.magnitude : 0;

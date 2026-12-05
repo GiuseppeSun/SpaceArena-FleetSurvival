@@ -364,6 +364,8 @@ namespace FleetSurvival.Combat
 
         private string AiName(InstanceId id)
         {
+            if (previewBattle != null)
+                return previewBattle.CarrierName(id);
             if (!id.IsValid)
                 return "—";
             foreach (var entry in ships)

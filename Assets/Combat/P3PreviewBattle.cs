@@ -53,6 +53,7 @@ namespace FleetSurvival.Combat
         private readonly Dictionary<int, P3GroupId> roles = new();
         private readonly Collider[] spawnOverlap = new Collider[1];
         private readonly HashSet<P3PreviewTemplate> templates;
+        private InstanceId lostSelection;
         private bool disposed;
 
         private P3PreviewBattle(P3PreviewDraft draft)
@@ -218,6 +219,8 @@ namespace FleetSurvival.Combat
             int side = Side(damage.After.Side);
             if (damage.Destroyed)
             {
+                if (Pilot.SelectedCarrier == damage.After.Id)
+                    lostSelection = damage.After.Id;
                 var group = Groups.Capture(Groups.GroupOf(damage.After.Id));
                 if (group != null)
                 {
@@ -267,6 +270,40 @@ namespace FleetSurvival.Combat
             if (Live[0] == 0 || Live[1] == 0)
                 Finish(Live[0] == 0 && Live[1] == 0 ? P3PreviewResult.Draw :
                     Live[0] == 0 ? P3PreviewResult.Defeat : P3PreviewResult.Victory);
+            if (lostSelection.IsValid && !Pilot.SelectedCarrier.IsValid)
+            {
+                // Damage and C5 camera transitions have settled for every loss in this tick.
+                var next = Result == P3PreviewResult.Running ? NextCarrier(lostSelection, alliesOnly: true) : default;
+                if (next.IsValid)
+                    Pilot.Select(next);
+            }
+            lostSelection = default;
+        }
+
+        internal InstanceId NextCarrier(InstanceId after, bool alliesOnly = false)
+        {
+            InstanceId first = default;
+            InstanceId next = default;
+            foreach (var entry in Ships)
+            {
+                var ship = entry.Motor.Snapshot;
+                if (ship.Resources.LifeStatus != ShipLifeStatus.Alive || (alliesOnly && ship.Side != ShipSide.Player))
+                    continue;
+                if (!first.IsValid || ship.Id.Value < first.Value)
+                    first = ship.Id;
+                if (ship.Id.Value > after.Value && (!next.IsValid || ship.Id.Value < next.Value))
+                    next = ship.Id;
+            }
+            return next.IsValid ? next : first;
+        }
+
+        internal string CarrierName(InstanceId id)
+        {
+            if (!roster.TryGetValue(id, out var entry) ||
+                entry.Motor.Snapshot.Resources.LifeStatus != ShipLifeStatus.Alive)
+                return "Нет цели";
+            string side = entry.Template.Side == ShipSide.Player ? "Союзник" : "Противник";
+            return $"{side} · {entry.Template.Name} #{id.Value}";
         }
 
         internal void Stop() => Finish(P3PreviewResult.Stopped);

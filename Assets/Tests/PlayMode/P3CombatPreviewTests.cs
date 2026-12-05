@@ -147,6 +147,91 @@ namespace FleetSurvival.Tests
             Assert.That(fresh.Ships[0].Motor.Snapshot.Resources.Shield, Is.EqualTo(fresh.Ships[0].Motor.Snapshot.Stats.MaxShield));
         }
 
+        [TestCase("TacticalObserver")]
+        [TestCase("ShipFollow")]
+        [TestCase("ManualFirstPerson")]
+        public void SelectedFlagshipLossSkipsOtherLossesInTheSameTick(string cameraMode)
+        {
+            var mode = Enum.Parse<P3CameraMode>(cameraMode);
+            var draft = P3PreviewDraft.Scenario(4);
+            var ally = draft.Templates.First(template => template.Side == ShipSide.Player);
+            ally.Count = 3;
+            var group = draft.AddGroup(ShipSide.Player, "Выбор", Color.cyan);
+            group.Flagship = ally.Id;
+            ally.Group = group.Id;
+            using var battle = Create(draft);
+            var allies = battle.Ships.Where(ship => ship.Template.Side == ShipSide.Player).ToArray();
+            var pilot = battle.Pilot;
+            var first = allies[0].Id;
+            var survivor = allies[2].Id;
+            Assert.That(pilot.SelectedCarrier, Is.EqualTo(first));
+            Assert.That(battle.Groups.Capture(battle.Groups.GroupOf(first)).Flagship, Is.EqualTo(first));
+            if (mode == P3CameraMode.ShipFollow)
+                Assert.That(pilot.Follow(first), Is.True);
+            if (mode == P3CameraMode.ManualFirstPerson)
+            {
+                pilot.RequestPilot(first);
+                Advance(battle);
+            }
+            Assert.That(pilot.Mode, Is.EqualTo(mode));
+            Assert.That(battle.NextCarrier(first), Is.EqualTo(allies[1].Id));
+            QueueLoss(battle, allies[0]);
+            QueueLoss(battle, allies[1]);
+            Advance(battle);
+
+            Assert.That(pilot.Mode, Is.EqualTo(P3CameraMode.TacticalObserver));
+            Assert.That(pilot.ObservedCarrier.IsValid || pilot.PilotedCarrier.IsValid || pilot.InputActive || pilot.Trigger,
+                Is.False);
+            Assert.That(pilot.SelectedCarrier, Is.EqualTo(survivor));
+            Assert.That(battle.Groups.Capture(battle.Groups.GroupOf(survivor)).Leader, Is.EqualTo(survivor));
+            Assert.That(pilot.Select(first) || pilot.Follow(first), Is.False);
+            pilot.RequestPilot(first);
+            Assert.That(battle.Ai.IssueOrder(first, new P3OrderRequest(P3OrderKind.AttackEnemies), P3OrderMode.Replace),
+                Is.False);
+            Assert.That(battle.CarrierName(first), Is.EqualTo("Нет цели"));
+            Assert.That(battle.CarrierName(survivor), Is.EqualTo($"Союзник · {ally.Name} #{survivor.Value}"));
+            Assert.That(pilot.Paused, Is.True);
+            Advance(battle);
+            Assert.That(pilot.PilotedCarrier.IsValid, Is.False);
+            Assert.That(pilot.SelectedCarrier, Is.EqualTo(survivor));
+
+            QueueLoss(battle, allies[2]);
+            Advance(battle);
+            Assert.That(battle.Result, Is.EqualTo(P3PreviewResult.Defeat));
+            Assert.That(pilot.SelectedCarrier.IsValid, Is.False);
+            using var fresh = Create(draft);
+            Assert.That(fresh.Pilot.SelectedCarrier, Is.EqualTo(fresh.Ships[0].Id));
+            Assert.That(fresh.CarrierName(fresh.Pilot.SelectedCarrier), Is.EqualTo($"Союзник · {ally.Name} #{fresh.Ships[0].Id.Value}"));
+        }
+
+        [Test]
+        public void SameModelLabelsIdentifyBothSidesAndDistinctRuntimeIds()
+        {
+            var draft = new P3PreviewDraft();
+            var ally = draft.Add(ShipSide.Player, FleetHullClass.F);
+            ally.Count = 2;
+            var enemy = draft.Add(ShipSide.Enemy, ally.Hull.Class);
+            using var battle = Create(draft);
+            var ids = battle.Ships.Select(ship => ship.Id).ToArray();
+            Assert.That(battle.CarrierName(ids[0]), Is.EqualTo($"Союзник · {ally.Name} #{ids[0].Value}"));
+            Assert.That(battle.CarrierName(ids[1]), Is.EqualTo($"Союзник · {ally.Name} #{ids[1].Value}"));
+            Assert.That(battle.CarrierName(ids[2]), Is.EqualTo($"Противник · {enemy.Name} #{ids[2].Value}"));
+            Assert.That(battle.CarrierName(default), Is.EqualTo("Нет цели"));
+        }
+
+        private static void QueueLoss(P3PreviewBattle battle, P3PreviewShip ship)
+        {
+            var stats = ship.Motor.Snapshot.Stats;
+            Assert.That(battle.Combat.QueueP3DiagnosticHit(ship.Id, stats.MaxShield * 2, stats.MaxHull * 2), Is.True);
+        }
+
+        private static void Advance(P3PreviewBattle battle)
+        {
+            battle.Combat.Movement.Paused = false;
+            battle.Combat.AdvanceStep();
+            battle.Pilot.SetPaused(true);
+        }
+
         private static P3PreviewBattle Create(P3PreviewDraft draft)
         {
             Assert.That(P3PreviewBattle.TryCreate(draft, out var battle, out var error), Is.True, error);

@@ -62,6 +62,9 @@ namespace FleetSurvival.Combat
                 first.Motor.Snapshot.Stats.MaxHull * 3), "diagnostic loss queued", directory)) yield break;
             battle.RecordIntervention($"Запрошена потеря · #{first.Id.Value}");
             StepGuided(1);
+            if (!PreviewCheck(pilot.SelectedCarrier == player[1].Id && PreviewSelection?.Motor == player[1].Motor &&
+                AiName(first.Id) == "Нет цели" && pilot.Mode == P3CameraMode.TacticalObserver && !pilot.InputActive,
+                "selected loss repairs live HUD context", directory)) yield break;
             var vacancy = battle.Groups.Capture(groupId).Slots.FirstOrDefault(slot => slot.Reserved && slot.Preset == first.Template.Id);
             if (!PreviewCheck(vacancy.Reserved &&
                 battle.TryReinforce(first.Template, out var _, out var assigned, out _) && assigned == groupId &&

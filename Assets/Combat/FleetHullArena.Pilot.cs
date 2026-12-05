@@ -46,10 +46,12 @@ namespace FleetSurvival.Combat
             pilotInput = new MixedPilotInput();
             pilotCamera = new P3PilotCamera(view);
             pilot.Changed += PilotChanged;
-            pilot.Select(ships[selected].Motor.Snapshot.Id);
+            if (previewBattle == null)
+                pilot.Select(ships[selected].Motor.Snapshot.Id);
             pilot.SetFocus(Application.isFocused);
             blockPilotPointer = Mouse.current?.leftButton.isPressed == true;
-            RestoreTacticalCamera(ships[selected].Motor.Snapshot.Kinematics.Position);
+            var initial = previewBattle == null ? ships[selected] : PreviewSelection;
+            RestoreTacticalCamera(initial?.Motor.Snapshot.Kinematics.Position ?? Vector3.zero);
         }
 
         private void DisposePilot()
@@ -111,6 +113,8 @@ namespace FleetSurvival.Combat
 
         private int PilotEntryIndex(InstanceId id)
         {
+            if (previewBattle != null)
+                return previewEntryIndices.TryGetValue(id, out int index) ? index : -1;
             if (id.IsValid)
                 for (int i = 0; i < ships.Count; i++)
                     if (ships[i].Motor.Snapshot.Id == id)
@@ -171,7 +175,7 @@ namespace FleetSurvival.Combat
                     if (!blockPilotPause && keyboard.spaceKey.wasPressedThisFrame)
                         TogglePause();
                     if (keyboard.hKey.wasPressedThisFrame)
-                        TogglePilot(ships[selected]);
+                        TogglePilotSelection();
                     if (keyboard.vKey.wasPressedThisFrame)
                         pilot.ToggleManualView();
                     if (keyboard.escapeKey.wasPressedThisFrame)
@@ -215,6 +219,8 @@ namespace FleetSurvival.Combat
                     float nearestDistance = 13f * 13f;
                     for (int i = 0; i < ships.Count; i++)
                     {
+                        if (ships[i].Motor.Snapshot.Resources.LifeStatus != ShipLifeStatus.Alive)
+                            continue;
                         if (ships[i].View == target)
                         {
                             nearest = i;
@@ -257,6 +263,11 @@ namespace FleetSurvival.Combat
 
         private void SelectNextPilotCarrier()
         {
+            if (previewBattle != null)
+            {
+                Select(PilotEntryIndex(previewBattle.NextCarrier(pilot.SelectedCarrier)));
+                return;
+            }
             for (int offset = 1; offset <= ships.Count; offset++)
             {
                 int index = (selected + offset) % ships.Count;
@@ -269,6 +280,8 @@ namespace FleetSurvival.Combat
 
         private void FollowPilotSelection()
         {
+            if (previewBattle != null && PreviewSelection == null)
+                return;
             if (pilot.Follow(pilot.SelectedCarrier))
             {
                 lastCarrierIndex = PilotEntryIndex(pilot.ObservedCarrier);
@@ -316,11 +329,23 @@ namespace FleetSurvival.Combat
 
         private void TogglePilot(Entry entry)
         {
+            if (entry == null || entry.Motor.Snapshot.Resources.LifeStatus != ShipLifeStatus.Alive)
+                return;
             var id = entry.Motor.Snapshot.Id;
             if (pilot.PilotedCarrier == id)
                 pilot.RequestRelease();
             else
                 pilot.RequestPilot(id);
+        }
+
+        private void TogglePilotSelection()
+        {
+            if (previewBattle == null)
+                TogglePilot(ships[selected]);
+            else if (pilot.PilotedCarrier.IsValid)
+                pilot.RequestRelease();
+            else if (PreviewSelection is { } entry && entry.Motor.Snapshot.Side == ShipSide.Player)
+                TogglePilot(entry);
         }
 
         private void OpenPilotPanel()
@@ -426,7 +451,8 @@ namespace FleetSurvival.Combat
             var limits = ship.Stats.Motion.Flight;
             weaponRun.Ai.TryGetIntent(ship.Id, out var intent);
             string target = run.TryGetLivingP3Target(intent.Target, out var enemy)
-                ? $"#{intent.Target.Value} · {Vector3.Distance(pose.Position, enemy.Kinematics.Position):F0} м" : "—";
+                ? $"{(previewBattle == null ? $"#{intent.Target.Value}" : AiName(intent.Target))} · {Vector3.Distance(pose.Position, enemy.Kinematics.Position):F0} м"
+                : previewBattle == null ? "—" : AiName(default);
             int manual = 0, ready = 0, automatic = 0, automaticReady = 0;
             P3Mount manualMount = null;
             for (int i = 0; i < entry.Battery.Mounts.Count; i++)
@@ -447,8 +473,10 @@ namespace FleetSurvival.Combat
 
             var fov = pose.Orientation.eulerAngles;
             string trigger = manual == 0 ? "Вооружение автоматически" :
-                $"Носовые готовы {ready}/{manual} · {Status(manualMount.AimStatus)} · цель #{manualMount.LockedTarget.Value} · ЛКМ {(pilot.Trigger ? "нажата" : "свободна")}";
-            return $"{entry.View.Identifier} · {entry.Hull.Class} · #{ship.Id.Value} · {pilot.Mode} · {(pilot.Paused ? "Пауза" : "Ручной мотор")}\n" +
+                $"Носовые готовы {ready}/{manual} · {Status(manualMount.AimStatus)} · цель " +
+                $"{(previewBattle == null ? $"#{manualMount.LockedTarget.Value}" : AiName(manualMount.LockedTarget))} · ЛКМ {(pilot.Trigger ? "нажата" : "свободна")}";
+            string name = previewBattle == null ? $"{entry.View.Identifier} · {entry.Hull.Class} · #{ship.Id.Value}" : AiName(ship.Id);
+            return $"{name} · {pilot.Mode} · {(pilot.Paused ? "Пауза" : "Ручной мотор")}\n" +
                 $"Скорость {pose.LinearVelocity.magnitude:F1} м/с · задание {pilot.Setpoint:F1} · предел +{limits.ForwardSpeed:F1}/−{limits.ReverseSpeed:F1}\n" +
                 $"Локально X {local.x:F1}  Y {local.y:F1}  Z {local.z:F1} · курс {fov.y:F0}° · крен {fov.z:F0}°\n" +
                 $"Щит {ship.Resources.Shield:F0}/{ship.Stats.MaxShield:F0} Ф · корпус {ship.Resources.Hull:F0}/{ship.Stats.MaxHull:F0} HP · энергия {ship.P3WeaponEnergyMJ:F0}/{ship.Stats.P3Resources.MaxWeaponEnergyMJ:F0} МДж\n" +

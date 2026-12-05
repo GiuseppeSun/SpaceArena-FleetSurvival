@@ -27,6 +27,9 @@ namespace FleetSurvival.Combat
         private string previewGroupNames;
         private readonly Dictionary<P3GroupId, string> previewGroupLabels = new();
         private readonly Dictionary<string, string> previewFields = new();
+        private readonly Dictionary<InstanceId, int> previewEntryIndices = new();
+        private (P3PreviewBattle Battle, P3PreviewResult Result, InstanceId Selection, int Living, bool InputActive) previewGuiState;
+        private int previewPanelSteps;
         private static readonly string[] PreviewLoadLabels = { "12", "50", "100", "200" };
         private static readonly int[] PreviewLoads = { 12, 50, 100, 200 };
         private static readonly string[] PreviewTabs = { "Комплектация", "Группы и приказы", "Размещение" };
@@ -71,7 +74,6 @@ namespace FleetSurvival.Combat
             foreach (var ship in candidate.Ships)
                 DisplayPreviewShip(ship);
             RefreshPreviewGroupLabels();
-            Select(ships.FindIndex(ship => ship.Motor.Snapshot.Side == ShipSide.Player));
             EnablePilot(candidate.Pilot);
             FramePreview();
             return true;
@@ -84,6 +86,7 @@ namespace FleetSurvival.Combat
             var entry = DisplayHull(ship.Template.Hull, ship.Motor, ship.Template.Name,
                 Color.Lerp(side, group?.Color ?? Colours[(int)ship.Template.Hull.Class], 0.30f));
             entry.Battery = ship.Battery;
+            previewEntryIndices.Add(ship.Id, ships.Count - 1);
         }
 
         private void FramePreview()
@@ -117,6 +120,7 @@ namespace FleetSurvival.Combat
             foreach (var mesh in meshes)
                 Destroy(mesh);
             ships.Clear();
+            previewEntryIndices.Clear();
             meshes.Clear();
             observer.SetTarget(null);
             observer.enabled = false;
@@ -127,10 +131,41 @@ namespace FleetSurvival.Combat
             showOrders = showGroups = previewDiagnostics = false;
             activeGroup = default;
             previewToolsScroll = Vector2.zero;
+            previewPanelSteps = 0;
+            previewGuiState = default;
+        }
+
+        private Entry PreviewSelection
+        {
+            get
+            {
+                var id = pilot?.SelectedCarrier ?? default;
+                return previewBattle is { Result: P3PreviewResult.Running } &&
+                    previewEntryIndices.TryGetValue(id, out int index) && run.TryGetLivingP3Target(id, out _)
+                    ? ships[index] : null;
+            }
+        }
+
+        private void StepFromPanel(int ticks)
+        {
+            if (previewBattle != null)
+                previewPanelSteps = ticks;
+            else
+                StepGuided(ticks);
         }
 
         private void DrawPreview()
         {
+            var state = (previewBattle, previewBattle?.Result ?? default, pilot?.SelectedCarrier ?? default,
+                previewBattle == null ? 0 : previewBattle.Live[0] + previewBattle.Live[1], pilot?.InputActive ?? false);
+            if (state != previewGuiState)
+            {
+                // A pointer press on the previous selection must not act on its replacement.
+                GUIUtility.hotControl = 0;
+                if (Event.current.type != EventType.Layout)
+                    return;
+                previewGuiState = state;
+            }
             if (previewBattle == null)
                 DrawPreviewSetup();
             else if (previewBattle.Result == P3PreviewResult.Running)
@@ -477,8 +512,14 @@ namespace FleetSurvival.Combat
             if (GUILayout.Button(run.Movement.Paused ? "Продолжить · Space" : "Пауза · Space")) TogglePause();
             if (GUILayout.Button("Весь бой")) FramePreview();
             if (GUILayout.Button("Следующий · Tab")) SelectNextPilotCarrier();
+            var entry = PreviewSelection;
+            bool enabled = GUI.enabled;
+            GUI.enabled = enabled && entry != null && !pilot.PilotedCarrier.IsValid;
             if (GUILayout.Button("Наблюдать · F")) FollowPilotSelection();
-            if (GUILayout.Button(pilot.PilotedCarrier.IsValid ? "Вернуть ИИ · H" : "Пилотировать · H")) TogglePilot(ships[selected]);
+            GUI.enabled = enabled && (pilot.PilotedCarrier.IsValid || entry?.Motor.Snapshot.Side == ShipSide.Player);
+            if (GUILayout.Button(pilot.PilotedCarrier.IsValid ? "Вернуть ИИ · H" : "Пилотировать · H"))
+                TogglePilotSelection();
+            GUI.enabled = enabled;
             if (pilot.PilotedCarrier.IsValid && GUILayout.Button("Камера · V")) pilot.ToggleManualView();
             if (GUILayout.Button("Приказы")) { showOrders = !showOrders; showGroups = false; }
             if (GUILayout.Button("Группы")) { showGroups = !showGroups; showOrders = false; }
@@ -503,16 +544,17 @@ namespace FleetSurvival.Combat
             for (int i = 0; i < ships.Count; i++)
             {
                 var entry = ships[i];
-                if (!entry.View.isActiveAndEnabled) continue;
+                if (!entry.View.isActiveAndEnabled || entry.Motor.Snapshot.Resources.LifeStatus != ShipLifeStatus.Alive) continue;
                 var screen = view.WorldToScreenPoint(entry.View.Center);
                 if (screen.z <= 0 || PointerOverPilotPanel(screen)) continue;
                 GUI.color = entry.Motor.Snapshot.Side == ShipSide.Player
                     ? new Color(0.35f, 0.84f, 1f) : new Color(1f, 0.52f, 0.36f);
-                float dot = i == selected ? 9 : 4;
+                bool selectedMarker = entry.Motor.Snapshot.Id == pilot.SelectedCarrier;
+                float dot = selectedMarker ? 9 : 4;
                 float y = Screen.height - screen.y;
                 GUI.DrawTexture(new Rect(screen.x - dot / 2, y - dot / 2, dot, dot), Texture2D.whiteTexture);
-                if (i == selected)
-                    GUI.Label(new Rect(screen.x + 8, y - 10, 170, 23), $"#{entry.Motor.Snapshot.Id.Value} {entry.View.Identifier}");
+                if (selectedMarker)
+                    GUI.Label(new Rect(screen.x + 8, y - 10, 280, 23), AiName(entry.Motor.Snapshot.Id));
             }
             GUI.color = Color.white;
         }
@@ -520,11 +562,17 @@ namespace FleetSurvival.Combat
         private void DrawPreviewStatus()
         {
             GUILayout.BeginArea(PreviewStatusRect, GUI.skin.box);
-            var entry = ships[selected];
+            var entry = PreviewSelection;
+            if (entry == null)
+            {
+                GUILayout.Label("Нет выбранного живого корабля");
+                GUILayout.EndArea();
+                return;
+            }
             var ship = entry.Motor.Snapshot;
             previewBattle.Ai.TryGetIntent(ship.Id, out var intent);
             var groupId = previewBattle.Groups.GroupOf(ship.Id);
-            GUILayout.Label($"#{ship.Id.Value} · {entry.View.Identifier} · {entry.Hull.Class} · {ship.Side}");
+            GUILayout.Label($"{AiName(ship.Id)} · {entry.Hull.Class}");
             GUILayout.Label($"Щит {ship.Resources.Shield:F0}/{ship.Stats.MaxShield:F0} Ф · корпус {ship.Resources.Hull:F0}/{ship.Stats.MaxHull:F0} HP");
             GUILayout.Label($"Энергия {ship.P3WeaponEnergyMJ:F0}/{ship.Stats.P3Resources.MaxWeaponEnergyMJ:F0} МДж · {ship.Kinematics.LinearVelocity.magnitude:F1} м/с");
             GUILayout.Label($"Группа {previewGroupLabels.GetValueOrDefault(groupId, "—")} · {intent.Mode} · {intent.Order.Kind}");
@@ -538,16 +586,36 @@ namespace FleetSurvival.Combat
         {
             GUILayout.BeginArea(PreviewDiagnosticRect, GUI.skin.box);
             previewToolsScroll = GUILayout.BeginScrollView(previewToolsScroll);
-            var entry = ships[selected];
-            var ship = entry.Motor.Snapshot;
             GUILayout.Label("Диагностика · воздействия учитываются в итогах");
-            GUILayout.Label($"Выбран #{ship.Id.Value} {entry.View.Identifier} · тик {run.Movement.StepNumber}");
+            GUILayout.Label($"FPS {previewFps:F0} · тик {previewTickMilliseconds:F2} мс · темп {previewTempo:F2}× · живые {previewBattle.Live[0] + previewBattle.Live[1]}");
+            GUILayout.Label($"Полёты {weaponRun.Flights.Count} · управляемые {weaponRun.Flights.GuidedCount} · перехваты {previewBattle.Intercepted}");
+            var entry = PreviewSelection;
+            if (entry != null)
+                DrawPreviewCarrierDiagnostics(entry);
+            else
+                GUILayout.Label("Нет выбранного живого корабля");
+            if (GUILayout.Button("1 тик")) StepFromPanel(1);
+            var templates = previewDraft.Templates;
+            int current = Mathf.Max(0, templates.IndexOf(readyTemplate));
+            readyTemplate = templates[Cycle("Точное пополнение", current, templates.Count,
+                $"{templates[current].Side} · {templates[current].Name} · {templates[current].Id}")];
+            if (GUILayout.Button("Поступление готового корабля") &&
+                previewBattle.TryReinforce(readyTemplate, out var ready, out _, out previewMessage))
+                DisplayPreviewShip(ready);
+            if (!string.IsNullOrEmpty(previewMessage)) GUILayout.Label(previewMessage);
+            foreach (string entryLog in previewBattle.Interventions) GUILayout.Label(entryLog);
+            GUILayout.EndScrollView();
+            GUILayout.EndArea();
+        }
+
+        private void DrawPreviewCarrierDiagnostics(Entry entry)
+        {
+            var ship = entry.Motor.Snapshot;
+            GUILayout.Label($"Выбран {AiName(ship.Id)} · тик {run.Movement.StepNumber}");
             previewBattle.Ai.TryGetIntent(ship.Id, out var intent);
             var snapshot = previewBattle.Ai.Capture(ship.Id);
             GUILayout.Label($"ИИ {intent.Profile} · {intent.Mode} · {snapshot?.RetreatReason} · цель {AiName(intent.Target)}");
             GUILayout.Label($"Дальность {intent.WorkingRange:F0} м · щит {ship.Resources.Shield:F1} · корпус {ship.Resources.Hull:F1} · энергия {ship.P3WeaponEnergyMJ:F1} МДж");
-            GUILayout.Label($"FPS {previewFps:F0} · тик {previewTickMilliseconds:F2} мс · темп {previewTempo:F2}× · живые {previewBattle.Live[0] + previewBattle.Live[1]}");
-            GUILayout.Label($"Полёты {weaponRun.Flights.Count} · управляемые {weaponRun.Flights.GuidedCount} · перехваты {previewBattle.Intercepted}");
             if (weaponRun.Maneuvers.TryCapture(ship.Id, out var motion))
             {
                 GUILayout.Label($"Мотор {(entry.Battery.Piloted ? "C5" : "C2")} · {motion.Mode} · {motion.Priority} · {motion.Reason}");
@@ -579,19 +647,7 @@ namespace FleetSurvival.Combat
                 previewBattle.RecordIntervention($"Запрошено повреждение · #{ship.Id.Value}");
             if (GUILayout.Button("Потеря корабля") && run.QueueP3DiagnosticHit(ship.Id, ship.Stats.MaxShield * 2, ship.Stats.MaxHull * 2))
                 previewBattle.RecordIntervention($"Запрошена потеря · #{ship.Id.Value}");
-            if (GUILayout.Button("1 тик")) StepGuided(1);
             GUILayout.EndHorizontal();
-            var templates = previewDraft.Templates;
-            int current = Mathf.Max(0, templates.IndexOf(readyTemplate));
-            readyTemplate = templates[Cycle("Точное пополнение", current, templates.Count,
-                $"{templates[current].Side} · {templates[current].Name} · {templates[current].Id}")];
-            if (GUILayout.Button("Поступление готового корабля") &&
-                previewBattle.TryReinforce(readyTemplate, out var ready, out _, out previewMessage))
-                DisplayPreviewShip(ready);
-            if (!string.IsNullOrEmpty(previewMessage)) GUILayout.Label(previewMessage);
-            foreach (string entryLog in previewBattle.Interventions) GUILayout.Label(entryLog);
-            GUILayout.EndScrollView();
-            GUILayout.EndArea();
         }
 
         private void DrawPreviewResult()

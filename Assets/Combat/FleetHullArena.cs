@@ -245,8 +245,13 @@ namespace FleetSurvival.Combat
 
         private void Select(int index)
         {
-            if (ships.Count == 0)
+            if ((uint)index >= (uint)ships.Count)
                 return;
+            if (previewBattle != null)
+            {
+                pilot.Select(ships[index].Motor.Snapshot.Id);
+                return;
+            }
             if (pilot != null && !pilot.Select(ships[index].Motor.Snapshot.Id))
                 return;
             if (pilot == null)
@@ -337,6 +342,12 @@ namespace FleetSurvival.Combat
                     motor.Command = default;
             }
 
+            if (previewPanelSteps > 0)
+            {
+                int steps = previewPanelSteps;
+                previewPanelSteps = 0;
+                StepGuided(steps);
+            }
             run.AdvanceFrame(Time.unscaledDeltaTime);
             if (previewBattle != null)
                 UpdatePreviewPerformance();
