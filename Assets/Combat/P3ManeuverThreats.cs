@@ -68,6 +68,14 @@ namespace FleetSurvival.Combat
             }
         }
 
+        private struct FuseForecast
+        {
+            internal bool Computed;
+            internal InstanceId FirstBody;
+            internal float FirstTime;
+            internal float? WithoutFirstBody;
+        }
+
         private readonly P3SpatialIndex index = new();
         private readonly List<int> candidates = new();
         private readonly List<Threat> threats = new();
@@ -75,6 +83,8 @@ namespace FleetSurvival.Combat
         private readonly List<PathLeg> legs = new();
         private readonly Dictionary<int, (int Start, int Count)> paths = new();
         private readonly Dictionary<InstanceId, int> active = new();
+        private readonly List<FuseForecast> fuses = new();
+        private readonly List<(Vector3 Min, Vector3 Max)> hullSweeps = new();
         private IReadOnlyList<P3NavigationHull> hulls;
         private IReadOnlyDictionary<InstanceId, int> hullIndices;
         private float arena;
@@ -112,6 +122,8 @@ namespace FleetSurvival.Combat
             threats.Clear();
             paths.Clear();
             legs.Clear();
+            fuses.Clear();
+            hullSweeps.Clear();
             for (int i = 0; i < flights.Count; i++)
             {
                 ref readonly var shot = ref flights.At(i);
@@ -137,7 +149,16 @@ namespace FleetSurvival.Combat
                 index.Add(min, max, threats.Count);
                 active.Add(shot.Id, threats.Count);
                 threats.Add(new Threat(shot, guided, min, max));
+                fuses.Add(default);
             }
+            if (flights.GuidedCount > 0)
+                foreach (var body in bodies)
+                {
+                    var pose = body.Pose;
+                    var end = pose.Position + pose.LinearVelocity * Horizon;
+                    var pad = Vector3.one * body.Radius;
+                    hullSweeps.Add((Vector3.Min(pose.Position, end) - pad, Vector3.Max(pose.Position, end) + pad));
+                }
             index.Seal();
             metrics.IndexTime += Stopwatch.GetTimestamp() - start;
         }
@@ -222,7 +243,7 @@ namespace FleetSurvival.Combat
                 if (metrics.Detailed)
                     metrics.PathTime += Stopwatch.GetTimestamp() - pathStart;
                 long fuseStart = metrics.Detailed ? Stopwatch.GetTimestamp() : 0;
-                float detonation = threat.Guided.HasValue ? OtherFuse(i, own.Id, ref metrics) : float.PositiveInfinity;
+                float detonation = threat.Guided.HasValue ? OtherFuse(i, own.Id, exhaustive, ref metrics) : float.PositiveInfinity;
                 if (metrics.Detailed)
                     metrics.FuseTime += Stopwatch.GetTimestamp() - fuseStart;
                 probes.Add(new Probe(i, detonation));
@@ -271,21 +292,43 @@ namespace FleetSurvival.Combat
             return legs.Count - begin;
         }
 
-        private float OtherFuse(int index, InstanceId own, ref P3ManeuverMetrics metrics)
+        private float OtherFuse(int index, InstanceId own, bool exhaustive, ref P3ManeuverMetrics metrics)
         {
             metrics.FuseQueries++;
+            if (exhaustive)
+                return ScanFuse(index, own, out _, ref metrics);
+
+            var cached = fuses[index];
+            if (!cached.Computed)
+            {
+                cached.FirstTime = ScanFuse(index, default, out cached.FirstBody, ref metrics);
+                cached.Computed = true;
+                fuses[index] = cached;
+            }
+            if (cached.FirstBody != own)
+                return cached.FirstTime;
+            if (!cached.WithoutFirstBody.HasValue)
+            {
+                // Only the hull producing the first contact can change the minimum when excluded.
+                cached.WithoutFirstBody = ScanFuse(index, own, out _, ref metrics);
+                fuses[index] = cached;
+            }
+            return cached.WithoutFirstBody.Value;
+        }
+
+        private float ScanFuse(int index, InstanceId excluded, out InstanceId firstBody, ref P3ManeuverMetrics metrics)
+        {
+            metrics.FuseScans++;
             var threat = threats[index];
             float first = float.PositiveInfinity;
+            firstBody = default;
             var path = paths[index];
-            foreach (var body in hulls)
+            for (int bodyIndex = 0; bodyIndex < hulls.Count; bodyIndex++)
             {
-                if (body.Id == own || body.Id == threat.Shot.Source)
+                var body = hulls[bodyIndex];
+                if (body.Id == excluded || body.Id == threat.Shot.Source)
                     continue;
-                var pose = body.Pose;
-                var end = pose.Position + pose.LinearVelocity * Horizon;
-                var pad = Vector3.one * body.Radius;
-                var min = Vector3.Min(pose.Position, end) - pad;
-                var max = Vector3.Max(pose.Position, end) + pad;
+                var (min, max) = hullSweeps[bodyIndex];
                 if (min.x > threat.Max.x || max.x < threat.Min.x || min.y > threat.Max.y || max.y < threat.Min.y ||
                     min.z > threat.Max.z || max.z < threat.Min.z)
                     continue;
@@ -302,7 +345,11 @@ namespace FleetSurvival.Combat
                     float contact = Fuse(threat, leg, box);
                     if (float.IsFinite(contact))
                     {
-                        first = Mathf.Min(first, contact);
+                        if (contact < first)
+                        {
+                            first = contact;
+                            firstBody = body.Id;
+                        }
                         break;
                     }
                 }

@@ -322,6 +322,60 @@ namespace FleetSurvival.PlayMode.Tests
             Assert.That(battle.Read(own).Threat, Is.EqualTo(id));
         }
 
+        [TestCase(GuidedFamily.Missile)]
+        [TestCase(GuidedFamily.Torpedo)]
+        public void C2_SharedFuseForecastMatchesEachExcludedHullOnTheSameSnapshot(GuidedFamily family)
+        {
+            using var battle = new Battle();
+            var source = battle.Add(FleetHullClass.E, new Vector3(700, 0, -3200), false, ShipSide.Enemy);
+            var target = battle.Add(FleetHullClass.U, Vector3.zero, false, orientation: Quaternion.Euler(12, 19, -10));
+            battle.Add(FleetHullClass.F, new Vector3(-105, 0, 40), false, velocity: Vector3.right * 30);
+            battle.Add(FleetHullClass.F, new Vector3(105, 0, 40), false, velocity: Vector3.left * 30);
+            var launch = new Vector3(-30, 0, -970);
+            var first = P3ManeuverFixture.LaunchGuided(battle.Weapons.Flights, source.Snapshot.Id, target.Snapshot.Id,
+                ShipSide.Enemy, launch, family);
+            P3ManeuverFixture.LaunchGuided(battle.Weapons.Flights, source.Snapshot.Id, target.Snapshot.Id,
+                ShipSide.Enemy, launch, family);
+
+            var contacts = new List<P3AiContact>();
+            battle.Combat.CaptureAiContacts(contacts);
+            var bodies = new List<P3NavigationHull>();
+            var indices = new Dictionary<InstanceId, int>();
+            foreach (var contact in contacts)
+            {
+                indices.Add(contact.Ship.Id, bodies.Count);
+                bodies.Add(new P3NavigationHull(contact));
+            }
+            var threats = new P3ManeuverThreats();
+            var navigation = new P3ManeuverNavigation();
+            P3ManeuverMetrics indexed = default, reference = default;
+            navigation.Build(bodies, ref indexed);
+            threats.Build(battle.Weapons.Flights, bodies, indices, ref indexed);
+            foreach (var body in bodies)
+            {
+                if (body.Id == source.Snapshot.Id)
+                    continue;
+                var input = new P3MotionIntent(body.Pose.LinearVelocity);
+                var actual = new P3ManeuverState(body.Id, 41);
+                var expected = new P3ManeuverState(body.Id, 41);
+                navigation.Find(body, false, ref indexed);
+                var command = threats.Resolve(actual, body, input, navigation, false, ref indexed);
+                navigation.Find(body, true, ref reference);
+                var original = threats.Resolve(expected, body, input, navigation, true, ref reference);
+                Assert.That(actual.Threat, Is.EqualTo(expected.Threat));
+                Assert.That(actual.ThreatTime, Is.EqualTo(expected.ThreatTime));
+                Assert.That(actual.EvasionActive, Is.EqualTo(expected.EvasionActive));
+                Assert.That(actual.Reason, Is.EqualTo(expected.Reason));
+                Assert.That(command.Velocity, Is.EqualTo(original.Velocity));
+                Assert.That(command.Brake, Is.EqualTo(original.Brake));
+                Assert.That(command.Heading, Is.EqualTo(original.Heading));
+                if (body.Id == target.Snapshot.Id)
+                    Assert.That(actual.Threat, Is.EqualTo(first));
+            }
+            Assert.That(indexed.FuseQueries, Is.EqualTo(reference.FuseQueries));
+            Assert.That(indexed.FuseScans, Is.LessThan(reference.FuseScans));
+        }
+
         [Test]
         public void C2_TooLateToEvadeCanStillBeHit()
         {
