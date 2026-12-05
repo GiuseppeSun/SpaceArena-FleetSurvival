@@ -7,7 +7,8 @@ param(
     [int[]] $Counts = @(12, 50, 100, 200),
     [ValidateRange(1, 10)] [int] $Repeats = 1,
     [ValidateRange(1, 8)] [int] $Monitor = 1,
-    [switch] $Diagnostics
+    [switch] $Diagnostics,
+    [switch] $Unattended
 )
 
 $ErrorActionPreference = 'Stop'
@@ -34,6 +35,7 @@ function Invoke-Trace([string] $Player, [string] $Name, [int] $Count) {
     if (Test-Path -LiteralPath $folder) { throw "Results already exist in $folder" }
     $null = New-Item -ItemType Directory -Path $folder
     $flag = if ($Diagnostics) { '-fleet-preview-trace-hud' } else { '' }
+    if ($Unattended) { $flag += ' -fleet-preview-trace-unattended' }
     $process = Start-Process -FilePath $Player -WorkingDirectory (Split-Path -Parent $Player) -WindowStyle Normal -PassThru `
         -ArgumentList "-fleet-hulls -fleet-combat-preview -monitor $Monitor -screen-fullscreen 0 -screen-width 1600 -screen-height 900 -fleet-preview-trace $Count `"$folder`" $flag -logFile `"$folder/Player.log`""
     $timer = [Diagnostics.Stopwatch]::StartNew()

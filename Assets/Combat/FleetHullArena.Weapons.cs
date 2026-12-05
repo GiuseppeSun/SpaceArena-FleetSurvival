@@ -45,6 +45,8 @@ namespace FleetSurvival.Combat
 
         private void OnApplicationFocus(bool focused)
         {
+            if (previewTraceUnattended)
+                return;
             if (pilot != null)
             {
                 pilot.SetFocus(focused);

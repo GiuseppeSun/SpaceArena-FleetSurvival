@@ -12,6 +12,7 @@ namespace FleetSurvival.Combat
     internal sealed partial class FleetHullArena
     {
         private PreviewTrace previewTrace;
+        private bool previewTraceUnattended;
 
         private sealed class PreviewTrace
         {
@@ -59,7 +60,7 @@ namespace FleetSurvival.Combat
                 {
                     First = before + 1,
                     Steps = run.Movement.StepNumber - before,
-                    Focused = pilot.Focused,
+                    Focused = Application.isFocused,
                     DebtBefore = debt,
                     DebtAfter = run.Movement.QueuedSeconds,
                     Advance = elapsed,
@@ -125,8 +126,11 @@ namespace FleetSurvival.Combat
             trace.Ticks.Add(sample);
         }
 
-        private IEnumerator TracePreview(int count, string directory, bool showHud)
+        private IEnumerator TracePreview(int count, string directory, bool showHud, bool unattended)
         {
+            previewTraceUnattended = unattended;
+            if (unattended)
+                Application.runInBackground = true;
             Directory.CreateDirectory(directory);
             previewScenario = count == 11 ? 1 : 5;
             previewLoad = count;
@@ -140,6 +144,8 @@ namespace FleetSurvival.Combat
             var trace = new PreviewTrace();
             QualitySettings.vSyncCount = 0;
             Application.targetFrameRate = 60;
+            if (unattended)
+                pilot.SetFocus(true);
             double focusDeadline = Time.realtimeSinceStartupAsDouble + 12;
             while (!pilot.Focused && Time.realtimeSinceStartupAsDouble < focusDeadline)
                 yield return null;
@@ -185,7 +191,7 @@ namespace FleetSurvival.Combat
             int gc = GC.CollectionCount(0) - collections;
             WriteTrace(directory, trace);
             File.WriteAllText(Path.Combine(directory, "summary.txt"), FormattableString.Invariant(
-                $"ships={count};seed={previewBattle.Seed};warmup={startTick};ticks={steps};wall={wall:F6};tempo={steps * 0.02 / wall:F5};gc={gc};development={Debug.isDebugBuild};focus={pilot.Focused};live={previewBattle.Live[0]},{previewBattle.Live[1]};volleys={previewBattle.Volleys.Sum()};hits={previewBattle.Hits.Sum()};result={previewBattle.Result};hud={showHud}\n"));
+                $"ships={count};seed={previewBattle.Seed};warmup={startTick};ticks={steps};wall={wall:F6};tempo={steps * 0.02 / wall:F5};gc={gc};development={Debug.isDebugBuild};focus={pilot.Focused};live={previewBattle.Live[0]},{previewBattle.Live[1]};volleys={previewBattle.Volleys.Sum()};hits={previewBattle.Hits.Sum()};result={previewBattle.Result};hud={showHud};unattended={unattended}\n"));
             Application.Quit(pilot.Focused && (steps >= 600 || previewBattle.Result != P3PreviewResult.Running) ? 0 : 1);
         }
 
