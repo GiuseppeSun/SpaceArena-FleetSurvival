@@ -111,13 +111,20 @@ namespace FleetSurvival.Combat
     internal readonly struct P3NavigationHull
     {
         internal readonly P3AiContact Contact;
-        internal P3NavigationHull(in P3AiContact contact) => Contact = contact;
+        internal readonly float Radius;
+
+        internal P3NavigationHull(in P3AiContact contact)
+        {
+            Contact = contact;
+            var center = contact.LocalColliderCenter;
+            Radius = (contact.ColliderHalfSize + new Vector3(Mathf.Abs(center.x), Mathf.Abs(center.y),
+                Mathf.Abs(center.z))).magnitude;
+        }
+
         internal ShipSnapshot Ship => Contact.Ship;
         internal InstanceId Id => Ship.Id;
         internal ShipKinematics Pose => Ship.Kinematics;
         internal P3ModuleCarrier Class => Contact.Category;
-        internal float Radius => (Contact.ColliderHalfSize + new Vector3(Mathf.Abs(Contact.LocalColliderCenter.x),
-            Mathf.Abs(Contact.LocalColliderCenter.y), Mathf.Abs(Contact.LocalColliderCenter.z))).magnitude;
 
         internal float Support(Vector3 worldDirection) =>
             Support(Pose.Orientation, Contact.ColliderHalfSize, Contact.LocalColliderCenter, worldDirection);

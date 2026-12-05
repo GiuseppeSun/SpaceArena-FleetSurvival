@@ -86,6 +86,15 @@ namespace FleetSurvival.Combat
     {
         internal const float Horizon = 2.4f;
         private const float Margin = 8f;
+        private const int Slices = 4;
+        private const float SliceSeconds = Horizon / Slices;
+
+        private struct NavigationSlice
+        {
+            internal Vector3 Start, End;
+            internal Quaternion Rotation;
+            internal bool HasRotation;
+        }
         private readonly P3SpatialIndex index = new();
         private readonly List<int> candidates = new();
         private IReadOnlyList<P3NavigationHull> bodies;
@@ -224,12 +233,22 @@ namespace FleetSurvival.Combat
             long start = Stopwatch.GetTimestamp();
             first = float.PositiveInfinity;
             P3NavigationHull result = default;
+            Span<NavigationSlice> path = stackalloc NavigationSlice[Slices];
+            bool prepared = false;
+            float maxOwn = Mathf.Max(own.Pose.LinearVelocity.magnitude, intent.Velocity.magnitude);
             foreach (int i in candidates)
             {
                 var other = bodies[i];
                 if (other.Id == own.Id || !Responsible(own.Class, other.Class))
                     continue;
-                float time = FirstContact(own, other, intent, ref metrics.Exact);
+                if (!CanApproach(own, other, maxOwn, out float radius))
+                    continue;
+                if (!prepared)
+                {
+                    PreparePath(own, intent, path);
+                    prepared = true;
+                }
+                float time = FirstContact(own, other, radius, path, ref metrics.Exact);
                 if (time < first || time == first && time < float.PositiveInfinity && other.Id.Value < result.Id.Value)
                 {
                     first = time;
@@ -271,45 +290,61 @@ namespace FleetSurvival.Combat
 
         internal static float FirstContact(in P3NavigationHull own, in P3NavigationHull other, in P3MotionIntent intent)
         {
+            if (!CanApproach(own, other, Mathf.Max(own.Pose.LinearVelocity.magnitude, intent.Velocity.magnitude), out float radius))
+                return float.PositiveInfinity;
             long exact = 0;
-            return FirstContact(own, other, intent, ref exact);
+            Span<NavigationSlice> path = stackalloc NavigationSlice[Slices];
+            PreparePath(own, intent, path);
+            return FirstContact(own, other, radius, path, ref exact);
         }
 
-        private static float FirstContact(in P3NavigationHull own, in P3NavigationHull other, in P3MotionIntent intent,
-            ref long exact)
+        private static bool CanApproach(in P3NavigationHull own, in P3NavigationHull other, float maxOwn, out float radius)
         {
-            var a = own.Pose;
             var b = other.Pose;
-            float radius = own.Radius + other.Radius + 2 * Margin;
-            float maxOwn = Mathf.Max(a.LinearVelocity.magnitude, intent.Velocity.magnitude);
-            if ((b.Position - a.Position).sqrMagnitude > Mathf.Pow(radius + (maxOwn + b.LinearVelocity.magnitude) * Horizon, 2))
-                return float.PositiveInfinity;
+            radius = own.Radius + other.Radius + 2 * Margin;
+            return !((b.Position - own.Pose.Position).sqrMagnitude >
+                Mathf.Pow(radius + (maxOwn + b.LinearVelocity.magnitude) * Horizon, 2));
+        }
 
-            const int slices = 4;
-            const float length = Horizon / slices;
-            Vector3 start = a.Position;
-            for (int i = 0; i < slices; i++)
+        private static void PreparePath(in P3NavigationHull own, in P3MotionIntent intent, Span<NavigationSlice> path)
+        {
+            var position = own.Pose.Position;
+            var start = position;
+            for (int i = 0; i < Slices; i++)
             {
-                float time = i * length;
-                var end = a.Position + P3ManeuverFlight.Travel(own.Ship, intent, time + length);
-                var beginOffset = b.Position + b.LinearVelocity * time - start;
-                var endOffset = b.Position + b.LinearVelocity * (time + length) - end;
+                var end = position + P3ManeuverFlight.Travel(own.Ship, intent, i * SliceSeconds + SliceSeconds);
+                path[i] = new NavigationSlice { Start = start, End = end };
+                start = end;
+            }
+        }
+
+        private static float FirstContact(in P3NavigationHull own, in P3NavigationHull other, float radius,
+            Span<NavigationSlice> path, ref long exact)
+        {
+            var b = other.Pose;
+            for (int i = 0; i < Slices; i++)
+            {
+                ref var slice = ref path[i];
+                float time = i * SliceSeconds;
+                var beginOffset = b.Position + b.LinearVelocity * time - slice.Start;
+                var endOffset = b.Position + b.LinearVelocity * (time + SliceSeconds) - slice.End;
                 if (!P3ManeuverFlight.SweptRadius(beginOffset, endOffset, radius))
-                {
-                    start = end;
                     continue;
+                if (!slice.HasRotation)
+                {
+                    slice.Rotation = P3ManeuverFlight.OrientationAt(own.Pose, time + SliceSeconds * 0.5f);
+                    slice.HasRotation = true;
                 }
-                var rotationA = P3ManeuverFlight.OrientationAt(a, time + length * 0.5f);
-                var rotationB = P3ManeuverFlight.OrientationAt(b, time + length * 0.5f);
+                var rotationA = slice.Rotation;
+                var rotationB = P3ManeuverFlight.OrientationAt(b, time + SliceSeconds * 0.5f);
                 var offset = b.Position + b.LinearVelocity * time + rotationB * other.Contact.LocalColliderCenter -
-                    start - rotationA * own.Contact.LocalColliderCenter;
-                var velocity = b.LinearVelocity - (end - start) / length;
+                    slice.Start - rotationA * own.Contact.LocalColliderCenter;
+                var velocity = b.LinearVelocity - (slice.End - slice.Start) / SliceSeconds;
                 exact++;
                 float contact = SweptBoxes(offset, velocity, rotationA, rotationB, own.Contact.ColliderHalfSize,
-                    other.Contact.ColliderHalfSize, length);
+                    other.Contact.ColliderHalfSize, SliceSeconds);
                 if (float.IsFinite(contact))
                     return time + contact;
-                start = end;
             }
             return float.PositiveInfinity;
         }
