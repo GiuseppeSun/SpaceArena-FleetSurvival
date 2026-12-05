@@ -143,6 +143,8 @@ C1 принят владельцем 04.12.2026 и опубликован в `ma
 
 Для повтора используйте `-batchmode -nographics -fleet-hulls -fleet-c2-benchmark 50 -fleet-c2-bench-profile ordnance -fleet-c2-ticks 600 -fleet-c2-results <файл>`. Аргументы принимают `short`, `long`, `dense` и `ordnance`. Замеры Player и протоколы лежат в `FS-P3-C2-Evidence.zip`.
 
+Открытый долг по пикам стоимости прогнозирования угроз и локальной навигации зафиксирован в [FS-TECH-03](FS-TECH-03.md).
+
 ## Сборка, архив и снимки Player
 
 Сборочная ревизия `4bd5e2e289601157b2565885a1a1299e07f6d22d`, профиль `BuildP3C2`, `Windows-x64/FleetSurvival.exe`. Архив `FS-P3-C2-Windows-x64.zip` с каталогом `Windows-x64` распакован в отдельный каталог `portable`. Оттуда прошли 16 прежних сценариев и 11 запусков C2 (`attack-run`, `attack-edge`, `orbit`, `retreat`, `avoidance`, `evasion`, `evasion-control`, `evasion-safe`, `evasion-late`, `guided`, `mixed`). Для каждого запуска проверены собственный маркер и журнал ошибок. Полный каталог прогона `work/c2-diagnostics-a3/20261204-235151-d7147357/`. [Команда A3](../../Tools/Run-ProjectChecks.md)
