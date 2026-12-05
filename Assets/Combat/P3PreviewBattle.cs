@@ -15,6 +15,7 @@ namespace FleetSurvival.Combat
         internal readonly P3PreviewTemplate Template;
         internal readonly ShipMotor Motor;
         internal readonly P3Battery Battery;
+        internal readonly string Label;
         internal InstanceId Id => Motor.Snapshot.Id;
 
         internal P3PreviewShip(P3PreviewTemplate template, ShipMotor motor, P3Battery battery)
@@ -22,6 +23,8 @@ namespace FleetSurvival.Combat
             Template = template;
             Motor = motor;
             Battery = battery;
+            string side = template.Side == ShipSide.Player ? "Союзник" : "Противник";
+            Label = $"{side} · {template.Name} #{Id.Value}";
         }
     }
 
@@ -302,8 +305,7 @@ namespace FleetSurvival.Combat
             if (!roster.TryGetValue(id, out var entry) ||
                 entry.Motor.Snapshot.Resources.LifeStatus != ShipLifeStatus.Alive)
                 return "Нет цели";
-            string side = entry.Template.Side == ShipSide.Player ? "Союзник" : "Противник";
-            return $"{side} · {entry.Template.Name} #{id.Value}";
+            return entry.Label;
         }
 
         internal void Stop() => Finish(P3PreviewResult.Stopped);

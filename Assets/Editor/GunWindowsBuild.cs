@@ -108,11 +108,11 @@ namespace FleetSurvival.Editor
         public static void BuildP3C5Memory() => BuildAt("FS-P3-C5-Memory", "Assets/Scenes/SurvivalArena.unity",
             "FS_P2_11_PLAYER", GetAcceptanceOutput(), BuildOptions.Development);
 
-        public static void BuildCombatPreview() => BuildAt("FS-Combat-Preview-0.1", "Assets/Scenes/SurvivalArena.unity",
-            "FS_P2_11_PLAYER", GetAcceptanceOutput());
+        public static void BuildCombatPreview() => BuildAt("FS-Combat-Preview-0.1.1", "Assets/Scenes/SurvivalArena.unity",
+            "FS_P2_11_PLAYER", GetAcceptanceOutput(), version: "0.1.1");
 
-        public static void BuildCombatPreviewMemory() => BuildAt("FS-Combat-Preview-0.1-Memory", "Assets/Scenes/SurvivalArena.unity",
-            "FS_P2_11_PLAYER", GetAcceptanceOutput(), BuildOptions.Development);
+        public static void BuildCombatPreviewMemory() => BuildAt("FS-Combat-Preview-0.1.1-Memory", "Assets/Scenes/SurvivalArena.unity",
+            "FS_P2_11_PLAYER", GetAcceptanceOutput(), BuildOptions.Development, "0.1.1");
 
         public static void BuildP2Command() => BuildAt("FS-P2-09", "Assets/Scenes/SurvivalArena.unity");
 
@@ -131,7 +131,7 @@ namespace FleetSurvival.Editor
         }
 
         private static void BuildAt(string stage, string startupScene, string define = null, string outputOverride = null,
-            BuildOptions flags = BuildOptions.None)
+            BuildOptions flags = BuildOptions.None, string version = null)
         {
             if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.StandaloneWindows64 ||
                 PlayerSettings.GetScriptingBackend(NamedBuildTarget.Standalone) != ScriptingImplementation.Mono2x ||
@@ -147,10 +147,13 @@ namespace FleetSurvival.Editor
                 WindowsSmokeBuild.CameraScene, WindowsSmokeBuild.TechnicalScene });
             BuildSummary summary;
             bool frameTiming = PlayerSettings.enableFrameTimingStats;
+            string previousVersion = PlayerSettings.bundleVersion;
             try
             {
                 if (define != null)
                     PlayerSettings.enableFrameTimingStats = true;
+                if (version != null)
+                    PlayerSettings.bundleVersion = version;
                 summary = BuildPipeline.BuildPlayer(new BuildPlayerOptions
                 {
                     scenes = scenes.ToArray(),
@@ -163,6 +166,8 @@ namespace FleetSurvival.Editor
             finally
             {
                 PlayerSettings.enableFrameTimingStats = frameTiming;
+                if (version != null)
+                    PlayerSettings.bundleVersion = previousVersion;
             }
 
             if (summary.result != BuildResult.Succeeded || summary.totalErrors != 0)

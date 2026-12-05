@@ -34,6 +34,9 @@ namespace FleetSurvival.Combat
         private readonly Dictionary<InstanceId, int> previewEntryIndices = new();
         private (P3PreviewBattle Battle, P3PreviewResult Result, InstanceId Selection, int Living, bool InputActive) previewGuiState;
         private int previewPanelSteps;
+        private readonly string[] previewStatusLines = new string[6];
+        private int previewStatusFrame = -1;
+        private InstanceId previewStatusCarrier;
         private static readonly string[] PreviewLoadLabels = { "12", "50", "100", "200" };
         private static readonly int[] PreviewLoads = { 12, 50, 100, 200 };
         private static readonly string[] PreviewTabs = { "Комплектация", "Группы и приказы", "Размещение" };
@@ -138,6 +141,7 @@ namespace FleetSurvival.Combat
             previewToolsScroll = Vector2.zero;
             previewPanelSteps = 0;
             previewGuiState = default;
+            previewStatusFrame = -1;
         }
 
         private Entry PreviewSelection
@@ -186,7 +190,7 @@ namespace FleetSurvival.Combat
         private void DrawPreviewSetup()
         {
             GUILayout.BeginArea(new Rect(18, 14, Screen.width - 36, Screen.height - 28), GUI.skin.box);
-            GUILayout.Label("FLEET SURVIVAL   /   COMBAT PREVIEW 0.1");
+            GUILayout.Label("FLEET SURVIVAL   /   COMBAT PREVIEW 0.1.1");
             GUILayout.BeginHorizontal();
             GUILayout.Label("Сценарий", GUILayout.Width(75));
             previewScenario = GUILayout.SelectionGrid(previewScenario, P3PreviewDraft.ScenarioNames, 3);
@@ -579,14 +583,21 @@ namespace FleetSurvival.Combat
                 return;
             }
             var ship = entry.Motor.Snapshot;
-            previewBattle.Ai.TryGetIntent(ship.Id, out var intent);
-            var groupId = previewBattle.Groups.GroupOf(ship.Id);
-            GUILayout.Label($"{AiName(ship.Id)} · {entry.Hull.Class}");
-            GUILayout.Label($"Щит {ship.Resources.Shield:F0}/{ship.Stats.MaxShield:F0} Ф · корпус {ship.Resources.Hull:F0}/{ship.Stats.MaxHull:F0} HP");
-            GUILayout.Label($"Энергия {ship.P3WeaponEnergyMJ:F0}/{ship.Stats.P3Resources.MaxWeaponEnergyMJ:F0} МДж · {ship.Kinematics.LinearVelocity.magnitude:F1} м/с");
-            GUILayout.Label($"Группа {previewGroupLabels.GetValueOrDefault(groupId, "—")} · {intent.Mode} · {intent.Order.Kind}");
-            GUILayout.Label($"Цель {AiName(intent.Target)} · дальность {intent.WorkingRange:F0} м");
-            GUILayout.Label("Свои группы · " + previewGroupNames);
+            if (previewStatusFrame != Time.frameCount || previewStatusCarrier != ship.Id)
+            {
+                previewBattle.Ai.TryGetIntent(ship.Id, out var intent);
+                var groupId = previewBattle.Groups.GroupOf(ship.Id);
+                previewStatusLines[0] = $"{AiName(ship.Id)} · {entry.Hull.Class}";
+                previewStatusLines[1] = $"Щит {ship.Resources.Shield:F0}/{ship.Stats.MaxShield:F0} Ф · корпус {ship.Resources.Hull:F0}/{ship.Stats.MaxHull:F0} HP";
+                previewStatusLines[2] = $"Энергия {ship.P3WeaponEnergyMJ:F0}/{ship.Stats.P3Resources.MaxWeaponEnergyMJ:F0} МДж · {ship.Kinematics.LinearVelocity.magnitude:F1} м/с";
+                previewStatusLines[3] = $"Группа {previewGroupLabels.GetValueOrDefault(groupId, "—")} · {intent.Mode} · {intent.Order.Kind}";
+                previewStatusLines[4] = $"Цель {AiName(intent.Target)} · дальность {intent.WorkingRange:F0} м";
+                previewStatusLines[5] = "Свои группы · " + previewGroupNames;
+                previewStatusFrame = Time.frameCount;
+                previewStatusCarrier = ship.Id;
+            }
+            foreach (string line in previewStatusLines)
+                GUILayout.Label(line);
             GUILayout.Label("ЛКМ выбор · Esc тактика · F3 панели при захвате");
             GUILayout.EndArea();
         }
@@ -671,7 +682,7 @@ namespace FleetSurvival.Combat
                 P3PreviewResult.Draw => "Ничья",
                 _ => "Ручное завершение"
             };
-            GUILayout.Label($"COMBAT PREVIEW 0.1   /   {title}");
+            GUILayout.Label($"COMBAT PREVIEW 0.1.1   /   {title}");
             GUILayout.Label($"Время {battle.EndTick * 0.02:F2} с · {battle.EndTick} тиков · seed {battle.Seed}");
             GUILayout.BeginHorizontal();
             bool repeat = GUILayout.Button("Повторить сражение");
