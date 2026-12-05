@@ -18,15 +18,19 @@ namespace FleetSurvival.Combat
             int check = Array.IndexOf(args, "-fleet-preview-check");
             int profile = Array.IndexOf(args, "-fleet-preview-profile");
             int trace = Array.IndexOf(args, "-fleet-preview-trace");
+            int soak = Array.IndexOf(args, "-fleet-preview-soak");
             if (check >= 0 && check + 1 < args.Length)
                 StartCoroutine(VerifyPreview(args[check + 1]));
             else if (profile >= 0 && profile + 2 < args.Length && int.TryParse(args[profile + 1], out int count) &&
                 Array.IndexOf(PreviewLoads, count) >= 0)
                 StartCoroutine(ProfilePreview(count, args[profile + 2]));
             else if (trace >= 0 && trace + 2 < args.Length && int.TryParse(args[trace + 1], out int traceCount) &&
-                (traceCount == 11 || Array.IndexOf(PreviewLoads, traceCount) >= 0))
+                (traceCount is 11 or 66 || Array.IndexOf(PreviewLoads, traceCount) >= 0))
                 StartCoroutine(TracePreview(traceCount, args[trace + 2], Array.IndexOf(args, "-fleet-preview-trace-hud") >= 0,
                     Array.IndexOf(args, "-fleet-preview-trace-unattended") >= 0));
+            else if (soak >= 0 && soak + 2 < args.Length &&
+                args[soak + 1] is "historical" or "heavy" or "repeat" or "interactive")
+                StartCoroutine(SoakPreview(args[soak + 1], args[soak + 2]));
         }
 
         private IEnumerator VerifyPreview(string directory)

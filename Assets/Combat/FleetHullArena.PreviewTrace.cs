@@ -136,6 +136,8 @@ namespace FleetSurvival.Combat
             previewScenario = count == 11 ? 1 : 5;
             previewLoad = count;
             LoadPreviewRecipe();
+            if (count == 66)
+                previewDraft = HeavySoakDraft();
             if (!LaunchPreview())
             {
                 Debug.LogError(previewMessage);
