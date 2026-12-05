@@ -153,18 +153,24 @@ namespace FleetSurvival.Ballistics
 
         internal void Steer(ref Projectile shot, in Body target)
         {
-            var settings = Launch.Parameters;
-            double speed = math.length(shot.Velocity);
-            double acceleration = settings.Acceleration * ContinuousContact.Step;
+            var targetVelocity = (target.End - target.Start) / ContinuousContact.Step;
+            shot.Velocity = SteeredVelocity(Launch.Parameters, Direction, shot.Velocity, target.Start - shot.Position,
+                targetVelocity, shot.Lifetime, Path, ContinuousContact.Step, out var direction);
+            Direction = direction;
+        }
+
+        internal static double3 SteeredVelocity(in GuidedParameters settings, double3 direction, double3 velocity,
+            double3 offset, double3 targetVelocity, double lifetime, double path, double seconds, out double3 nextDirection)
+        {
+            double speed = math.length(velocity);
+            double acceleration = settings.Acceleration * seconds;
             double nextSpeed = speed > settings.MaxSpeed
                 ? Math.Max(settings.MaxSpeed, speed - acceleration)
                 : Math.Min(settings.MaxSpeed, speed + acceleration);
-            var offset = target.Start - shot.Position;
-            var targetVelocity = (target.End - target.Start) / ContinuousContact.Step;
-            var desired = Aim(offset, targetVelocity, nextSpeed, Math.Min(shot.Lifetime,
-                (settings.MaxPath - Path) / nextSpeed), Direction);
-            Direction = RotateTowards(Direction, desired, math.radians((double)settings.TurnRate) * ContinuousContact.Step);
-            shot.Velocity = Direction * nextSpeed;
+            var desired = Aim(offset, targetVelocity, nextSpeed, Math.Min(lifetime,
+                (settings.MaxPath - path) / nextSpeed), direction);
+            nextDirection = RotateTowards(direction, desired, math.radians((double)settings.TurnRate) * seconds);
+            return nextDirection * nextSpeed;
         }
 
         private static double3 Aim(double3 offset, double3 targetVelocity, double speed, double horizon, double3 fallback)

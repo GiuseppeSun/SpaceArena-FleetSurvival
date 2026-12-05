@@ -43,6 +43,7 @@
 | FS-P3-B9 — модульное оснащение, соседство и условные эффекты | ACCEPTED владельцем 04.12.2026. Чистый A3 объединённой ревизии подтвердил каталоги, 671/671 проектный тест, Windows x64 Mono Release и 11 запусков Player. [Интеграционный отчёт](Docs/Reports/FS-P3-B9-REPORT.md) |
 | FS-P3-B — боевые системы P3 | ACCEPTED. Этапы B1–B9 приняты, контрольная ревизия `9b140208a0090d398fd7a11a96c085b0179cd8f4`. [Сводный отчёт](Docs/Reports/FS-P3-B-CLOSURE-REPORT.md) |
 | FS-P3-C1 — профили ИИ, цели и отступление | ACCEPTED владельцем 04.12.2026. Слияние `c02ba252c20f8d92322470ed9e0b10a887be37b3` прошло A3 из чистого клона, 721/721 проектный тест и 16 запусков Windows x64 Mono Release. [Интеграционный отчёт](Docs/Reports/FS-P3-C1-REPORT.md#интеграционная-проверка) |
+| FS-P3-C2 — боевые манёвры, позиционный бой и уклонение | READY_FOR_REVIEW на `feature/p3-c2-combat-maneuvers`. Чистая сборка `4bd5e2e28960` прошла 756/756 проектных тестов и 27 запусков распакованного Player. [Отчёт и ручная проверка](Docs/Reports/FS-P3-C2-REPORT.md) |
 
 Unity 6000.3.28f1, URP 17.3.0, Input System 1.20.1, Unity Test Framework 1.6.0 и Windows x64 Mono. Сборка FS-CAM-001 запускает `CameraTestArena`. `TechnicalSmoke` используется инфраструктурными тестами. Сборка FS-P0-02 запускает `MovementTestArena` и включает обе прежние сцены.
 
