@@ -110,18 +110,20 @@ namespace FleetSurvival.Combat
         }
 
         internal bool TryGetMotionContext(InstanceId carrier, out P3AiBehavior behavior,
-            out P3AiRetreatReason retreatReason, out bool manual)
+            out P3AiRetreatReason retreatReason, out bool manual, out P3Order order)
         {
             if (states.TryGetValue(carrier.Value, out var state))
             {
                 behavior = state.Profile.Behavior;
                 retreatReason = state.RetreatReason;
                 manual = state.Battery.Piloted;
+                order = state.ActiveOrder;
                 return true;
             }
             behavior = default;
             retreatReason = default;
             manual = false;
+            order = default;
             return false;
         }
 
@@ -345,8 +347,10 @@ namespace FleetSurvival.Combat
             if (state.ActiveOrder.IsIndependentMovement)
                 return ChangeTask(step, source.Ship.Id, state, default, P3AiTargetSource.None, P3AiTargetReason.OrderCleared);
 
-            var zone = ProtectZone(state);
-            bool valid = Contact(state.Task.Target, out var current) && Eligible(state, current, zone);
+            var order = state.ActiveOrder;
+            bool protecting = order.Kind == P3OrderKind.Protect;
+            var zone = ProtectZone(order);
+            bool valid = Contact(state.Task.Target, out var current) && Eligible(state.Side, current, protecting, zone);
             bool cleared = state.Task.Source == P3AiTargetSource.ForcedAttack;
             bool lost = state.Task.Target.IsValid && !valid;
             if (lost)
@@ -366,7 +370,7 @@ namespace FleetSurvival.Combat
             Candidate best = default;
             foreach (var target in contacts)
             {
-                if (!Eligible(state, target, zone))
+                if (!Eligible(state.Side, target, protecting, zone))
                     continue;
                 metrics.StrategicCandidates++;
                 var score = Score(source, target, state);
@@ -525,12 +529,14 @@ namespace FleetSurvival.Combat
 
         private InstanceId ChooseLocal(in P3AiContact source, P3AiState state, P3Mount mount, InstallationCalibre calibre)
         {
-            var zone = ProtectZone(state);
+            var order = state.ActiveOrder;
+            bool protecting = order.Kind == P3OrderKind.Protect;
+            var zone = ProtectZone(order);
             var localSource = source;
             bool CanAim(in P3AiContact target) => P3AiGeometry.AvailableBarrels(localSource, target.Ship.Kinematics.Position,
                 mount, localSource.Ship.Kinematics.Orientation, respectRange: true) == mount.EquippedCount;
             if ((state.Task.Source == P3AiTargetSource.ForcedAttack || state.Loadout.Calibre == calibre) &&
-                Contact(state.Task.Target, out var main) && Eligible(state, main, zone))
+                Contact(state.Task.Target, out var main) && Eligible(state.Side, main, protecting, zone))
             {
                 metrics.LocalCandidates++;
                 if (CanAim(main))
@@ -540,7 +546,7 @@ namespace FleetSurvival.Combat
             Candidate best = default;
             foreach (var target in contacts)
             {
-                if (!Eligible(state, target, zone))
+                if (!Eligible(state.Side, target, protecting, zone))
                     continue;
                 metrics.LocalCandidates++;
                 var next = new Candidate(target.Ship.Id, P3AiProfile.CalibrePriority(target.Category, calibre),

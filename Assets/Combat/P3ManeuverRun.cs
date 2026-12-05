@@ -142,11 +142,10 @@ namespace FleetSurvival.Combat
             foreach (var state in states.Values)
             {
                 var id = state.Carrier;
-                if (!ai.TryGetMotionContext(id, out var behavior, out _, out bool manual) || manual ||
+                if (!ai.TryGetMotionContext(id, out var behavior, out _, out bool manual, out var order) || manual ||
                     !combat.TryGetLivingP3Target(id, out var snapshot))
                     continue;
-                bool stale = state.Priority == P3MotionPriority.Tactical && ai.TryGetIntent(id, out var intent) &&
-                    intent.Order != state.Order;
+                bool stale = state.Priority == P3MotionPriority.Tactical && order != state.Order;
                 var desired = state.Mode != P3AiMode.ManualOverride && state.Behavior == behavior && !stale
                     ? state.Applied : P3MotionIntent.Stop();
                 combat.ApplyManeuverCommand(id, P3ManeuverFlight.Command(desired, snapshot));
@@ -174,7 +173,7 @@ namespace FleetSurvival.Combat
 
             foreach (var body in bodies)
                 if (body.Class != P3ModuleCarrier.Base && ai.TryGetIntent(body.Id, out var intent) &&
-                    ai.TryGetMotionContext(body.Id, out var profile, out var retreat, out bool manual))
+                    ai.TryGetMotionContext(body.Id, out var profile, out var retreat, out bool manual, out _))
                     Update(body, intent, profile, retreat, manual, tick);
 
             foreach (var entry in states)
@@ -202,8 +201,12 @@ namespace FleetSurvival.Combat
             var anchor = aiIntent.Order.Kind is P3OrderKind.Follow or P3OrderKind.Protect &&
                 bodyIndices.TryGetValue(aiIntent.Order.Target, out int anchorIndex) ? bodies[anchorIndex] : (P3NavigationHull?)null;
             var mode = manual ? P3AiMode.ManualOverride : aiIntent.Mode;
-            bool controllerReset = added || state.Profile != aiIntent.Profile || state.Behavior != behavior || state.Mode != mode;
-            bool taskReset = state.Order != aiIntent.Order || state.Target != targetId;
+            bool targetChanged = state.Target != targetId;
+            bool automaticCombat = state.Order.Id == 0 && aiIntent.Order.Id == 0;
+            // The original C2 transition applies to default targeting, including during retreat.
+            bool controllerReset = added || state.Profile != aiIntent.Profile || state.Behavior != behavior ||
+                state.Mode != mode || automaticCombat && targetChanged;
+            bool taskReset = state.Order != aiIntent.Order || targetChanged;
             bool reset = controllerReset || taskReset && mode == P3AiMode.Combat;
             bool plan = tick >= state.NextPlan || reset || state.Threat.IsValid && !threats.Active(state.Threat) ||
                 state.Obstacle.IsValid && !bodyIndices.ContainsKey(state.Obstacle);

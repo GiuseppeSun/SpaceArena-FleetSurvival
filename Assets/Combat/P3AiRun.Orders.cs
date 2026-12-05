@@ -285,12 +285,12 @@ namespace FleetSurvival.Combat
                 : P3OrderEventKind.Suspended, orders.Active, orders.Active);
         }
 
-        private Vector3? ProtectZone(P3AiState state) =>
-            state.ActiveOrder.Kind == P3OrderKind.Protect && Contact(state.ActiveOrder.Target, out var guarded)
+        private Vector3? ProtectZone(in P3Order order) =>
+            order.Kind == P3OrderKind.Protect && Contact(order.Target, out var guarded)
                 ? guarded.Ship.Kinematics.Position : null;
 
-        private static bool Eligible(P3AiState state, in P3AiContact contact, Vector3? protectZone) =>
-            contact.Ship.Side != state.Side && (state.ActiveOrder.Kind != P3OrderKind.Protect ||
+        private static bool Eligible(ShipSide side, in P3AiContact contact, bool protecting, Vector3? protectZone) =>
+            contact.Ship.Side != side && (!protecting ||
                 protectZone is Vector3 position && P3AiGeometry.Distance(position, contact.Ship.Kinematics.Position) <= ProtectRadius);
 
         private void RecordOrder(int tick, InstanceId carrier, P3OrderQueue orders, P3OrderEventKind kind,
