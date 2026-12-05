@@ -18,12 +18,15 @@ namespace FleetSurvival.Combat
         {
             internal readonly Projectile Shot;
             internal readonly float Start, Length;
+            internal readonly Vector3 Position, Travel;
 
             internal PathLeg(in Projectile shot, float start, float length)
             {
                 Shot = shot;
                 Start = start;
                 Length = length;
+                Position = ToVector(shot.Position);
+                Travel = ToVector(shot.Velocity) * length;
             }
         }
 
@@ -296,7 +299,7 @@ namespace FleetSurvival.Combat
         {
             metrics.FuseQueries++;
             if (exhaustive)
-                return ScanFuse(index, own, out _, ref metrics);
+                return ScanFuse(index, own, out _, ref metrics, exhaustive: true);
 
             var cached = fuses[index];
             if (!cached.Computed)
@@ -316,17 +319,25 @@ namespace FleetSurvival.Combat
             return cached.WithoutFirstBody.Value;
         }
 
-        private float ScanFuse(int index, InstanceId excluded, out InstanceId firstBody, ref P3ManeuverMetrics metrics)
+        private float ScanFuse(int index, InstanceId excluded, out InstanceId firstBody, ref P3ManeuverMetrics metrics,
+            bool exhaustive = false)
         {
             metrics.FuseScans++;
             var threat = threats[index];
             float first = float.PositiveInfinity;
             firstBody = default;
             var path = paths[index];
+            float proximity = threat.Guided.Value.Launch.Parameters.ProximityRadius;
             for (int bodyIndex = 0; bodyIndex < hulls.Count; bodyIndex++)
             {
                 var body = hulls[bodyIndex];
                 if (body.Id == excluded || body.Id == threat.Shot.Source)
+                    continue;
+                bool direct = ProjectileRun.CanContactP3(threat.Shot, body.Id, body.Ship.Side,
+                    body.Class <= P3ModuleCarrier.C ? ShipContactClass.Small : ShipContactClass.Large,
+                    body.Class == P3ModuleCarrier.Base);
+                float radius = body.Ship.Side != threat.Shot.Side ? proximity : 0f;
+                if (!exhaustive && !direct && radius <= 0)
                     continue;
                 var (min, max) = hullSweeps[bodyIndex];
                 if (min.x > threat.Max.x || max.x < threat.Min.x || min.y > threat.Max.y || max.y < threat.Min.y ||
@@ -337,8 +348,7 @@ namespace FleetSurvival.Combat
                     var leg = legs[i];
                     if (leg.Start >= first)
                         break;
-                    if (!TryBoxAt(body, leg, default, controlled: false,
-                        threat.Guided.Value.Launch.Parameters.ProximityRadius, out var box))
+                    if (!TryBoxAt(body, leg, default, controlled: false, proximity, out var box))
                         continue;
                     metrics.Exact++;
                     metrics.FuseExact++;
@@ -374,11 +384,11 @@ namespace FleetSurvival.Combat
             {
                 var hazard = threats[probe.Threat];
                 var path = paths[probe.Threat];
+                var parameters = hazard.Guided?.Launch.Parameters;
+                float reach = parameters.HasValue ? Mathf.Max(parameters.Value.BlastRadius, parameters.Value.ProximityRadius) : 0f;
                 for (int i = path.Start; i < path.Start + path.Count; i++)
                 {
                     var leg = legs[i];
-                    var parameters = hazard.Guided?.Launch.Parameters;
-                    float reach = parameters.HasValue ? Mathf.Max(parameters.Value.BlastRadius, parameters.Value.ProximityRadius) : 0f;
                     if (!TryBoxAt(own, leg, intent, controlled: true, reach, out var body))
                     {
                         if (probe.OtherFuse <= leg.Start + leg.Length)
@@ -451,8 +461,8 @@ namespace FleetSurvival.Combat
             float endTime = leg.Start + leg.Length;
             var start = controlled ? P3ManeuverFlight.Travel(hull.Ship, motion, leg.Start) : pose.LinearVelocity * leg.Start;
             var end = controlled ? P3ManeuverFlight.Travel(hull.Ship, motion, endTime) : pose.LinearVelocity * endTime;
-            var relative = ToVector(leg.Shot.Position) - pose.Position;
-            var sweptEnd = relative + ToVector(leg.Shot.Velocity) * leg.Length;
+            var relative = leg.Position - pose.Position;
+            var sweptEnd = relative + leg.Travel;
             if (!P3ManeuverFlight.SweptRadius(relative - start, sweptEnd - end, hull.Radius + reach + 0.01f))
             {
                 box = default;

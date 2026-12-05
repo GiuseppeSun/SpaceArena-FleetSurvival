@@ -445,18 +445,25 @@ namespace FleetSurvival.Ballistics
             => SkipsAlly(shot.Side, shot.Origin, body, policy);
 
         internal static bool CanContactP3(in Projectile shot, in Body body) =>
-            shot.Source != body.Id && !SkipsAlly(shot, body, ContactPolicy.Ordinary);
+            CanContactP3(shot, body.Id, body.Side, body.ShipClass, body.IsBox);
+
+        internal static bool CanContactP3(in Projectile shot, InstanceId id, ShipSide side, ShipContactClass shipClass, bool isBox) =>
+            shot.Source != id && !SkipsAlly(shot.Side, shot.Origin, side, shipClass, isBox, ContactPolicy.Ordinary);
 
         internal static bool CanDamageP3Direct(in Projectile shot, in Body body) =>
             CanContactP3(shot, body) && !BlocksShot(shot, body, ContactPolicy.Ordinary);
 
-        private static bool SkipsAlly(ShipSide side, ShotOrigin origin, in Body body, ContactPolicy policy)
+        private static bool SkipsAlly(ShipSide side, ShotOrigin origin, in Body body, ContactPolicy policy) =>
+            SkipsAlly(side, origin, body.Side, body.ShipClass, body.IsBox, policy);
+
+        private static bool SkipsAlly(ShipSide side, ShotOrigin origin, ShipSide bodySide, ShipContactClass shipClass,
+            bool isBox, ContactPolicy policy)
         {
-            if (body.IsBox || body.Side != side)
+            if (isBox || bodySide != side)
                 return false;
             return policy == ContactPolicy.EnemiesOnly
                 || (policy == ContactPolicy.Ordinary && origin != ShotOrigin.Manual
-                    && (origin != ShotOrigin.Automatic || body.ShipClass == ShipContactClass.Small));
+                    && (origin != ShotOrigin.Automatic || shipClass == ShipContactClass.Small));
         }
 
         private static bool BlocksShot(in Projectile shot, in Body body, ContactPolicy policy)
