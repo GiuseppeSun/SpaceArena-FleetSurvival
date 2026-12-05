@@ -49,6 +49,8 @@ namespace FleetSurvival.Combat
                 return;
             if (pilot != null)
             {
+                if (!focused)
+                    previewPanelSteps = 0;
                 pilot.SetFocus(focused);
                 return;
             }
@@ -64,6 +66,7 @@ namespace FleetSurvival.Combat
             fireHeld = false;
             if (pilot != null)
             {
+                previewPanelSteps = 0;
                 pilot.SetPaused(!run.Movement.Paused);
                 return;
             }

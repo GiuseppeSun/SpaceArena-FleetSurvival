@@ -158,9 +158,25 @@ namespace FleetSurvival.Combat
         private void StepFromPanel(int ticks)
         {
             if (previewBattle != null)
+            {
                 previewPanelSteps = ticks;
+                PauseDiagnostics();
+            }
             else
                 StepGuided(ticks);
+        }
+
+        private void AdvancePreviewPanelSteps()
+        {
+            long start = System.Diagnostics.Stopwatch.GetTimestamp();
+            for (int step = 0; step < PreviewMaximumStepsPerFrame && previewPanelSteps > 0 &&
+                previewBattle.Result == P3PreviewResult.Running; step++)
+            {
+                StepGuided(1);
+                previewPanelSteps--;
+                if (System.Diagnostics.Stopwatch.GetTimestamp() - start >= PreviewFrameBudget)
+                    break;
+            }
         }
 
         private void AdvancePreviewFrame() =>

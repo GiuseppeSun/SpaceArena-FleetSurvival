@@ -343,11 +343,7 @@ namespace FleetSurvival.Combat
             }
 
             if (previewPanelSteps > 0)
-            {
-                int steps = previewPanelSteps;
-                previewPanelSteps = 0;
-                StepGuided(steps);
-            }
+                AdvancePreviewPanelSteps();
             if (previewTrace != null)
                 AdvanceTracedPreviewFrame();
             else if (previewBattle != null)
