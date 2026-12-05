@@ -73,9 +73,17 @@ namespace FleetSurvival.Combat
             int aiDemo = Array.IndexOf(args, "-fleet-c1-demo");
             int maneuverDemo = Array.IndexOf(args, "-fleet-c2-demo");
             int orderDemo = Array.IndexOf(args, "-fleet-c3-demo");
+            int groupDemo = Array.IndexOf(args, "-fleet-c4-demo");
             if (P3ManeuverBenchmark.TryStart(this, args))
                 return;
-            if (orderDemo >= 0)
+            if (groupDemo >= 0)
+            {
+                StartGroupDemo(groupDemo + 1 < args.Length ? args[groupDemo + 1] : "formation");
+                int screenshot = Array.IndexOf(args, "-fleet-c4-screenshot");
+                if (screenshot >= 0 && screenshot + 1 < args.Length)
+                    StartCoroutine(CaptureAiScreenshot(args[screenshot + 1]));
+            }
+            else if (orderDemo >= 0)
             {
                 StartOrderDemo(orderDemo + 1 < args.Length ? args[orderDemo + 1] : "queue");
                 int screenshot = Array.IndexOf(args, "-fleet-c3-screenshot");
@@ -113,6 +121,8 @@ namespace FleetSurvival.Combat
             DisposeWeapons();
             showOrders = false;
             currentOrderDemo = null;
+            showGroups = false;
+            currentGroupDemo = null;
             showAi = showManeuvers = false;
             ResetBallisticsMarkers();
             ResetGuidedMarkers();
@@ -171,23 +181,9 @@ namespace FleetSurvival.Combat
                     pose = AiDemoPose(i, aiDemo);
                 if (maneuvers != null)
                     pose = maneuvers[i].Pose;
-                var motor = hull.Spawn(run, pose, maneuvers != null ? maneuvers[i].Side : aiDemo != null ? AiDemoSide(i, aiDemo) : guided ? GuidedSide(i)
-                    : ballistics ? DiagnosticSide(i) : modules && i == ModuleEnemy ? ShipSide.Enemy : ShipSide.Player);
-                position = pose.Position;
-                var model = new GameObject(hull.Configuration.Hull.DisplayName);
-                model.transform.SetParent(transform, false);
-                model.transform.position = position;
-                Render(model.transform, Silhouette(size, hull.Class), Colours[(int)hull.Class]);
-                AddBowMark(model.transform, size);
-                foreach (var mount in hull.Installations)
-                    AddMark(model.transform, mount.Position, mount.Orientation, size.y * 0.12f,
-                        mount.Kind == InstallationKind.Gimbal ? new Color(1f, 0.63f, 0.13f) : new Color(0.2f, 1f, 1f));
-
-                var target = model.AddComponent<CameraTarget>();
-                target.SetLocalBounds(new Bounds(Vector3.zero, size));
-                var entry = new Entry(hull, motor, target);
-                InitializeWeapons(entry);
-                ships.Add(entry);
+                SpawnDiagnosticHull(hull, pose, maneuvers != null ? maneuvers[i].Side : aiDemo != null ?
+                    AiDemoSide(i, aiDemo) : guided ? GuidedSide(i) : ballistics ? DiagnosticSide(i) :
+                    modules && i == ModuleEnemy ? ShipSide.Enemy : ShipSide.Player);
             }
             Select(guided ? guidedShooter : ballistics ? diagnosticShooter : 0);
             if (ballistics)
@@ -197,6 +193,26 @@ namespace FleetSurvival.Combat
             if (modules)
                 ArmModuleScenario();
             Overview();
+        }
+
+        private Entry SpawnDiagnosticHull(FleetHull hull, in ShipKinematics pose, ShipSide side)
+        {
+            var size = hull.Flight.Size;
+            var motor = hull.Spawn(run, pose, side);
+            var model = new GameObject(hull.Configuration.Hull.DisplayName);
+            model.transform.SetParent(transform, false);
+            model.transform.SetPositionAndRotation(pose.Position, pose.Orientation);
+            Render(model.transform, Silhouette(size, hull.Class), Colours[(int)hull.Class]);
+            AddBowMark(model.transform, size);
+            foreach (var mount in hull.Installations)
+                AddMark(model.transform, mount.Position, mount.Orientation, size.y * 0.12f,
+                    mount.Kind == InstallationKind.Gimbal ? new Color(1f, 0.63f, 0.13f) : new Color(0.2f, 1f, 1f));
+            var target = model.AddComponent<CameraTarget>();
+            target.SetLocalBounds(new Bounds(Vector3.zero, size));
+            var entry = new Entry(hull, motor, target);
+            InitializeWeapons(entry);
+            ships.Add(entry);
+            return entry;
         }
 
         private void Select(int index)
@@ -228,7 +244,9 @@ namespace FleetSurvival.Combat
         {
             observer.enabled = false;
             view.orthographic = true;
-            if (showOrders)
+            if (showGroups)
+                FrameGroups();
+            else if (showOrders)
                 FrameOrders();
             else if (showManeuvers)
                 FrameManeuvers();
@@ -254,8 +272,8 @@ namespace FleetSurvival.Combat
             var keyboard = Keyboard.current;
             if (keyboard != null)
             {
-                if (keyboard.rKey.wasPressedThisFrame && (!showOrders || GUIUtility.keyboardControl == 0))
-                    ResetOrderDemo();
+                if (keyboard.rKey.wasPressedThisFrame && (!(showOrders || showGroups) || GUIUtility.keyboardControl == 0))
+                    ResetDiagnosticScenario();
                 if (keyboard.spaceKey.wasPressedThisFrame)
                     TogglePause();
                 if (keyboard.tabKey.wasPressedThisFrame)
@@ -286,7 +304,7 @@ namespace FleetSurvival.Combat
                 if (ship.Motor.Snapshot.Resources.LifeStatus == ShipLifeStatus.Destroyed && ship.View.gameObject.activeSelf)
                     ship.View.gameObject.SetActive(false);
             }
-            if (overview && !showManeuvers && !showOrders)
+            if (overview && !showManeuvers && !showOrders && !showGroups)
                 view.orthographicSize = armedGuidedShooter >= 0 ? guidedOverviewSize
                     : moduleScenario ? Mathf.Max(1550, 3600 / view.aspect)
                     : weaponRun.Ai != null ? AiOverviewSize : Mathf.Max(1290, 1130 / view.aspect);
@@ -298,13 +316,23 @@ namespace FleetSurvival.Combat
                 return;
             GUILayout.BeginArea(new Rect(16, 16, Screen.width - 32, 52), GUI.skin.box);
             GUILayout.BeginHorizontal();
-            for (int i = 0; i < ships.Count; i++)
+            if (weaponRun.Ai?.FleetGroups != null && ships.Count > 10)
             {
-                GUI.color = Colours[(int)ships[i].Hull.Class];
-                var name = currentAiDemo == "concentration" && weaponRun.Ai != null
-                    ? $"#{ships[i].Motor.Snapshot.Id.Value}" : ships[i].View.Identifier;
-                if (GUILayout.Button(name))
-                    Select(i);
+                var name = $"#{ships[selected].Motor.Snapshot.Id.Value} {ships[selected].View.Identifier}";
+                int next = Cycle("Корабль", selected, ships.Count, name);
+                if (next != selected)
+                    Select(next);
+            }
+            else
+            {
+                for (int i = 0; i < ships.Count; i++)
+                {
+                    GUI.color = Colours[(int)ships[i].Hull.Class];
+                    var name = currentAiDemo == "concentration" && weaponRun.Ai != null
+                        ? $"#{ships[i].Motor.Snapshot.Id.Value}" : ships[i].View.Identifier;
+                    if (GUILayout.Button(name))
+                        Select(i);
+                }
             }
             GUI.color = Color.white;
             if (GUILayout.Button("Масштаб"))
@@ -313,6 +341,7 @@ namespace FleetSurvival.Combat
                 TogglePause();
             if (GUILayout.Button(showWeapons ? "Ресурсы" : "Вооружение"))
             {
+                showGroups = false;
                 showOrders = false;
                 showManeuvers = false;
                 showAi = false;
@@ -325,6 +354,7 @@ namespace FleetSurvival.Combat
             }
             if (GUILayout.Button("Баллистика"))
             {
+                showGroups = false;
                 showOrders = false;
                 showManeuvers = false;
                 showAi = false;
@@ -336,6 +366,7 @@ namespace FleetSurvival.Combat
             }
             if (GUILayout.Button("Ракеты / торпеды"))
             {
+                showGroups = false;
                 showOrders = false;
                 showManeuvers = false;
                 showAi = false;
@@ -347,6 +378,7 @@ namespace FleetSurvival.Combat
             }
             if (GUILayout.Button("ПРО / ремонт"))
             {
+                showGroups = false;
                 showOrders = false;
                 showManeuvers = false;
                 showAi = false;
@@ -357,6 +389,7 @@ namespace FleetSurvival.Combat
             }
             if (GUILayout.Button("Лучи / серии"))
             {
+                showGroups = false;
                 showOrders = false;
                 showManeuvers = false;
                 showAi = false;
@@ -366,6 +399,7 @@ namespace FleetSurvival.Combat
             }
             if (GUILayout.Button("Модульное оснащение"))
             {
+                showGroups = false;
                 showOrders = false;
                 showManeuvers = false;
                 showAi = false;
@@ -376,6 +410,7 @@ namespace FleetSurvival.Combat
             }
             if (GUILayout.Button("ИИ / цели"))
             {
+                showGroups = false;
                 showOrders = false;
                 showManeuvers = false;
                 showAi = !showAi;
@@ -385,6 +420,7 @@ namespace FleetSurvival.Combat
             }
             if (GUILayout.Button("Манёвры"))
             {
+                showGroups = false;
                 showOrders = false;
                 if (weaponRun.Maneuvers == null)
                     StartManeuverDemo("attack-run");
@@ -396,6 +432,7 @@ namespace FleetSurvival.Combat
             }
             if (GUILayout.Button("Приказы"))
             {
+                showGroups = false;
                 if (weaponRun.Maneuvers == null)
                     StartOrderDemo("queue");
                 else
@@ -406,6 +443,8 @@ namespace FleetSurvival.Combat
                         Overview();
                 }
             }
+            if (GUILayout.Button("Группы"))
+                OpenGroups();
             bool reset = GUILayout.Button("Сброс");
             GUILayout.EndHorizontal();
             var ship = ships[selected];
@@ -419,11 +458,13 @@ namespace FleetSurvival.Combat
             GUILayout.EndArea();
             if (reset)
             {
-                ResetOrderDemo();
+                ResetDiagnosticScenario();
                 return;
             }
 
-            if (showOrders)
+            if (showGroups)
+                DrawGroups();
+            else if (showOrders)
                 DrawOrders();
             else if (showManeuvers)
                 DrawManeuvers();

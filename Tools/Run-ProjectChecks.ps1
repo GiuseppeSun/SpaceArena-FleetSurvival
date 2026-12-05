@@ -155,7 +155,7 @@ try {
             $unityArgs += @('-quit', '-executeMethod', 'FleetSurvival.Editor.GunWindowsBuild.ValidateCatalogs')
         } elseif ($stage -eq 'Build') {
             $player = Join-Path $run 'Windows-x64/FleetSurvival.exe'
-            $unityArgs += @('-quit', '-executeMethod', 'FleetSurvival.Editor.GunWindowsBuild.BuildP3C3',
+            $unityArgs += @('-quit', '-executeMethod', 'FleetSurvival.Editor.GunWindowsBuild.BuildP3C4',
                 '-fleet-build-output', $player)
         } else {
             $details.xml = Join-Path $run "$stage.xml"
