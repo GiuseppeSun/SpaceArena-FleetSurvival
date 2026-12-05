@@ -40,7 +40,8 @@ namespace FleetSurvival.Combat
                 string shape = groupCount == null ? null : Read(args, "-fleet-c4-shape") ?? "mixed";
                 if (shape is not (null or "small" or "mixed" or "large" or "reserves" or "detached" or "churn"))
                     throw new ArgumentOutOfRangeException(nameof(args), "Unknown C4 group layout.");
-                host.StartCoroutine(Record(name, ships, ticks, Read(args, "-fleet-c2-results"), orderCount != null, churn, shape));
+                bool piloting = Array.IndexOf(args, "-fleet-c5-bench-manual") >= 0;
+                host.StartCoroutine(Record(name, ships, ticks, Read(args, "-fleet-c2-results"), orderCount != null, churn, shape, piloting));
             }
             catch (Exception exception)
             {
@@ -50,7 +51,7 @@ namespace FleetSurvival.Combat
             return true;
         }
 
-        private static IEnumerator Record(string name, int count, int ticks, string output, bool orders, bool churn, string shape)
+        private static IEnumerator Record(string name, int count, int ticks, string output, bool orders, bool churn, string shape, bool piloting)
         {
             using var frameBytes = ProfilerRecorder.StartNew(ProfilerCategory.Memory, "GC Allocated In Frame", 4);
             using var frameCount = ProfilerRecorder.StartNew(ProfilerCategory.Memory, "GC Allocation In Frame Count", 4);
@@ -59,7 +60,7 @@ namespace FleetSurvival.Combat
             string report = null;
             try
             {
-                report = Run(name, count, ticks, output != null, orders, churn, shape);
+                report = Run(name, count, ticks, output != null, orders, churn, shape, piloting);
             }
             catch (Exception exception)
             {
@@ -98,7 +99,7 @@ namespace FleetSurvival.Combat
             return index >= 0 && index + 1 < args.Length ? args[index + 1] : null;
         }
 
-        private static string Run(string name, int count, int ticks, bool includeSamples, bool orders, bool churn, string shape)
+        private static string Run(string name, int count, int ticks, bool includeSamples, bool orders, bool churn, string shape, bool piloting)
         {
             const int seed = 41;
             using var combat = new CombatRun();
@@ -166,6 +167,10 @@ namespace FleetSurvival.Combat
 
             var groups = shape == null ? null : ai.EnableFleetGroups();
             var groupIds = groups == null ? null : ConfigureGroups(shape, groups, ai, combat, motors);
+            using var pilot = piloting ? new P3PilotRun(combat, ai, maneuvers) : null;
+            using var pilotSamples = piloting ? new P3PilotMeasurements(ticks * 3) : null;
+            if (pilot != null)
+                pilot.Measurements = pilotSamples;
             if (shape == "reserves")
                 combat.AdvanceStep();
             int aliveAtStart = groups?.MemberCount ?? count;
@@ -180,6 +185,14 @@ namespace FleetSurvival.Combat
             {
                 if (name == "ordnance" && i % 30 == 0)
                     LaunchWorkload(motors, weapons.Flights);
+                if (pilot != null)
+                {
+                    if (i % 7 == 0)
+                        pilot.RequestPilot(motors[(i / 7 * 2) % count].Snapshot.Id);
+                    using (pilot.Measurements.Begin(P3PilotMetric.Input))
+                        pilot.Sample(PilotButtons.Forward | (i % 2 == 0 ? PilotButtons.Fire : PilotButtons.Left),
+                            0, Vector2.zero, 900);
+                }
                 long bytesBefore = allocated.Valid ? allocated.CurrentValue : -1;
                 long eventsBefore = allocations.Valid ? allocations.CurrentValue : -1;
                 long mutationTime = 0;
@@ -286,6 +299,8 @@ namespace FleetSurvival.Combat
                     message.AppendLine();
                 }
             }
+            if (pilot != null)
+                message.Append(pilot.Measurements.Results());
             return message.ToString();
         }
 

@@ -276,8 +276,13 @@ namespace FleetSurvival.Combat
             bool manual = GUILayout.Toggle(entry.Battery.Piloted, "Ручное управление");
             if (manual != entry.Battery.Piloted)
             {
-                ai.SetManualOverride(ship.Id, manual);
-                entry.Motor.Command = default;
+                if (pilot != null)
+                    TogglePilot(entry);
+                else
+                {
+                    ai.SetManualOverride(ship.Id, manual);
+                    entry.Motor.Command = default;
+                }
             }
             GUILayout.EndHorizontal();
 

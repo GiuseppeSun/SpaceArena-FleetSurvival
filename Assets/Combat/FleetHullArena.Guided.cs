@@ -303,7 +303,7 @@ namespace FleetSurvival.Combat
             if (GUILayout.Button(mount.LockedTarget.IsValid ? "Снять захват" : "Захватить цель"))
                 mount.LockedTarget = mount.LockedTarget.IsValid ? default : ships[armedGuidedTarget].Motor.Snapshot.Id;
             guidedManual = GUILayout.Toggle(guidedManual, "Ручной спуск");
-            if (GUILayout.Button("Пуск"))
+            if (pilot == null && GUILayout.Button("Пуск"))
             {
                 var battery = ships[armedGuidedShooter].Battery;
                 battery.Piloted = guidedManual;
@@ -358,6 +358,9 @@ namespace FleetSurvival.Combat
 
         private void StepGuided(int ticks)
         {
+            if (pilot is { Focused: false })
+                return;
+            pilot?.SetInterfaceCapture(true);
             run.Movement.Paused = false;
             try
             {

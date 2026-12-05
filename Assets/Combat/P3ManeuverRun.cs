@@ -136,6 +136,14 @@ namespace FleetSurvival.Combat
         internal void CopyThreatPath(in P3ManeuverSnapshot state, List<Vector3> destination) =>
             threats.CopyPath(state.Threat, state.ThreatTime, destination);
 
+        internal void PrepareReleasedPilot(InstanceId carrier, int tick)
+        {
+            if (!bodyIndices.TryGetValue(carrier, out int index) || !ai.TryGetIntent(carrier, out var intent) ||
+                !ai.TryGetMotionContext(carrier, out var behavior, out var retreat, out bool manual, out _) || manual)
+                return;
+            Update(bodies[index], intent, behavior, retreat, manual, tick);
+        }
+
         private void Apply(int tick)
         {
             long start = Stopwatch.GetTimestamp();

@@ -74,9 +74,25 @@ namespace FleetSurvival.Combat
             int maneuverDemo = Array.IndexOf(args, "-fleet-c2-demo");
             int orderDemo = Array.IndexOf(args, "-fleet-c3-demo");
             int groupDemo = Array.IndexOf(args, "-fleet-c4-demo");
+            int pilotDemo = Array.IndexOf(args, "-fleet-c5-demo");
             if (P3ManeuverBenchmark.TryStart(this, args))
                 return;
-            if (groupDemo >= 0)
+            if (pilotDemo >= 0)
+            {
+                StartPilotDemo(pilotDemo + 1 < args.Length ? args[pilotDemo + 1] : "flight");
+                int screenshot = Array.IndexOf(args, "-fleet-c5-screenshot");
+                if (screenshot >= 0 && screenshot + 1 < args.Length)
+                    StartCoroutine(CaptureAiScreenshot(args[screenshot + 1]));
+                int profile = Array.IndexOf(args, "-fleet-c5-visual-profile");
+                if (profile >= 0 && profile + 1 < args.Length)
+                    StartCoroutine(RecordPilotVisuals(args[profile + 1]));
+                else if (currentPilotDemo == "mixed" && Array.IndexOf(args, "-fleet-c5-verify") >= 0)
+                {
+                    pilot.SetPaused(true);
+                    StartCoroutine(VerifyPilotMixed());
+                }
+            }
+            else if (groupDemo >= 0)
             {
                 StartGroupDemo(groupDemo + 1 < args.Length ? args[groupDemo + 1] : "formation");
                 int screenshot = Array.IndexOf(args, "-fleet-c4-screenshot");
@@ -118,6 +134,7 @@ namespace FleetSurvival.Combat
         private void ResetFleet(bool ballistics = false, bool guided = false, bool modules = false, string aiDemo = null,
             P3ManeuverFixture[] maneuvers = null)
         {
+            DisposePilot();
             DisposeWeapons();
             showOrders = false;
             currentOrderDemo = null;
@@ -219,13 +236,18 @@ namespace FleetSurvival.Combat
         {
             if (ships.Count == 0)
                 return;
-            if (weaponRun.Ai == null && index != selected && selected < ships.Count)
-                ships[selected].Battery.Piloted = false;
-            weaponRun.CancelManual();
+            if (pilot != null && !pilot.Select(ships[index].Motor.Snapshot.Id))
+                return;
+            if (pilot == null)
+            {
+                if (weaponRun.Ai == null && index != selected && selected < ships.Count)
+                    ships[selected].Battery.Piloted = false;
+                weaponRun.CancelManual();
+                var previous = ships[selected % ships.Count];
+                if (weaponRun.Maneuvers == null || previous.Battery.Piloted)
+                    previous.Motor.Command = default;
+            }
             ResetWeaponPanel();
-            var previous = ships[selected % ships.Count];
-            if (weaponRun.Maneuvers == null || previous.Battery.Piloted)
-                previous.Motor.Command = default;
             selected = index;
             heading = null;
             resourceMessage = "";
@@ -233,6 +255,8 @@ namespace FleetSurvival.Combat
             maxHull = profile.MaxHullHP.ToString("G9");
             maxShield = profile.MaxShieldF.ToString("G9");
             maxEnergy = profile.MaxWeaponEnergyMJ.ToString("G9");
+            if (pilot != null)
+                return;
             observer.SetTarget(ships[selected].View);
             view.orthographic = false;
             observer.enabled = true;
@@ -242,6 +266,11 @@ namespace FleetSurvival.Combat
 
         private void Overview()
         {
+            if (pilot != null)
+            {
+                pilot.Tactical();
+                return;
+            }
             observer.enabled = false;
             view.orthographic = true;
             if (showGroups)
@@ -270,7 +299,9 @@ namespace FleetSurvival.Combat
             if (ships.Count == 0)
                 return;
             var keyboard = Keyboard.current;
-            if (keyboard != null)
+            if (pilot != null)
+                UpdatePilotInput(keyboard);
+            else if (keyboard != null)
             {
                 if (keyboard.rKey.wasPressedThisFrame && (!(showOrders || showGroups) || GUIUtility.keyboardControl == 0))
                     ResetDiagnosticScenario();
@@ -304,6 +335,8 @@ namespace FleetSurvival.Combat
                 if (ship.Motor.Snapshot.Resources.LifeStatus == ShipLifeStatus.Destroyed && ship.View.gameObject.activeSelf)
                     ship.View.gameObject.SetActive(false);
             }
+            if (pilot != null)
+                RenderPilotCamera();
             if (overview && !showManeuvers && !showOrders && !showGroups)
                 view.orthographicSize = armedGuidedShooter >= 0 ? guidedOverviewSize
                     : moduleScenario ? Mathf.Max(1550, 3600 / view.aspect)
@@ -314,14 +347,24 @@ namespace FleetSurvival.Combat
         {
             if (ships.Count == 0)
                 return;
+            if (pilot is { InputActive: true })
+            {
+                DrawPilotHud();
+                return;
+            }
             GUILayout.BeginArea(new Rect(16, 16, Screen.width - 32, 52), GUI.skin.box);
             GUILayout.BeginHorizontal();
-            if (weaponRun.Ai?.FleetGroups != null && ships.Count > 10)
+            if (pilot != null || weaponRun.Ai?.FleetGroups != null && ships.Count > 10)
             {
                 var name = $"#{ships[selected].Motor.Snapshot.Id.Value} {ships[selected].View.Identifier}";
                 int next = Cycle("Корабль", selected, ships.Count, name);
                 if (next != selected)
-                    Select(next);
+                {
+                    if (pilot != null)
+                        SelectNextPilotCarrier();
+                    else
+                        Select(next);
+                }
             }
             else
             {
@@ -337,6 +380,8 @@ namespace FleetSurvival.Combat
             GUI.color = Color.white;
             if (GUILayout.Button("Масштаб"))
                 Overview();
+            if (GUILayout.Button("Пилотирование"))
+                OpenPilotPanel();
             if (GUILayout.Button(run.Movement.Paused ? "Продолжить" : "Пауза"))
                 TogglePause();
             if (GUILayout.Button(showWeapons ? "Ресурсы" : "Вооружение"))
@@ -364,7 +409,7 @@ namespace FleetSurvival.Combat
                 showFire = false;
                 showEquipment = false;
             }
-            if (GUILayout.Button("Ракеты / торпеды"))
+            if (GUILayout.Button(pilot == null ? "Ракеты / торпеды" : "Ракеты"))
             {
                 showGroups = false;
                 showOrders = false;
@@ -397,7 +442,7 @@ namespace FleetSurvival.Combat
                 showGuided = showBallistics = showModules = showWeapons = false;
                 showEquipment = false;
             }
-            if (GUILayout.Button("Модульное оснащение"))
+            if (GUILayout.Button(pilot == null ? "Модульное оснащение" : "Модули"))
             {
                 showGroups = false;
                 showOrders = false;
@@ -406,7 +451,7 @@ namespace FleetSurvival.Combat
                 showEquipment = !showEquipment;
                 showFire = showGuided = showBallistics = showModules = showWeapons = false;
                 if (showEquipment)
-                    run.Movement.Paused = true;
+                    PauseDiagnostics();
             }
             if (GUILayout.Button("ИИ / цели"))
             {
@@ -416,7 +461,7 @@ namespace FleetSurvival.Combat
                 showAi = !showAi;
                 showEquipment = showFire = showGuided = showBallistics = showModules = showWeapons = false;
                 if (showAi)
-                    run.Movement.Paused = true;
+                    PauseDiagnostics();
             }
             if (GUILayout.Button("Манёвры"))
             {
@@ -439,7 +484,7 @@ namespace FleetSurvival.Combat
                 {
                     showOrders = !showOrders;
                     showAi = showManeuvers = showEquipment = showModules = showFire = showWeapons = showBallistics = showGuided = false;
-                    if (showOrders)
+                    if (showOrders && pilot == null)
                         Overview();
                 }
             }
@@ -488,9 +533,19 @@ namespace FleetSurvival.Combat
                 GUILayout.BeginArea(new Rect(16, Mathf.Max(82, Screen.height - panelHeight - 76),
                     Mathf.Min(650, Screen.width - 32), panelHeight), GUI.skin.box);
                 DrawResources(ship);
-                GUILayout.Label("I/K вперёд/назад, J/L вбок, U/O вниз/вверх, B тормоз, стрелки и Z/C поворот, H разворот на 180°");
-                GUILayout.Label("Tab выбрать, F следить, ПКМ и колесо орбита/зум, Esc общий масштаб, Space пауза, R сброс");
+                if (pilot == null)
+                {
+                    GUILayout.Label("I/K вперёд/назад, J/L вбок, U/O вниз/вверх, B тормоз, стрелки и Z/C поворот, H разворот на 180°");
+                    GUILayout.Label("Tab выбрать, F следить, ПКМ и колесо орбита/зум, Esc общий масштаб, Space пауза, R сброс");
+                }
                 GUILayout.EndArea();
+            }
+
+            if (pilot != null)
+            {
+                DrawPilotPanel();
+                if (pilot.Mode == P3CameraMode.TacticalObserver)
+                    DrawPilotSelectionMarkers();
             }
 
             if (!overview)
@@ -711,6 +766,7 @@ namespace FleetSurvival.Combat
 
         private void OnDestroy()
         {
+            DisposePilot();
             DisposeWeapons();
             run?.Dispose();
             foreach (var mesh in meshes)

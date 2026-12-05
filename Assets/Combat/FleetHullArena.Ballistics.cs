@@ -249,6 +249,8 @@ namespace FleetSurvival.Combat
 
         private void RequestDiagnosticVolley()
         {
+            if (pilot != null)
+                return;
             var battery = ships[scenarioShooter].Battery;
             battery.Piloted = manualShot;
             var origin = manualShot ? ShotOrigin.Manual : ShotOrigin.Automatic;

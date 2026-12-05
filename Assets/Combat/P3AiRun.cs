@@ -31,6 +31,7 @@ namespace FleetSurvival.Combat
         internal int AssignmentCount { get; private set; }
         internal P3AiMetrics Metrics => metrics;
         internal P3FleetGroups FleetGroups { get; private set; }
+        internal P3PilotRun Pilot { get; set; }
         internal event Action<P3AiTargetEvent> TargetChanged;
         internal event Action<P3AiResourceEvent> ResourceChanged;
 
@@ -84,16 +85,31 @@ namespace FleetSurvival.Combat
             return IssueOrder(carrier, new P3OrderRequest(P3OrderKind.AttackTarget, target), P3OrderMode.Replace);
         }
 
-        internal bool SetManualOverride(InstanceId carrier, bool manual)
+        internal bool SetManualOverride(InstanceId carrier, bool manual, P3PilotRun authority = null)
         {
-            if (!states.TryGetValue(carrier.Value, out var state))
+            if (Pilot != authority || !states.TryGetValue(carrier.Value, out var state))
                 return false;
             if (state.Battery.Piloted != manual)
             {
                 state.Battery.Piloted = manual;
                 state.CheckResources = true;
+                int tick = combat.Movement.StepNumber;
+                P3AiContact source = default;
+                bool handoff = authority != null && combat.TryGetAiContact(carrier, out source);
+                if (handoff)
+                    UpdateResources(tick, carrier, source, state);
                 FleetGroups?.DutyChanged(carrier);
-                UpdateSuppression(combat.Movement.StepNumber, carrier, state);
+                if (handoff && !manual)
+                {
+                    if (state.Orders != null || GroupOrders != null || FleetOrders != null)
+                    {
+                        state.Orders ??= new P3OrderQueue();
+                        ResolveOrder(tick, source, state, allowArrival: false);
+                    }
+                    UpdateMain(tick, source, state, searchDue: false, reassessDue: false);
+                    UpdateIntent(source, state);
+                }
+                UpdateSuppression(tick, carrier, state);
                 if (combat.Movement.Paused)
                     PublishOrders();
             }
@@ -113,6 +129,19 @@ namespace FleetSurvival.Combat
         }
 
         internal bool HasFleetPilot(InstanceId carrier) => states.ContainsKey(carrier.Value);
+
+        internal P3Battery PilotBattery(InstanceId carrier) =>
+            states.TryGetValue(carrier.Value, out var state) ? state.Battery : null;
+
+        internal void AttachPilot(P3PilotRun authority)
+        {
+            if (Pilot != null)
+                throw new InvalidOperationException("The battle already has a pilot controller.");
+            foreach (var state in states.Values)
+                if (state.Battery.Piloted)
+                    SetManualOverride(state.Battery.Source, false);
+            Pilot = authority;
+        }
 
         internal bool TryGetFleetSide(InstanceId carrier, out ShipSide side)
         {

@@ -45,6 +45,11 @@ namespace FleetSurvival.Combat
 
         private void OnApplicationFocus(bool focused)
         {
+            if (pilot != null)
+            {
+                pilot.SetFocus(focused);
+                return;
+            }
             if (!focused)
             {
                 fireHeld = false;
@@ -55,6 +60,11 @@ namespace FleetSurvival.Combat
         private void TogglePause()
         {
             fireHeld = false;
+            if (pilot != null)
+            {
+                pilot.SetPaused(!run.Movement.Paused);
+                return;
+            }
             weaponRun.CancelManual();
             run.Movement.Paused = !run.Movement.Paused;
         }
@@ -105,7 +115,7 @@ namespace FleetSurvival.Combat
             GUILayout.BeginHorizontal();
             aimAzimuth = ResourceField("Азимут", aimAzimuth);
             aimElevation = ResourceField("Угол места", aimElevation);
-            if (GUILayout.Button("Навести", GUILayout.Width(75)))
+            if (pilot == null && GUILayout.Button("Навести", GUILayout.Width(75)))
             {
                 if (TryAimAngles(aimAzimuth, aimElevation, out var desiredAngles))
                 {
@@ -121,11 +131,18 @@ namespace FleetSurvival.Combat
             GUILayout.Label($"Наведение {angles.x:F1}°, {angles.y:F1}°   |   {Status(mount.AimStatus)}   |   " +
                 $"{(mount.Ready(run.Movement.StepNumber) ? "Готов" : "Не готов")}   |   залп {mount.CostMJ:g} МДж");
             GUILayout.BeginHorizontal();
-            ship.Battery.Piloted = GUILayout.Toggle(ship.Battery.Piloted, "Ручной режим");
+            bool manual = GUILayout.Toggle(ship.Battery.Piloted, "Ручной режим");
+            if (manual != ship.Battery.Piloted)
+            {
+                if (pilot != null)
+                    TogglePilot(ship);
+                else
+                    ship.Battery.Piloted = manual;
+            }
             var origin = ship.Battery.AllowedOrigin(mount);
-            using (new GuiEnabled(origin == ShotOrigin.Automatic))
+            using (new GuiEnabled(pilot == null && origin == ShotOrigin.Automatic))
                 mount.RepeatAutomatic = GUILayout.Toggle(mount.RepeatAutomatic, "Автоогонь");
-            if (GUILayout.Button(origin == ShotOrigin.Manual ? "Ручной спуск" : "Авто: один залп"))
+            if (pilot == null && GUILayout.Button(origin == ShotOrigin.Manual ? "Ручной спуск" : "Авто: один залп"))
                 if (origin != ShotOrigin.Manual || !run.Movement.Paused)
                     ship.Battery.Request(selectedMount, origin);
             if (run.Movement.Paused && GUILayout.Button("Оружейный шаг"))
@@ -149,6 +166,9 @@ namespace FleetSurvival.Combat
 
         private void StepWeapons()
         {
+            if (pilot is { Focused: false })
+                return;
+            pilot?.SetInterfaceCapture(true);
             run.Movement.Paused = false;
             try
             {
