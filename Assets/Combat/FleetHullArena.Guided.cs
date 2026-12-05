@@ -364,7 +364,7 @@ namespace FleetSurvival.Combat
             run.Movement.Paused = false;
             try
             {
-                for (int i = 0; i < ticks; i++)
+                for (int i = 0; i < ticks && previewBattle is not { Result: not P3PreviewResult.Running }; i++)
                     run.AdvanceStep();
             }
             finally

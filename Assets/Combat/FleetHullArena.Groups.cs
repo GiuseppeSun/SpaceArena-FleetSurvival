@@ -188,7 +188,7 @@ namespace FleetSurvival.Combat
             groupScroll = GUILayout.BeginScrollView(groupScroll);
             GUILayout.Label($"Боевые группы · seed {diagnosticSeed} · тик {run.Movement.StepNumber}");
             GUILayout.BeginHorizontal();
-            for (int i = 0; i < GroupDemos.Length; i++)
+            for (int i = 0; previewDraft == null && i < GroupDemos.Length; i++)
                 if (GUILayout.Button(GroupDemoLabels[i]))
                     start = GroupDemos[i];
             GUILayout.EndHorizontal();
@@ -275,6 +275,8 @@ namespace FleetSurvival.Combat
             GUILayout.EndHorizontal();
             foreach (var demand in group.Demand)
                 GUILayout.Label($"{demand.Preset} · живых {demand.Alive} / желаемых {demand.Desired} · резерв {demand.Reserved} · нужно {demand.Deficit}");
+            if (previewDraft != null)
+                return;
             groupReadyClass = Cycle("Диагностический корпус", groupReadyClass, Colours.Length,
                 SurvivalCatalog.Stock.FleetHulls.Ships[groupReadyClass].Configuration.Hull.DisplayName);
             if (GUILayout.Button("Диагностика · поступление готового корабля") && TryGroupPreset(out var readyPreset))

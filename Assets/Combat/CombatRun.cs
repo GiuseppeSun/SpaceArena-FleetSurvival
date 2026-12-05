@@ -16,6 +16,8 @@ namespace FleetSurvival.Combat
             public bool Alive => Motor.Snapshot.Resources.LifeStatus == ShipLifeStatus.Alive;
             public readonly bool UsesP3Resources;
             public readonly FleetHullClass? FleetClass;
+            public readonly int SpawnStep;
+            public bool LaunchResourcesFilled;
             public ShipKinematics FlightStart;
             public int? LastDamageStep;
             public int? ShieldRecoveryAnchorStep;
@@ -29,6 +31,7 @@ namespace FleetSurvival.Combat
                 Motor = motor;
                 UsesP3Resources = motor.Snapshot.Configuration.Hull.P3Resources != null;
                 FleetClass = fleetClass;
+                SpawnStep = step;
                 LastSpendStep = step;
                 EnergyAfterSpend = motor.Snapshot.Resources.EnergyJoules;
             }
@@ -462,6 +465,20 @@ namespace FleetSurvival.Combat
                 energyMJ > snapshot.Stats.P3Resources.MaxWeaponEnergyMJ)
                 return false;
             Spend(ships[id.Value], snapshot.Resources, P3ResourceProfile.ToJoules(energyMJ), Movement.StepNumber);
+            return true;
+        }
+
+        internal bool CompleteP3Spawn(InstanceId id)
+        {
+            if (!TryGetLivingP3Target(id, out var snapshot))
+                return false;
+            var ship = ships[id.Value];
+            if (ship.LaunchResourcesFilled || ship.SpawnStep != Movement.StepNumber || ship.LastDamageStep.HasValue)
+                return false;
+            var stats = snapshot.Stats;
+            ship.Motor.State.SetCombatResources(stats.MaxShield, stats.MaxHull, stats.EnergyCapacityJoules, ShipLifeStatus.Alive);
+            ship.LaunchResourcesFilled = true;
+            ship.EnergyAfterSpend = stats.EnergyCapacityJoules;
             return true;
         }
 

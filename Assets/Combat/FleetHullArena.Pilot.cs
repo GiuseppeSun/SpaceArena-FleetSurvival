@@ -20,7 +20,7 @@ namespace FleetSurvival.Combat
         private P3CameraMode pilotHudMode;
         private bool pilotHudPaused, pilotHudTrigger;
 
-        private void EnablePilot()
+        private void EnablePilot(P3PilotRun existing = null)
         {
             if (pilot != null)
                 return;
@@ -30,16 +30,19 @@ namespace FleetSurvival.Combat
                 aiRating = new P3AiDiagnosticRating();
                 ai = weaponRun.EnableAi(aiRating);
             }
-            foreach (var entry in ships)
+            if (existing == null)
             {
-                entry.Motor.Command = default;
-                ConfigureGroupPilot(ai, entry);
+                foreach (var entry in ships)
+                {
+                    entry.Motor.Command = default;
+                    ConfigureGroupPilot(ai, entry);
+                }
             }
             var maneuvers = weaponRun.EnableManeuvers((int)diagnosticSeed);
             ai.EnableFleetGroups();
             fireHeld = false;
             weaponRun.CancelManual(loseControl: true);
-            pilot = new P3PilotRun(run, ai, maneuvers);
+            pilot = existing ?? new P3PilotRun(run, ai, maneuvers);
             pilotInput = new MixedPilotInput();
             pilotCamera = new P3PilotCamera(view);
             pilot.Changed += PilotChanged;
@@ -175,7 +178,7 @@ namespace FleetSurvival.Combat
                         pilot.Tactical();
                     if (!manual)
                     {
-                        if (keyboard.rKey.wasPressedThisFrame)
+                        if (previewDraft == null && keyboard.rKey.wasPressedThisFrame)
                         {
                             ResetDiagnosticScenario();
                             return;
@@ -340,6 +343,9 @@ namespace FleetSurvival.Combat
         {
             var point = new Vector2(pointer.x, Screen.height - pointer.y);
             if (point.y <= 72 || showPilotPanel && PilotPanelRect.Contains(point))
+                return true;
+            if (previewBattle != null && (previewDiagnostics && PreviewDiagnosticRect.Contains(point) ||
+                PreviewStatusRect.Contains(point)))
                 return true;
             if (showGroups || showOrders || showManeuvers || showAi || showEquipment || showFire || showModules ||
                 showGuided || showBallistics || showWeapons)

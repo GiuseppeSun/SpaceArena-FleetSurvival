@@ -156,7 +156,7 @@ namespace FleetSurvival.Combat
             orderScroll = GUILayout.BeginScrollView(orderScroll);
             GUILayout.Label("Тактические приказы");
             GUILayout.BeginHorizontal();
-            for (int i = 0; i < OrderDemos.Length; i++)
+            for (int i = 0; previewDraft == null && i < OrderDemos.Length; i++)
                 if (GUILayout.Button(OrderDemoLabels[i]))
                     start = OrderDemos[i];
             GUILayout.EndHorizontal();

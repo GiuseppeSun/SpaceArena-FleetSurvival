@@ -53,10 +53,6 @@ namespace FleetSurvival.Combat
         internal void Initialize(Material unlit)
         {
             material = unlit;
-            run = new CombatRun();
-            run.Damaged += RecordDamage;
-            run.StepStarting += RequestFireHold;
-            run.StepCompleted += ResolveMissedDamage;
             var eye = new GameObject("Hull observer");
             eye.transform.SetParent(transform, false);
             view = eye.AddComponent<Camera>();
@@ -67,6 +63,15 @@ namespace FleetSurvival.Combat
             observer = eye.AddComponent<ObserverCamera>();
             observer.ExternalViewCommands = true;
             var args = Environment.GetCommandLineArgs();
+            if (Array.IndexOf(args, "-fleet-combat-preview") >= 0)
+            {
+                InitializePreview(args);
+                return;
+            }
+            run = new CombatRun();
+            run.Damaged += RecordDamage;
+            run.StepStarting += RequestFireHold;
+            run.StepCompleted += ResolveMissedDamage;
             int demo = Array.IndexOf(args, "-fleet-b7-demo");
             int fireDemo = Array.IndexOf(args, "-fleet-b8-demo");
             int equipmentDemo = Array.IndexOf(args, "-fleet-b9-demo");
@@ -214,12 +219,19 @@ namespace FleetSurvival.Combat
 
         private Entry SpawnDiagnosticHull(FleetHull hull, in ShipKinematics pose, ShipSide side)
         {
+            var entry = DisplayHull(hull, hull.Spawn(run, pose, side), hull.Configuration.Hull.DisplayName);
+            InitializeWeapons(entry);
+            return entry;
+        }
+
+        private Entry DisplayHull(FleetHull hull, ShipMotor motor, string name, Color? color = null)
+        {
             var size = hull.Flight.Size;
-            var motor = hull.Spawn(run, pose, side);
-            var model = new GameObject(hull.Configuration.Hull.DisplayName);
+            var pose = motor.Snapshot.Kinematics;
+            var model = new GameObject(name);
             model.transform.SetParent(transform, false);
             model.transform.SetPositionAndRotation(pose.Position, pose.Orientation);
-            Render(model.transform, Silhouette(size, hull.Class), Colours[(int)hull.Class]);
+            Render(model.transform, Silhouette(size, hull.Class), color ?? Colours[(int)hull.Class]);
             AddBowMark(model.transform, size);
             foreach (var mount in hull.Installations)
                 AddMark(model.transform, mount.Position, mount.Orientation, size.y * 0.12f,
@@ -227,7 +239,6 @@ namespace FleetSurvival.Combat
             var target = model.AddComponent<CameraTarget>();
             target.SetLocalBounds(new Bounds(Vector3.zero, size));
             var entry = new Entry(hull, motor, target);
-            InitializeWeapons(entry);
             ships.Add(entry);
             return entry;
         }
@@ -296,7 +307,7 @@ namespace FleetSurvival.Combat
 
         private void Update()
         {
-            if (ships.Count == 0)
+            if (ships.Count == 0 || previewBattle is { Result: not P3PreviewResult.Running })
                 return;
             var keyboard = Keyboard.current;
             if (pilot != null)
@@ -327,6 +338,8 @@ namespace FleetSurvival.Combat
             }
 
             run.AdvanceFrame(Time.unscaledDeltaTime);
+            if (previewBattle != null)
+                UpdatePreviewPerformance();
             weaponTrails?.Render();
             foreach (var ship in ships)
             {
@@ -345,6 +358,11 @@ namespace FleetSurvival.Combat
 
         private void OnGUI()
         {
+            if (previewDraft != null)
+            {
+                DrawPreview();
+                return;
+            }
             if (ships.Count == 0)
                 return;
             if (pilot is { InputActive: true })
@@ -766,6 +784,11 @@ namespace FleetSurvival.Combat
 
         private void OnDestroy()
         {
+            if (previewDraft != null)
+            {
+                ClearPreviewBattle();
+                return;
+            }
             DisposePilot();
             DisposeWeapons();
             run?.Dispose();
