@@ -131,8 +131,10 @@ namespace FleetSurvival.Combat
 
         private void FrameOrders()
         {
-            float radius = currentOrderDemo == "protect" ? 6200 : 3300;
+            float radius = currentOrderDemo switch { "protect" => 6200, "queue" or "retreat" => 3800, _ => 3300 };
             var origin = ships[selected].Motor.Snapshot.Kinematics.Position;
+            if (currentOrderDemo is "queue" or "retreat")
+                origin.z = 1000;
             view.orthographicSize = radius;
             origin -= Vector3.right * (radius * view.aspect * 0.38f);
             view.transform.SetPositionAndRotation(origin + Vector3.up * 10000, Quaternion.LookRotation(Vector3.down, Vector3.forward));
@@ -140,8 +142,15 @@ namespace FleetSurvival.Combat
 
         private void DrawOrders()
         {
-            var ship = ships[selected].Motor.Snapshot;
+            var entry = ships[selected];
+            var ship = entry.Motor.Snapshot;
             var ai = weaponRun.Ai;
+            var orders = ai.CaptureOrders(ship.Id);
+            if (orders is { } visible && Event.current.type == EventType.Repaint)
+            {
+                ai.TryGetIntent(ship.Id, out var intent);
+                DrawOrderVectors(ship, visible, intent.Target);
+            }
             string start = null;
             GUILayout.BeginArea(new Rect(16, 79, Mathf.Min(630, Screen.width - 32), Screen.height - 98), GUI.skin.box);
             orderScroll = GUILayout.BeginScrollView(orderScroll);
@@ -151,10 +160,18 @@ namespace FleetSurvival.Combat
                 if (GUILayout.Button(OrderDemoLabels[i]))
                     start = OrderDemos[i];
             GUILayout.EndHorizontal();
-            if (ai.CaptureOrders(ship.Id) is { } orders)
-                DrawOrderControls(ship, ai, orders);
+            if (orders is { } available)
+                DrawOrderControls(ship, ai, available);
             else
+            {
                 GUILayout.Label("Этот объект не принимает приказы.");
+                if (ship.Resources.LifeStatus == ShipLifeStatus.Alive &&
+                    GUILayout.Button(entry.Battery.Piloted ? "Прекратить ручное движение" : "Ручное движение объекта"))
+                {
+                    entry.Battery.Piloted = !entry.Battery.Piloted;
+                    entry.Motor.Command = default;
+                }
+            }
             GUILayout.EndScrollView();
             GUILayout.EndArea();
             if (start != null)
@@ -186,8 +203,6 @@ namespace FleetSurvival.Combat
                 validPoint = TryOrderPoint(out point);
                 var reason = validPoint ? ai.ValidateOrderPoint(ship.Id, point) : P3OrderReason.InvalidPoint;
                 GUILayout.Label(reason == P3OrderReason.None ? "Точка в пределах арены" : "Недопустимая точка");
-                if (reason == P3OrderReason.None)
-                    DrawOrderPoint(ship.Kinematics.Position, point, new Color(0.65f, 0.65f, 1));
             }
             else if (kind != P3OrderKind.AttackEnemies)
             {
@@ -230,7 +245,7 @@ namespace FleetSurvival.Combat
                     (held ? " · ждёт постоянного приказа" : ""));
                 held |= queued.Kind is P3OrderKind.AttackEnemies or P3OrderKind.Follow or P3OrderKind.Protect;
             }
-            DrawOrderVectors(ship, orders, state.Task.Target);
+            DrawOrderReadout(ship, orders);
         }
 
         private static string OrderCoordinate(string axis, string value)
@@ -248,31 +263,40 @@ namespace FleetSurvival.Combat
             return x && y && z;
         }
 
+        private void DrawOrderReadout(in ShipSnapshot ship, in P3OrderSnapshot orders)
+        {
+            var active = orders.Active;
+            if (active.Kind == P3OrderKind.MoveTo)
+                GUILayout.Label($"До точки {Vector3.Distance(ship.Kinematics.Position, active.Point):F1} м" +
+                    (orders.Constrained ? " · движение ограничено" : ""));
+            if (active.Kind == P3OrderKind.Follow && run.TryGetAiContact(active.Target, out var anchor))
+            {
+                GUILayout.Label($"Зазор {orders.SurfaceGap:F1} / {orders.DesiredGap:F0} м" +
+                    (orders.Constrained ? " · скорость или путь ограничены" : ""));
+                GUILayout.Label($"Относительная скорость {(ship.Kinematics.LinearVelocity - anchor.Ship.Kinematics.LinearVelocity).magnitude:F1} м/с");
+            }
+            if (active.Kind == P3OrderKind.Protect)
+                GUILayout.Label($"Зона {P3AiRun.ProtectRadius:F0} м · угроза {AiName(orders.ProtectThreat)} · " +
+                        (orders.ProtectEngaged ? "Перехват" : "Сопровождение"));
+        }
+
         private void DrawOrderVectors(in ShipSnapshot ship, in P3OrderSnapshot orders, InstanceId primary)
         {
             var origin = ship.Kinematics.Position;
             var active = orders.Active;
+            if ((P3OrderKind)orderKind == P3OrderKind.MoveTo && TryOrderPoint(out var preview) &&
+                (active.Kind != P3OrderKind.MoveTo || !active.Point.Equals(preview)) &&
+                weaponRun.Ai.ValidateOrderPoint(ship.Id, preview) == P3OrderReason.None)
+                DrawOrderPoint(origin, preview, new Color(0.65f, 0.65f, 1));
             if (active.Kind == P3OrderKind.MoveTo)
-            {
-                GUILayout.Label($"До точки {Vector3.Distance(origin, active.Point):F1} м" +
-                    (orders.Constrained ? " · движение ограничено" : ""));
                 DrawOrderPoint(origin, active.Point, Color.cyan);
-            }
             if (active.Kind is P3OrderKind.Follow or P3OrderKind.Protect &&
                 run.TryGetAiContact(active.Target, out var anchor))
             {
                 var center = anchor.Ship.Kinematics.Position;
                 DrawBarrelSegment(origin, center, Color.green, 3);
-                if (active.Kind == P3OrderKind.Follow)
+                if (active.Kind == P3OrderKind.Protect)
                 {
-                    GUILayout.Label($"Зазор {orders.SurfaceGap:F1} / {orders.DesiredGap:F0} м" +
-                        (orders.Constrained ? " · скорость или путь ограничены" : ""));
-                    GUILayout.Label($"Относительная скорость {(ship.Kinematics.LinearVelocity - anchor.Ship.Kinematics.LinearVelocity).magnitude:F1} м/с");
-                }
-                else
-                {
-                    GUILayout.Label($"Зона {P3AiRun.ProtectRadius:F0} м · угроза {AiName(orders.ProtectThreat)} · " +
-                        (orders.ProtectEngaged ? "Перехват" : "Сопровождение"));
                     var previous = center + Vector3.right * P3AiRun.ProtectRadius;
                     for (int i = 1; i <= 40; i++)
                     {
