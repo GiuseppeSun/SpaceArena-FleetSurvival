@@ -361,9 +361,12 @@ namespace FleetSurvival.PlayMode.Tests
             var slow = battle.Add(Vector3.left * left, FleetHullClass.U);
             var fast = battle.Add(Vector3.right * right);
             var group = battle.Group(leader, slow, fast);
+            int contacts = 0;
+            battle.Combat.Movement.ContactStarted += _ => contacts++;
             Assert.That(battle.Issue(group, Move(Destination)), Is.True);
-            battle.Advance(200);
+            battle.Advance(850);
             int withGap = 0, observations = 100;
+            float minDirected = float.PositiveInfinity, minGeometry = float.PositiveInfinity, worstSlotError = 0;
             for (int i = 0; i < observations; i++)
             {
                 battle.Advance(5);
@@ -374,9 +377,20 @@ namespace FleetSurvival.PlayMode.Tests
                 if (neighbors.All(slot => slot.DirectedGap is >= 225 and <= 275))
                     withGap++;
                 Assert.That(neighbors.All(slot => slot.GeometricGap > 0), Is.True);
+                foreach (var slot in neighbors)
+                {
+                    minDirected = Mathf.Min(minDirected, slot.DirectedGap.Value);
+                    minGeometry = Mathf.Min(minGeometry, slot.GeometricGap.Value);
+                    Assert.That(battle.Combat.TryGetLivingP3Target(slot.Carrier, out var current), Is.True);
+                    worstSlotError = Mathf.Max(worstSlotError, Vector3.Distance(slot.Position, current.Kinematics.Position));
+                }
             }
-            TestContext.WriteLine($"Formation gap 225–275 m in {withGap}/{observations} samples; nominal 250 m; speed <=151 m/s.");
+            TestContext.WriteLine(FormattableString.Invariant(
+                $"Formation gap 225–275 m in {withGap}/{observations} samples; nominal 250 m; min directed {minDirected:F2} m; min geometric {minGeometry:F2} m; max slot error {worstSlotError:F2} m; {contacts} contacts; speed <=151 m/s."));
             Assert.That(withGap, Is.GreaterThanOrEqualTo(80));
+            Assert.That(contacts, Is.Zero);
+            Assert.That(worstSlotError, Is.LessThanOrEqualTo(P3FleetGroups.SlotTolerance));
+            Assert.That(leader.Snapshot.Kinematics.LinearVelocity.magnitude, Is.GreaterThanOrEqualTo(145));
             Assert.That(battle.Individual(slow, Attack), Is.True);
             battle.Advance(6);
             Assert.That(battle.Read(group).SpeedLimit, Is.EqualTo(350));
@@ -399,6 +413,39 @@ namespace FleetSurvival.PlayMode.Tests
             Assert.That(battle.Read(group).Constrained, Is.True);
             Assert.That(battle.Read(group).Slots.Length, Is.EqualTo(3));
             Assert.That(Vector3.Distance(before, right.Snapshot.Kinematics.Position), Is.LessThan(1f));
+        }
+
+        [Test]
+        public void C4_T77_T83_ChangingTheLeaderReformsTheLineAroundItsNewCenter()
+        {
+            using var battle = new Battle(evasion: false);
+            var old = battle.Add(Vector3.zero);
+            var next = battle.Add(Vector3.left * 256);
+            var right = battle.Add(Vector3.right * 256);
+            var group = battle.Group(old, next, right);
+            int contacts = 0;
+            battle.Combat.Movement.ContactStarted += _ => contacts++;
+            battle.Advance(10);
+            var ids = battle.Read(group).Slots.Select(slot => slot.Id).OrderBy(id => id).ToArray();
+            Assert.That(battle.Groups.AssignFlagship(group, Id(next)), Is.True);
+            bool avoidance = false;
+            int elapsed = 0;
+            bool inLine = false;
+            for (; elapsed < 1250; elapsed += 5)
+            {
+                battle.Advance(5);
+                avoidance |= battle.Maneuvers.TryCapture(Id(old), out var maneuver) &&
+                    maneuver.Priority == P3MotionPriority.Navigation;
+                inLine = battle.Read(group).Slots.All(slot => slot.Status == P3FormationStatus.InLine);
+                if (inLine)
+                    break;
+            }
+            Assert.That(inLine, Is.True);
+            Assert.That(battle.Read(group).Slots.Select(slot => slot.Id).OrderBy(id => id), Is.EqualTo(ids));
+            Assert.That(battle.Slot(group, next).PositionInLine, Is.Zero);
+            Assert.That(contacts, Is.Zero);
+            TestContext.WriteLine(FormattableString.Invariant(
+                $"Reformation after flagship change: {(elapsed + 5) * 0.02:F2} s, contacts={contacts}, avoidance={avoidance}."));
         }
 
         [Test]
@@ -450,7 +497,8 @@ namespace FleetSurvival.PlayMode.Tests
             Assert.That(peak, Is.GreaterThan(180));
             Assert.That(joined, Is.GreaterThan(0));
             Assert.That(finalError, Is.LessThan(0.1f * originalError));
-            TestContext.WriteLine($"Catch-up: error {originalError:F1} → {finalError:F1} m; peak {peak:F1} m/s; joined on tick {joined}.");
+            TestContext.WriteLine(FormattableString.Invariant(
+                $"Catch-up: error {originalError:F1} → {finalError:F1} m; peak {peak:F1} m/s; joined on tick {joined}."));
         }
 
         [Test]

@@ -114,6 +114,7 @@ namespace FleetSurvival.Combat
     {
         internal const float HullGap = 250f;
         internal const float SlotTolerance = 20f;
+        internal const float SharedAccelerationFraction = 0.9f;
         private const float CourseSpeed = 5f;
         private const float CourseDegreesPerSecond = 40f;
         private const float UpdateSeconds = (float)(UpdateTicks * MovementSimulation.StepSeconds);
@@ -312,12 +313,24 @@ namespace FleetSurvival.Combat
             float speed = intent.Velocity.magnitude;
             var direction = intent.Velocity / speed;
             float limit = group.SpeedLimit;
+            float acceleration = float.PositiveInfinity;
+            float current = body.Pose.LinearVelocity.magnitude;
+            var change = P3ManeuverFlight.Unit(intent.Velocity - body.Pose.LinearVelocity, direction);
             foreach (var slot in group.Slots.Values)
                 if (slot.Carrier.IsValid && ai.GetFleetDuty(slot.Carrier) == P3FormationStatus.InLine &&
                     combat.TryGetLivingP3Target(slot.Carrier, out var ship))
+                {
                     limit = Mathf.Min(limit, P3ManeuverFlight.Speed(direction, ship.Kinematics.Orientation,
                         ship.Stats.Motion.Flight));
+                    if (slot.Carrier != body.Id)
+                        acceleration = Mathf.Min(acceleration, P3ManeuverFlight.Acceleration(change,
+                            ship.Kinematics.Orientation, ship.Stats.Motion.Flight));
+                }
             group.DirectionalLimit = limit;
+            // Ramp the shared command with follower acceleration headroom. The speed ceiling still
+            // depends on effective capabilities, including when a follower is already behind.
+            if (speed > current && float.IsFinite(acceleration))
+                limit = Mathf.Min(limit, current + acceleration * SharedAccelerationFraction * UpdateSeconds);
             metrics.LastTicks += Clock.GetTimestamp() - start;
             return limit < speed ? new P3MotionIntent(direction * limit, intent.Heading) : intent;
         }
