@@ -67,6 +67,7 @@ namespace FleetSurvival.Combat
         private readonly Action<int> beforeStep, afterStep;
 
         public MovementSimulation Movement { get; } = new();
+        internal event Action<int> ControlStarting;
         internal event Action<int> StepStarting;
         internal event Action FlightPhase;
         internal event Action OrdinaryFlightPhase;
@@ -416,6 +417,7 @@ namespace FleetSurvival.Combat
                 resolvedSpends.Add((id, cost, accepted));
             }
             spending.Clear();
+            ControlStarting?.Invoke(previousStep);
             StepStarting?.Invoke(previousStep);
         }
 

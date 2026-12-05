@@ -33,7 +33,7 @@ namespace FleetSurvival.Combat
 
         private void RequestFireHold(int step)
         {
-            if (!showFire || !fireHeld || fireCaseSource < 0 || (step + 1) % WeaponBattery.UpdateTicks != 0)
+            if (pilot != null || !showFire || !fireHeld || fireCaseSource < 0 || (step + 1) % WeaponBattery.UpdateTicks != 0)
                 return;
             var battery = ships[fireCaseSource].Battery;
             if (battery.AllowedOrigin(battery.Mounts[fireCaseMount]) == ShotOrigin.Manual)
@@ -222,6 +222,8 @@ namespace FleetSurvival.Combat
 
         private void DrawPreparedFire()
         {
+            if (pilot != null)
+                return;
             var source = ships[fireCaseSource];
             var mount = source.Battery.Mounts[fireCaseMount];
             var motor = source.Motor;

@@ -165,7 +165,7 @@ namespace FleetSurvival.Combat
             else
             {
                 GUILayout.Label("Этот объект не принимает приказы.");
-                if (ship.Resources.LifeStatus == ShipLifeStatus.Alive &&
+                if (pilot == null && ship.Resources.LifeStatus == ShipLifeStatus.Alive &&
                     GUILayout.Button(entry.Battery.Piloted ? "Прекратить ручное движение" : "Ручное движение объекта"))
                 {
                     entry.Battery.Piloted = !entry.Battery.Piloted;
@@ -185,7 +185,12 @@ namespace FleetSurvival.Combat
             if (GUILayout.Button("50 тиков")) StepGuided(50);
             var state = ai.Capture(ship.Id);
             if (GUILayout.Button(state.ManualOverride ? "Вернуть автоматику" : "Ручное управление"))
-                ai.SetManualOverride(ship.Id, !state.ManualOverride);
+            {
+                if (pilot != null)
+                    TogglePilot(ships[selected]);
+                else
+                    ai.SetManualOverride(ship.Id, !state.ManualOverride);
+            }
             GUILayout.EndHorizontal();
 
             orderKind = GUILayout.SelectionGrid(orderKind, OrderLabels, OrderLabels.Length);

@@ -21,7 +21,9 @@ namespace FleetSurvival.Combat
 
         private void ResetDiagnosticScenario()
         {
-            if (currentGroupDemo != null)
+            if (currentPilotDemo != null)
+                StartPilotDemo(currentPilotDemo);
+            else if (currentGroupDemo != null)
                 StartGroupDemo(currentGroupDemo);
             else
                 ResetOrderDemo();
@@ -42,8 +44,9 @@ namespace FleetSurvival.Combat
             showGroups = true;
             showOrders = showAi = showManeuvers = showEquipment = showModules = showFire =
                 showWeapons = showBallistics = showGuided = false;
-            run.Movement.Paused = true;
-            Overview();
+            PauseDiagnostics();
+            if (pilot == null)
+                Overview();
             return groups;
         }
 
@@ -195,7 +198,12 @@ namespace FleetSurvival.Combat
             if (GUILayout.Button("5 секунд")) StepGuided(250);
             bool manual = ships[selected].Battery.Piloted;
             if (GUILayout.Button(manual ? "Вернуть автоматику" : "Ручное управление"))
-                weaponRun.Ai.SetManualOverride(carrier.Id, !manual);
+            {
+                if (pilot != null)
+                    TogglePilot(ships[selected]);
+                else
+                    weaponRun.Ai.SetManualOverride(carrier.Id, !manual);
+            }
             GUILayout.EndHorizontal();
             if (ids.Length > 0)
             {
@@ -342,7 +350,7 @@ namespace FleetSurvival.Combat
 
         private void SpawnGroupReinforcement(P3FleetGroups groups, P3GroupSnapshot group, DefinitionId preset)
         {
-            run.Movement.Paused = true;
+            PauseDiagnostics();
             var hull = SurvivalCatalog.Stock.FleetHulls.Ships[groupReadyClass];
             float z = ships.Min(entry => entry.Motor.Snapshot.Kinematics.Position.z - entry.Hull.Flight.Size.z * 0.5f);
             if (z - hull.Flight.Size.z < -20000)
