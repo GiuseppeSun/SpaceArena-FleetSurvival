@@ -147,7 +147,7 @@ namespace FleetSurvival.Combat
         {
             long started = Stopwatch.GetTimestamp();
             Find(own, exhaustive, ref metrics);
-            var risk = Measure(own, desired, out float loss, ref metrics);
+            var risk = MeasureTimed(own, desired, out float loss, ref metrics);
             state.Threat = risk.Id;
             state.ThreatTime = risk.Id.IsValid ? risk.Time : float.PositiveInfinity;
             state.EvasionActive = false;
@@ -164,10 +164,11 @@ namespace FleetSurvival.Combat
                 float bestCost = 0;
                 foreach (var option in options)
                 {
+                    metrics.EvasionOptions++;
                     var bounded = P3ManeuverNavigation.Bound(own, option, arena, out bool atBoundary);
                     if (atBoundary)
                         continue;
-                    var result = Measure(own, bounded, out float candidateLoss, ref metrics);
+                    var result = MeasureTimed(own, bounded, out float candidateLoss, ref metrics);
                     float time = result.Id.IsValid ? result.Time : float.PositiveInfinity;
                     if (candidateLoss > bestRisk || candidateLoss == bestRisk && time < bestTime)
                         continue;
@@ -216,16 +217,22 @@ namespace FleetSurvival.Combat
                     continue;
                 if (!threat.Guided.HasValue && threat.Shot.Source == own.Id)
                     continue;
-                EnsurePath(i);
+                long pathStart = metrics.Detailed ? Stopwatch.GetTimestamp() : 0;
+                metrics.PredictionLegs += EnsurePath(i);
+                if (metrics.Detailed)
+                    metrics.PathTime += Stopwatch.GetTimestamp() - pathStart;
+                long fuseStart = metrics.Detailed ? Stopwatch.GetTimestamp() : 0;
                 float detonation = threat.Guided.HasValue ? OtherFuse(i, own.Id, ref metrics) : float.PositiveInfinity;
+                if (metrics.Detailed)
+                    metrics.FuseTime += Stopwatch.GetTimestamp() - fuseStart;
                 probes.Add(new Probe(i, detonation));
             }
         }
 
-        private void EnsurePath(int index)
+        private int EnsurePath(int index)
         {
             if (paths.ContainsKey(index))
-                return;
+                return 0;
             var item = threats[index];
             var shot = item.Shot;
             var guided = item.Guided;
@@ -261,10 +268,12 @@ namespace FleetSurvival.Combat
                     break;
             }
             paths.Add(index, (begin, legs.Count - begin));
+            return legs.Count - begin;
         }
 
         private float OtherFuse(int index, InstanceId own, ref P3ManeuverMetrics metrics)
         {
+            metrics.FuseQueries++;
             var threat = threats[index];
             float first = float.PositiveInfinity;
             var path = paths[index];
@@ -289,6 +298,7 @@ namespace FleetSurvival.Combat
                         threat.Guided.Value.Launch.Parameters.ProximityRadius, out var box))
                         continue;
                     metrics.Exact++;
+                    metrics.FuseExact++;
                     float contact = Fuse(threat, leg, box);
                     if (float.IsFinite(contact))
                     {
@@ -298,6 +308,15 @@ namespace FleetSurvival.Combat
                 }
             }
             return first;
+        }
+
+        private Risk MeasureTimed(in P3NavigationHull own, in P3MotionIntent intent, out float total, ref P3ManeuverMetrics metrics)
+        {
+            long start = metrics.Detailed ? Stopwatch.GetTimestamp() : 0;
+            var result = Measure(own, intent, out total, ref metrics);
+            if (metrics.Detailed)
+                metrics.RiskTime += Stopwatch.GetTimestamp() - start;
+            return result;
         }
 
         private Risk Measure(in P3NavigationHull own, in P3MotionIntent intent, out float total, ref P3ManeuverMetrics metrics)

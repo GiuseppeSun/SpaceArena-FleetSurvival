@@ -348,7 +348,10 @@ namespace FleetSurvival.Combat
                 previewPanelSteps = 0;
                 StepGuided(steps);
             }
-            run.AdvanceFrame(Time.unscaledDeltaTime);
+            if (previewTrace != null)
+                AdvanceTracedPreviewFrame();
+            else
+                run.AdvanceFrame(Time.unscaledDeltaTime);
             if (previewBattle != null)
                 UpdatePreviewPerformance();
             weaponTrails?.Render();
@@ -371,7 +374,10 @@ namespace FleetSurvival.Combat
         {
             if (previewDraft != null)
             {
-                DrawPreview();
+                if (previewTrace != null)
+                    DrawTracedPreview();
+                else
+                    DrawPreview();
                 return;
             }
             if (ships.Count == 0)

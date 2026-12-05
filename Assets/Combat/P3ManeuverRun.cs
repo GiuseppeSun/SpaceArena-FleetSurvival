@@ -102,6 +102,7 @@ namespace FleetSurvival.Combat
         private long controllerTime;
 
         internal P3ManeuverMetrics Metrics => metrics;
+        internal bool TraceTimings { set => metrics.Detailed = value; }
         internal int Count => states.Count;
         internal event Action<P3ManeuverEvent> Changed;
 

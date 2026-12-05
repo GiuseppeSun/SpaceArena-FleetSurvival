@@ -35,6 +35,7 @@ namespace FleetSurvival.Movement
         internal int ActiveContactCount => activeContacts.Count;
         internal int ShipCount => ships.Count;
         internal int ActorCount => actors.Count;
+        internal double QueuedSeconds => queuedSeconds;
         internal Action<long> MeasureStep { get; set; }
 
         public MovementSimulation()
