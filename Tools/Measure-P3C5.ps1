@@ -65,6 +65,6 @@ $visual = @('-fleet-hulls','-fleet-c5-demo','flight','-screen-fullscreen','0',
     '-screen-width','1600','-screen-height','900','-fleet-c5-visual-profile')
 Invoke-Profile $candidate 'visual-pilot' $visual -Visual
 if ($memory) {
-    Invoke-Profile $memory 'memory-manual-large-200' (@('-profiler-enable') + (Profile-Arguments 'short' 200 300 -Large -Manual))
-    Invoke-Profile $memory 'memory-visual-pilot' (@('-profiler-enable') + $visual) -Visual
+    Invoke-Profile $memory 'memory-manual-large-200' (Profile-Arguments 'short' 200 300 -Large -Manual)
+    Invoke-Profile $memory 'memory-visual-pilot' $visual -Visual
 }
