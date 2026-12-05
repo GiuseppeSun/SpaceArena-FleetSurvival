@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory)] [string] $CandidatePlayer,
     [Parameter(Mandatory)] [string] $BaselinePlayer,
+    [string] $MemoryPlayer,
     [Parameter(Mandatory)] [string] $Results,
     [ValidateRange(1, 10)] [int] $Repeats = 3
 )
@@ -8,6 +9,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $candidate = (Resolve-Path -LiteralPath $CandidatePlayer).Path
 $baseline = (Resolve-Path -LiteralPath $BaselinePlayer).Path
+$memory = if ($MemoryPlayer) { (Resolve-Path -LiteralPath $MemoryPlayer).Path }
 $Results = (New-Item -Path $Results -ItemType Directory -Force).FullName
 
 function Invoke-Profile([string] $Player, [string] $Name, [string[]] $Arguments, [switch] $Visual) {
@@ -59,5 +61,10 @@ foreach ($case in $cases) {
     }
 }
 Invoke-Profile $candidate 'manual-large-200' (Profile-Arguments 'short' 200 300 -Large -Manual)
-Invoke-Profile $candidate 'visual-pilot' @('-fleet-hulls','-fleet-c5-demo','flight','-screen-fullscreen','0',
-    '-screen-width','1600','-screen-height','900','-fleet-c5-visual-profile') -Visual
+$visual = @('-fleet-hulls','-fleet-c5-demo','flight','-screen-fullscreen','0',
+    '-screen-width','1600','-screen-height','900','-fleet-c5-visual-profile')
+Invoke-Profile $candidate 'visual-pilot' $visual -Visual
+if ($memory) {
+    Invoke-Profile $memory 'memory-manual-large-200' (@('-profiler-enable') + (Profile-Arguments 'short' 200 300 -Large -Manual))
+    Invoke-Profile $memory 'memory-visual-pilot' (@('-profiler-enable') + $visual) -Visual
+}

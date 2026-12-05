@@ -159,7 +159,8 @@ namespace FleetSurvival.Combat
             if (!pilot.Focused)
                 throw new InvalidOperationException("The C5 visual profile requires a focused Player window.");
             showPilotEvents = false;
-            pilot.Measurements = new P3PilotMeasurements(frames * 7);
+            using var measurements = new P3PilotMeasurements(frames * 7);
+            pilot.Measurements = measurements;
             pilot.SetPaused(false);
             var first = ships[0].Motor.Snapshot.Id;
             var last = ships[6].Motor.Snapshot.Id;

@@ -168,8 +168,9 @@ namespace FleetSurvival.Combat
             var groups = shape == null ? null : ai.EnableFleetGroups();
             var groupIds = groups == null ? null : ConfigureGroups(shape, groups, ai, combat, motors);
             using var pilot = piloting ? new P3PilotRun(combat, ai, maneuvers) : null;
+            using var pilotSamples = piloting ? new P3PilotMeasurements(ticks * 3) : null;
             if (pilot != null)
-                pilot.Measurements = new P3PilotMeasurements(ticks * 3);
+                pilot.Measurements = pilotSamples;
             if (shape == "reserves")
                 combat.AdvanceStep();
             int aliveAtStart = groups?.MemberCount ?? count;
