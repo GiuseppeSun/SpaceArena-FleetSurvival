@@ -24,12 +24,14 @@ namespace FleetSurvival.Combat
         private int previewPerformanceSamples;
         private int previewPerformanceTick;
         private double previewPerformanceWall;
+        private string previewGroupNames;
+        private readonly Dictionary<P3GroupId, string> previewGroupLabels = new();
         private readonly Dictionary<string, string> previewFields = new();
         private static readonly string[] PreviewLoadLabels = { "12", "50", "100", "200" };
         private static readonly int[] PreviewLoads = { 12, 50, 100, 200 };
         private static readonly string[] PreviewTabs = { "Комплектация", "Группы и приказы", "Размещение" };
         private Rect PreviewDiagnosticRect => new(Screen.width - 450, 82, 432, Screen.height - 98);
-        private Rect PreviewStatusRect => new(Screen.width - 450, Screen.height - 154, 432, 138);
+        private Rect PreviewStatusRect => new(Screen.width - 450, Screen.height - 183, 432, 167);
 
         private void InitializePreview(string[] args)
         {
@@ -68,6 +70,7 @@ namespace FleetSurvival.Combat
             weaponRun.FlightsAdvanced += weaponTrails.Capture;
             foreach (var ship in candidate.Ships)
                 DisplayPreviewShip(ship);
+            RefreshPreviewGroupLabels();
             Select(ships.FindIndex(ship => ship.Motor.Snapshot.Side == ShipSide.Player));
             EnablePilot(candidate.Pilot);
             FramePreview();
@@ -280,11 +283,22 @@ namespace FleetSurvival.Combat
             var slots = template.Weapons[previewMount];
             previewSlot = Cycle("Место", previewSlot, slots.Length, $"{previewSlot + 1}/{slots.Length}");
             var installed = slots[previewSlot];
-            GUILayout.Label(installed == null ? "Место свободно" : $"{installed.Name} · {installed.Family}");
+            GUILayout.Label(installed == null ? "Место свободно" : $"{installed.Name} · {installed.Family}" +
+                (installed.Diagnostic ? " · предварительные параметры" : ""));
             if (installed != null && grid != null)
             {
                 var stats = P3EquipmentStats.Weapon(installed, mount.Kind, installed.BaseStats, grid.Permanent);
-                GUILayout.Label($"Дальность {stats.RangeMetres:G4} м · {stats.RoundsPerMinute:G4} выстр./мин · {stats.ShotCostMJ:G4} МДж");
+                var pattern = stats.Pattern;
+                bool continuous = pattern?.Mode == P3FireMode.Continuous;
+                GUILayout.Label($"Дальность {stats.RangeMetres:G4} м · " +
+                    $"{stats.ShotCostMJ:G4} {(continuous ? "МВт" : "МДж")} · " +
+                    $"урон {stats.ShieldDamageF:G4} Ф / {stats.HullDamageHP:G4} HP{(continuous ? " в секунду" : "")}");
+                GUILayout.Label(pattern is { } cycle
+                    ? $"{cycle.Mode} · {cycle.Sequence} · интервал восстановления {cycle.CooldownSeconds:G4} с" +
+                        (cycle.DurationSeconds > 0 ? $" · длительность {cycle.DurationSeconds:G4} с" : "") +
+                        (cycle.Shots > 0 ? $" · {cycle.Shots} выстр. с интервалом {cycle.ShotIntervalSeconds:G4} с" : "") +
+                        (cycle.BarrelIntervalSeconds > 0 ? $" · интервал стволов {cycle.BarrelIntervalSeconds:G4} с" : "")
+                    : $"{stats.RoundsPerMinute:G4} выстр./мин · начальная скорость {stats.SpeedMetresPerSecond:G4} м/с");
             }
             GUILayout.BeginHorizontal();
             if (GUILayout.Button("Снять с места")) slots[previewSlot] = null;
@@ -513,10 +527,10 @@ namespace FleetSurvival.Combat
             GUILayout.Label($"#{ship.Id.Value} · {entry.View.Identifier} · {entry.Hull.Class} · {ship.Side}");
             GUILayout.Label($"Щит {ship.Resources.Shield:F0}/{ship.Stats.MaxShield:F0} Ф · корпус {ship.Resources.Hull:F0}/{ship.Stats.MaxHull:F0} HP");
             GUILayout.Label($"Энергия {ship.P3WeaponEnergyMJ:F0}/{ship.Stats.P3Resources.MaxWeaponEnergyMJ:F0} МДж · {ship.Kinematics.LinearVelocity.magnitude:F1} м/с");
-            GUILayout.Label($"Группа {previewBattle.Groups.Capture(groupId)?.Name ?? "—"} · {intent.Mode} · {intent.Order.Kind}");
+            GUILayout.Label($"Группа {previewGroupLabels.GetValueOrDefault(groupId, "—")} · {intent.Mode} · {intent.Order.Kind}");
             GUILayout.Label($"Цель {AiName(intent.Target)} · дальность {intent.WorkingRange:F0} м");
-            var groups = previewBattle.Groups.GroupIds().Select(id => previewBattle.Groups.Capture(id)).Where(item => item.Side == ShipSide.Player);
-            GUILayout.Label("Свои группы · " + string.Join(", ", groups.Select(group => group.Name)));
+            GUILayout.Label("Свои группы · " + previewGroupNames);
+            GUILayout.Label("ЛКМ выбор · Esc тактика · F3 панели при захвате");
             GUILayout.EndArea();
         }
 
@@ -605,7 +619,8 @@ namespace FleetSurvival.Combat
                 GUILayout.Label(side == 0 ? "Свой флот" : "Противник", GUI.skin.box);
                 var classes = Enumerable.Range(0, 7).Select(i => $"{(FleetHullClass)i}: {battle.Losses[side, i]}");
                 int lost = Enumerable.Range(0, 7).Sum(i => battle.Losses[side, i]);
-                GUILayout.Label($"Старт {battle.Initial[side]} · выжили {battle.Live[side]} · потери {lost} (из них диагностических {battle.DiagnosticLosses[side]})   ·   {string.Join("   ", classes)}");
+                GUILayout.Label($"Старт {battle.Initial[side]} · пополнение {battle.Reinforcements[side]} · выжили {battle.Live[side]} · потери {lost} (диагностических {battle.DiagnosticLosses[side]})");
+                GUILayout.Label($"Потери по классам · {string.Join("   ", classes)}");
                 GUILayout.Label($"Естественные попадания по стороне {battle.Hits[side]} · потери щита {battle.ShieldLost[side]:F1} Ф · корпуса {battle.HullLost[side]:F1} HP");
                 GUILayout.Label($"Залпы {battle.Volleys[side]} · отходы {battle.Retreats[side]}");
                 GUILayout.Label($"Нанесено противнику {battle.ShieldDealt[side]:F1} Ф / {battle.HullDealt[side]:F1} HP");
@@ -634,6 +649,20 @@ namespace FleetSurvival.Combat
             previewPerformanceWall = now;
             previewPerformanceTime = 0;
             previewPerformanceSamples = 0;
+            RefreshPreviewGroupLabels();
+        }
+
+        private void RefreshPreviewGroupLabels()
+        {
+            previewGroupLabels.Clear();
+            var own = new List<string>();
+            foreach (var id in previewBattle.Groups.GroupIds())
+                if (previewBattle.Groups.Capture(id) is { } group)
+                {
+                    previewGroupLabels.Add(id, group.Name);
+                    if (group.Side == ShipSide.Player) own.Add(group.Name);
+                }
+            previewGroupNames = own.Count == 0 ? "—" : string.Join(", ", own);
         }
 
         private string PreviewField(string key, string label, string current)

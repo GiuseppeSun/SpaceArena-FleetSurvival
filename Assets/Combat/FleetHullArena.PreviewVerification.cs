@@ -145,7 +145,7 @@ namespace FleetSurvival.Combat
             run.Movement.MeasureStep = null;
             double seconds = Time.realtimeSinceStartupAsDouble - start;
             int tickCount = run.Movement.StepNumber - startTick;
-            string metrics = FormattableString.Invariant($"ships={count};seed={previewBattle.Seed};ticks={tickCount};wallSeconds={seconds:F3};tempo={tickCount * 0.02 / seconds:F3};") +
+            string metrics = FormattableString.Invariant($"ships={count};seed={previewBattle.Seed};ticks={tickCount};wallSeconds={seconds:F3};tempo={tickCount * 0.02 / seconds:F3};frames={frames.Count};") +
                 $"stepsMs={PreviewQuantiles(steps)};frameMs={PreviewQuantiles(frames)};allocatedBytesPerFrame={PreviewQuantiles(allocated)};" +
                 $"gc={string.Join(",", collections.Select((previous, generation) => GC.CollectionCount(generation) - previous))};" +
                 $"live={string.Join(",", previewBattle.Live)};volleys={previewBattle.Volleys.Sum()};hits={previewBattle.Hits.Sum()};development={Debug.isDebugBuild}";

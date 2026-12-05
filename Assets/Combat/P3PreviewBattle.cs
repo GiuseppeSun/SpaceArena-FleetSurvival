@@ -36,6 +36,7 @@ namespace FleetSurvival.Combat
         internal readonly List<string> Interventions = new();
         internal readonly int[] Initial = new int[2];
         internal readonly int[] Live = new int[2];
+        internal readonly int[] Reinforcements = new int[2];
         internal readonly int[,] Losses = new int[2, 7];
         internal readonly int[] DiagnosticLosses = new int[2];
         internal readonly Dictionary<string, int>[] GroupLosses = { new(), new() };
@@ -196,6 +197,7 @@ namespace FleetSurvival.Combat
                 ship = Spawn(template, new ShipKinematics(position, orientation, Vector3.zero, Vector3.zero));
                 if (!Groups.AcceptReady(ship.Id, side, template.Id, out group))
                     throw new InvalidOperationException("Не удалось передать созданное пополнение в C4.");
+                Reinforcements[Side(side)]++;
                 RecordIntervention($"Поступление {template.Name}, #{ship.Id.Value}, группа #{group.Value}");
                 error = null;
                 return true;
