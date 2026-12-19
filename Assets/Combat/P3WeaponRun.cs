@@ -125,6 +125,8 @@ namespace FleetSurvival.Combat
             return TryEquip(candidate);
         }
 
+        internal Action<InstanceId> PermanentChanged;
+
         internal bool TryEquip(ReadOnlySpan<P3InstalledWeapon> candidate)
         {
             if (!Validate(candidate, out var first, out int occupied, out double cost))
@@ -137,6 +139,7 @@ namespace FleetSurvival.Combat
                         break;
                     }
             ReportLoadoutChange(candidate);
+            PermanentChanged?.Invoke(Carrier);
             candidate.CopyTo(slots);
             representative = first;
             EquippedCount = occupied;
@@ -460,6 +463,7 @@ namespace FleetSurvival.Combat
         internal ulong SpreadState => spread.State;
         internal ProjectileRun Flights { get; }
         internal P3FunctionalModules Modules { get; }
+        internal P3RatingCache Ratings { get; }
         internal P3EquipmentRun Equipment { get; }
         internal P3AiRun Ai { get; private set; }
         internal P3ManeuverRun Maneuvers { get; private set; }
@@ -479,6 +483,7 @@ namespace FleetSurvival.Combat
             Flights = new ProjectileRun(projectileCapacity, 8, combat.Movement.RunIds, algorithm, 128,
                 elasticCapacity: elasticCapacity);
             Modules = new P3FunctionalModules(combat, this);
+            Ratings = new P3RatingCache(this);
             Equipment = new P3EquipmentRun(combat, this);
             combat.Equipment = Equipment;
             combat.StepStarting += combat.CaptureOrdinaryStart;
@@ -489,6 +494,7 @@ namespace FleetSurvival.Combat
         internal P3Battery Attach(ShipMotor motor, FleetHullClass? hullClass, IReadOnlyList<HullInstallation> mounts)
         {
             var battery = new P3Battery(motor, hullClass, mounts);
+            foreach (var mount in battery.Mounts) mount.PermanentChanged = Ratings.Invalidate;
             batteries.Add(battery);
             return battery;
         }

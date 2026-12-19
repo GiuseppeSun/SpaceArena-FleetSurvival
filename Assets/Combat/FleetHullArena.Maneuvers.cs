@@ -39,14 +39,13 @@ namespace FleetSurvival.Combat
             {
                 var fixture = P3ManeuverFixture.For(name);
                 ResetFleet(maneuvers: fixture);
-                aiRating = new P3AiDiagnosticRating();
+                aiRating = weaponRun.Ratings;
                 var ai = weaponRun.EnableAi(aiRating);
                 weaponRun.EnableManeuvers((int)diagnosticSeed, evasion: name != "evasion-control");
                 for (int i = 0; i < fixture.Length; i++)
                 {
                     var entry = ships[i];
                     var ship = entry.Motor.Snapshot;
-                    aiRating.Set(ship.Id, fixture[i].Automatic ? 400 : 1000);
                     if (fixture[i].Automatic)
                     {
                         if (!ai.Configure(entry.Battery, SurvivalCatalog.Stock.AiProfiles.DefaultFor(entry.Hull.Class)))

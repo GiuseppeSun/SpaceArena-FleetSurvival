@@ -53,13 +53,12 @@ namespace FleetSurvival.Combat
                     }
                 };
                 ResetFleet(maneuvers: fixture);
-                aiRating = new P3AiDiagnosticRating();
+                aiRating = weaponRun.Ratings;
                 var controller = weaponRun.EnableAi(aiRating);
                 for (int i = 0; i < fixture.Length; i++)
                 {
                     var entry = ships[i];
                     var ship = entry.Motor.Snapshot;
-                    aiRating.Set(ship.Id, fixture[i].Automatic ? 400 : 1000);
                     if (fixture[i].Automatic)
                         controller.Configure(entry.Battery, SurvivalCatalog.Stock.AiProfiles.DefaultFor(entry.Hull.Class));
                     else if (ship.Kinematics.LinearVelocity != Vector3.zero)

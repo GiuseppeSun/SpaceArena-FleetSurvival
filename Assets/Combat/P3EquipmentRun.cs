@@ -223,6 +223,7 @@ namespace FleetSurvival.Combat
             if (!states.TryGetValue(ship.Id, out var state))
             {
                 combat.Refit(ship.Id, new ShipStats(ship.Stats.Motion, resources));
+                weapons.Ratings.Invalidate(ship.Id);
                 return true;
             }
             var baseline = new ShipStats(state.Base.Motion, resources);
@@ -378,6 +379,8 @@ namespace FleetSurvival.Combat
                 combat.Refit(before.Id, next);
             foreach (var (mount, weapons) in mounts)
                 mount.ApplyEquipmentStats(weapons);
+            if (!states.TryGetValue(before.Id, out var previous) || previous.Version != prepared.Version)
+                weapons.Ratings.Invalidate(before.Id);
             states[before.Id] = prepared;
             metrics.ApplyTime += Clock.GetTimestamp() - start;
         }
@@ -389,6 +392,7 @@ namespace FleetSurvival.Combat
 
         private void Reset()
         {
+            weapons.Ratings.Reset();
             states.Clear();
             conditionalCarriers.Clear();
             metrics = default;

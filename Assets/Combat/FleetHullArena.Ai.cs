@@ -14,7 +14,7 @@ namespace FleetSurvival.Combat
         private string currentAiDemo, aiNote = "";
         private string aiPriorities = "", aiCalibre = "", aiRange = "", aiConcentration = "2";
         private string aiRatingText = "400", aiShield = "", aiEnergy = "";
-        private P3AiDiagnosticRating aiRating;
+        private P3RatingCache aiRating;
         private InstanceId aiEdited;
         private Vector2 aiScroll;
         private int aiTargetIndex;
@@ -100,12 +100,11 @@ namespace FleetSurvival.Combat
                 ArmAiRangeFixture();
 
             var profiles = SurvivalCatalog.Stock.AiProfiles;
-            aiRating = new P3AiDiagnosticRating();
+            aiRating = weaponRun.Ratings;
             var ai = weaponRun.EnableAi(aiRating);
             foreach (var entry in ships)
             {
                 var ship = entry.Motor.Snapshot;
-                aiRating.Set(ship.Id, ship.Side == ShipSide.Enemy ? 1000 : 400);
                 if (!ai.Configure(entry.Battery, profiles.DefaultFor(entry.Hull.Class)))
                     throw new InvalidOperationException("Could not configure the C1 diagnostic carrier.");
                 if (!mixed)
@@ -301,9 +300,7 @@ namespace FleetSurvival.Combat
 
             GUILayout.BeginHorizontal();
             GUILayout.Label("BR");
-            aiRatingText = GUILayout.TextField(aiRatingText, GUILayout.Width(75));
-            if (GUILayout.Button("Задать BR"))
-                aiNote = TryNumber(aiRatingText, out double br) && aiRating.Set(ship.Id, br) ? "BR принят." : "Требуется положительный BR.";
+            GUILayout.Label(aiRating.TryGet(ship.Id, out double currentBR) ? currentBR.ToString("F2") : "—");
             GUILayout.Label("Щит, Ф");
             aiShield = GUILayout.TextField(aiShield, GUILayout.Width(100));
             GUILayout.Label("Энергия, МДж");
