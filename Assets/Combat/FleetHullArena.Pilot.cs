@@ -27,7 +27,7 @@ namespace FleetSurvival.Combat
             var ai = weaponRun.Ai;
             if (ai == null)
             {
-                aiRating = new P3AiDiagnosticRating();
+                aiRating = weaponRun.Ratings;
                 ai = weaponRun.EnableAi(aiRating);
             }
             foreach (var entry in ships)

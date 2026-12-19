@@ -104,7 +104,7 @@ namespace FleetSurvival.Combat
             const int seed = 41;
             using var combat = new CombatRun();
             using var weapons = new P3WeaponRun(combat, seed: seed);
-            var rating = new P3AiDiagnosticRating();
+            var rating = weapons.Ratings;
             var ai = weapons.EnableAi(rating);
             var maneuvers = weapons.EnableManeuvers(seed);
             var random = new System.Random(seed);
@@ -143,10 +143,18 @@ namespace FleetSurvival.Combat
                     weapons.Equip(mount, 0, model);
                     mounted++;
                 }
-                rating.Set(battery.Source, 400);
+
                 ai.Configure(battery, catalog.AiProfiles.DefaultFor(hull.Class));
             }
 
+            long cold = Clock.GetTimestamp();
+            foreach (var motor in motors) rating.Read(motor.Snapshot.Id);
+            cold = Clock.GetTimestamp() - cold;
+            long cached = Clock.GetTimestamp();
+            for (int n = 0; n < 100; n++)
+                foreach (var motor in motors) rating.Read(motor.Snapshot.Id);
+            cached = Clock.GetTimestamp() - cached;
+            int builds = rating.Calculations;
             if (orders)
                 for (int i = 0; i < count; i++)
                 {
@@ -260,7 +268,7 @@ namespace FleetSurvival.Combat
             message.Append(FormattableString.Invariant($"jointP95Ms={P95(row => row.C1 + row.C2):F4} physicsMeanMs={Ms(samples.Average(row => row.Physics)):F4} physicsP95Ms={P95(row => row.Physics):F4} "));
             message.AppendLine(FormattableString.Invariant($"bytes={allocatedBytes} allocations={allocationCount} collections={collections} tempo={ticks * 0.02 / elapsed:F3}"));
             message.Append(FormattableString.Invariant($"queries={m.Queries} candidates={m.Candidates} exact={m.Exact} threats={m.DetectedThreats} evasions={m.Evasions} avoidance={m.Avoidances} "));
-            message.AppendLine(FormattableString.Invariant($"indexMs={Ms(m.IndexTime):F4} queryMs={Ms(m.QueryTime):F4} geometryMs={Ms(m.GeometryTime):F4} planMs={Ms(m.PlanTime):F4} threatMs={Ms(m.ThreatTime):F4} controllerMs={Ms(m.ControllerTime):F4}"));
+            message.AppendLine(FormattableString.Invariant($"fuseScans={m.FuseScans} fuseReuses={m.FuseReuses} brColdMs={Ms(cold):F5} brCache100Ms={Ms(cached):F5} brBuilds={builds} brExtra={rating.Calculations-builds} indexMs={Ms(m.IndexTime):F4} queryMs={Ms(m.QueryTime):F4} geometryMs={Ms(m.GeometryTime):F4} planMs={Ms(m.PlanTime):F4} threatMs={Ms(m.ThreatTime):F4} controllerMs={Ms(m.ControllerTime):F4}"));
             if (orders)
             {
                 var totals = ai.OrderMetrics;

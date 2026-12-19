@@ -34,7 +34,7 @@ namespace FleetSurvival.Combat
             var ai = weaponRun.Ai;
             if (ai == null)
             {
-                aiRating = new P3AiDiagnosticRating();
+                aiRating = weaponRun.Ratings;
                 ai = weaponRun.EnableAi(aiRating);
             }
             foreach (var entry in ships)
@@ -55,7 +55,6 @@ namespace FleetSurvival.Combat
             var ship = entry.Motor.Snapshot;
             if (ship.Resources.LifeStatus != ShipLifeStatus.Alive || ai.HasFleetPilot(ship.Id))
                 return;
-            aiRating.Set(ship.Id, ship.Side == ShipSide.Enemy ? 1000 : 400);
             if (!ai.Configure(entry.Battery, SurvivalCatalog.Stock.AiProfiles.DefaultFor(entry.Hull.Class)))
                 throw new InvalidOperationException("Could not configure the C4 diagnostic carrier.");
         }
