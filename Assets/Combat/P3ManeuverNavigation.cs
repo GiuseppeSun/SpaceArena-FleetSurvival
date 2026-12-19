@@ -222,12 +222,14 @@ namespace FleetSurvival.Combat
             long start = Stopwatch.GetTimestamp();
             first = float.PositiveInfinity;
             P3NavigationHull result = default;
+            Span<Vector3> path = stackalloc Vector3[SliceCount];
+            PreparePath(own, intent, path);
             foreach (int i in candidates)
             {
                 var other = bodies[i];
                 if (other.Id == own.Id || !Responsible(own.Class, other.Class))
                     continue;
-                float time = FirstContact(own, other, intent, ref metrics.Exact);
+                float time = FirstContact(own, other, intent, path, ref metrics.Exact);
                 if (time < first || time == first && time < float.PositiveInfinity && other.Id.Value < result.Id.Value)
                 {
                     first = time;
@@ -270,11 +272,25 @@ namespace FleetSurvival.Combat
         internal static float FirstContact(in P3NavigationHull own, in P3NavigationHull other, in P3MotionIntent intent)
         {
             long exact = 0;
-            return FirstContact(own, other, intent, ref exact);
+            Span<Vector3> path = stackalloc Vector3[SliceCount];
+            PreparePath(own, intent, path);
+            return FirstContact(own, other, intent, path, ref exact);
+        }
+
+        private const int SliceCount = 4;
+        private const float SliceLength = Horizon / SliceCount;
+
+        // Only the other hull changes across the neighbor loop. Preserve each original
+        // sample time (i * length + length) and the original floating-point operations.
+        private static void PreparePath(in P3NavigationHull own, in P3MotionIntent intent, Span<Vector3> path)
+        {
+            var plan = new P3ManeuverFlight.TravelPlan(own.Ship, intent);
+            for (int i = 0; i < SliceCount; i++)
+                path[i] = own.Pose.Position + plan.At(i * SliceLength + SliceLength);
         }
 
         private static float FirstContact(in P3NavigationHull own, in P3NavigationHull other, in P3MotionIntent intent,
-            ref long exact)
+            ReadOnlySpan<Vector3> path, ref long exact)
         {
             var a = own.Pose;
             var b = other.Pose;
@@ -283,13 +299,12 @@ namespace FleetSurvival.Combat
             if ((b.Position - a.Position).sqrMagnitude > Mathf.Pow(radius + (maxOwn + b.LinearVelocity.magnitude) * Horizon, 2))
                 return float.PositiveInfinity;
 
-            const int slices = 4;
-            const float length = Horizon / slices;
+            const float length = SliceLength;
             Vector3 start = a.Position;
-            for (int i = 0; i < slices; i++)
+            for (int i = 0; i < SliceCount; i++)
             {
                 float time = i * length;
-                var end = a.Position + P3ManeuverFlight.Travel(own.Ship, intent, time + length);
+                var end = path[i];
                 var beginOffset = b.Position + b.LinearVelocity * time - start;
                 var endOffset = b.Position + b.LinearVelocity * (time + length) - end;
                 if (!P3ManeuverFlight.SweptRadius(beginOffset, endOffset, radius))
