@@ -11,6 +11,29 @@ namespace FleetSurvival.EditMode.Tests
         private readonly P3Rating service = new(RatingProfile.Default);
         private static RatingInput Stock(int i = 0) => P3Rating.Reference(SurvivalCatalog.Stock.FleetHulls.Ships[i]);
 
+        [Test]
+        public void D1_FuseContactsMatchScanExcludingEachObserverEvenOnTies()
+        {
+            // Cover empty, single, tied and distinct times in all orders.
+            for (int mask = 0; mask < 256; mask++)
+            {
+                var contacts = P3ManeuverThreats.FuseContacts.Empty;
+                var times = new float[4];
+                for (int i = 0; i < times.Length; i++)
+                {
+                    int sample = (mask >> (i * 2)) & 3;
+                    times[i] = sample == 3 ? float.PositiveInfinity : sample * .25f;
+                    if (float.IsFinite(times[i]))
+                        contacts.Include(new InstanceId(i + 1), times[i]);
+                }
+                for (int observer = 0; observer <= times.Length; observer++)
+                {
+                    float expected = times.Where((_, i) => i != observer).Min();
+                    Assert.AreEqual(expected, contacts.Except(new InstanceId(observer + 1)));
+                }
+            }
+        }
+
         [Test] public void T01_T03_ReferencesAndEmptySlots()
         {
             for (int i = 0; i < 7; i++)
