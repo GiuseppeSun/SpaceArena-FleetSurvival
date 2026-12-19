@@ -77,7 +77,15 @@ namespace FleetSurvival.Combat
             int pilotDemo = Array.IndexOf(args, "-fleet-c5-demo");
             if (P3ManeuverBenchmark.TryStart(this, args))
                 return;
-            if (pilotDemo >= 0)
+            int d1 = Array.IndexOf(args, "-fleet-d1-demo");
+            if (d1 >= 0)
+            {
+                string scenario = d1 + 1 < args.Length ? args[d1 + 1] : "reference";
+                if (scenario == "mixed") StartPilotDemo("mixed");
+                else ResetFleet();
+                StartRatingDemo(scenario, Array.IndexOf(args, "-fleet-d1-verify") >= 0);
+            }
+            else if (pilotDemo >= 0)
             {
                 StartPilotDemo(pilotDemo + 1 < args.Length ? args[pilotDemo + 1] : "flight");
                 int screenshot = Array.IndexOf(args, "-fleet-c5-screenshot");
@@ -507,6 +515,11 @@ namespace FleetSurvival.Combat
                 return;
             }
 
+            if (ratingReport != null)
+            {
+                OnRatingGUI();
+                if (showRating) return;
+            }
             if (showGroups)
                 DrawGroups();
             else if (showOrders)

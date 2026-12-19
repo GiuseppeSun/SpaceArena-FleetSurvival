@@ -5,7 +5,7 @@ using FleetSurvival.Core;
 
 namespace FleetSurvival.Combat
 {
-    internal sealed record RatingProfile(string Version, double Fire = 40, double Defense = 40,
+    internal sealed record RatingProfile(string Version, double Fire = 29, double Defense = 40,
         double Motion = 20, double Interception = 12, double Repair = 15, double PeakShare = .25,
         double Horizon = 30, double Range = 2000, double Speed = 900, double Spread = 3,
         double ShieldRate = 500, double HullRate = 300, double Gap = 6, double ThreatHP = 100,

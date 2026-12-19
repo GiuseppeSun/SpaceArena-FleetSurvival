@@ -13,7 +13,7 @@ namespace FleetSurvival.Combat
         private bool showAi;
         private string currentAiDemo, aiNote = "";
         private string aiPriorities = "", aiCalibre = "", aiRange = "", aiConcentration = "2";
-        private string aiRatingText = "400", aiShield = "", aiEnergy = "";
+        private string aiShield = "", aiEnergy = "";
         private P3RatingCache aiRating;
         private InstanceId aiEdited;
         private Vector2 aiScroll;
@@ -215,7 +215,6 @@ namespace FleetSurvival.Combat
             aiCalibre = state.Profile.CalibreOverride?.ToString() ?? "";
             aiRange = state.Profile.RangeOverride?.ToString("G9", CultureInfo.InvariantCulture) ?? "";
             aiConcentration = state.Profile.Concentration.ToString("G9", CultureInfo.InvariantCulture);
-            aiRatingText = aiRating.TryGet(ship.Id, out double rating) ? rating.ToString("G9", CultureInfo.InvariantCulture) : "";
             aiShield = ship.Resources.Shield.ToString("G9", CultureInfo.InvariantCulture);
             aiEnergy = ship.P3WeaponEnergyMJ.ToString("G9", CultureInfo.InvariantCulture);
             aiTargetIndex = 0;
