@@ -61,20 +61,39 @@ namespace FleetSurvival.Combat
         internal static float BrakeAcceleration(HullFlightProfile flight) => flight.ForwardAcceleration * flight.BrakeRatio;
 
         // A short-horizon estimate with fixed thrust axes. ShipMotor owns the actual integration.
-        internal static Vector3 Travel(in ShipSnapshot ship, in P3MotionIntent intent, float seconds)
+        internal static Vector3 Travel(in ShipSnapshot ship, in P3MotionIntent intent, float seconds) =>
+            new TravelPlan(ship, intent).At(seconds);
+
+        // A single evasion option samples the same acceleration curve for every incoming path.
+        internal readonly struct TravelPlan
         {
-            var pose = ship.Kinematics;
-            var flight = ship.Stats.Motion.Flight;
-            var goal = intent.Brake ? Vector3.zero : Limit(intent.Velocity, pose.Orientation, flight);
-            var change = goal - pose.LinearVelocity;
-            float speedChange = change.magnitude;
-            if (speedChange < 0.0001f)
-                return pose.LinearVelocity * seconds;
-            var axis = change / speedChange;
-            float acceleration = intent.Brake ? BrakeAcceleration(flight) : Acceleration(axis, pose.Orientation, flight);
-            float accelerating = Mathf.Min(seconds, speedChange / acceleration);
-            return pose.LinearVelocity * accelerating + axis * (0.5f * acceleration * accelerating * accelerating) +
-                goal * (seconds - accelerating);
+            private readonly Vector3 velocity, goal, axis;
+            private readonly float acceleration, duration;
+            private readonly bool coasting;
+
+            internal TravelPlan(in ShipSnapshot ship, in P3MotionIntent intent)
+            {
+                var pose = ship.Kinematics;
+                var flight = ship.Stats.Motion.Flight;
+                velocity = pose.LinearVelocity;
+                goal = intent.Brake ? Vector3.zero : Limit(intent.Velocity, pose.Orientation, flight);
+                var change = goal - velocity;
+                float speedChange = change.magnitude;
+                coasting = speedChange < 0.0001f;
+                axis = coasting ? default : change / speedChange;
+                acceleration = coasting ? 0 : intent.Brake ? BrakeAcceleration(flight) :
+                    Acceleration(axis, pose.Orientation, flight);
+                duration = coasting ? 0 : speedChange / acceleration;
+            }
+
+            internal Vector3 At(float seconds)
+            {
+                if (coasting)
+                    return velocity * seconds;
+                float accelerating = Mathf.Min(seconds, duration);
+                return velocity * accelerating + axis * (0.5f * acceleration * accelerating * accelerating) +
+                    goal * (seconds - accelerating);
+            }
         }
 
         internal static Vector3 Unit(Vector3 direction, Vector3 fallback) =>

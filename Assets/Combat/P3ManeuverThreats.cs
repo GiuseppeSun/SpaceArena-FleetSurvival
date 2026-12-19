@@ -55,6 +55,31 @@ namespace FleetSurvival.Combat
             }
         }
 
+        // Each hull contributes at most one contact. Excluding the observing hull can
+        // only remove the first contact, in which case the second is the answer.
+        internal struct FuseContacts
+        {
+            private InstanceId nearest;
+            private float first;
+            internal float Second { get; private set; }
+
+            internal static FuseContacts Empty => new() { first = float.PositiveInfinity, Second = float.PositiveInfinity };
+
+            internal void Include(InstanceId hull, float time)
+            {
+                if (time < first)
+                {
+                    Second = first;
+                    first = time;
+                    nearest = hull;
+                }
+                else if (time < Second)
+                    Second = time;
+            }
+
+            internal float Except(InstanceId observer) => nearest == observer ? Second : first;
+        }
+
         private readonly struct Risk
         {
             internal readonly InstanceId Id;
@@ -72,6 +97,7 @@ namespace FleetSurvival.Combat
         private readonly List<int> candidates = new();
         private readonly List<Threat> threats = new();
         private readonly List<Probe> probes = new();
+        private readonly Dictionary<int, FuseContacts> fuses = new();
         private readonly List<PathLeg> legs = new();
         private readonly Dictionary<int, (int Start, int Count)> paths = new();
         private readonly Dictionary<InstanceId, int> active = new();
@@ -111,6 +137,7 @@ namespace FleetSurvival.Combat
             index.Clear();
             threats.Clear();
             paths.Clear();
+            fuses.Clear();
             legs.Clear();
             for (int i = 0; i < flights.Count; i++)
             {
@@ -265,16 +292,24 @@ namespace FleetSurvival.Combat
 
         private float OtherFuse(int index, InstanceId own, ref P3ManeuverMetrics metrics)
         {
+            // The snapshot and all uncontrolled trajectories are immutable until Build.
+            if (fuses.TryGetValue(index, out var contacts))
+            {
+                metrics.FuseReuses++;
+                return contacts.Except(own);
+            }
+            metrics.FuseScans++;
+            contacts = FuseContacts.Empty;
             var threat = threats[index];
-            float first = float.PositiveInfinity;
             var path = paths[index];
             foreach (var body in hulls)
             {
-                if (body.Id == own || body.Id == threat.Shot.Source)
+                if (body.Id == threat.Shot.Source)
                     continue;
                 var pose = body.Pose;
                 var end = pose.Position + pose.LinearVelocity * Horizon;
-                var pad = Vector3.one * body.Radius;
+                float radius = body.Radius;
+                var pad = Vector3.one * radius;
                 var min = Vector3.Min(pose.Position, end) - pad;
                 var max = Vector3.Max(pose.Position, end) + pad;
                 if (min.x > threat.Max.x || max.x < threat.Min.x || min.y > threat.Max.y || max.y < threat.Min.y ||
@@ -283,37 +318,47 @@ namespace FleetSurvival.Combat
                 for (int i = path.Start; i < path.Start + path.Count; i++)
                 {
                     var leg = legs[i];
-                    if (leg.Start >= first)
+                    if (leg.Start >= contacts.Second)
                         break;
                     if (!TryBoxAt(body, leg, default, controlled: false,
-                        threat.Guided.Value.Launch.Parameters.ProximityRadius, out var box))
+                        radius + threat.Guided.Value.Launch.Parameters.ProximityRadius, out var box))
                         continue;
                     metrics.Exact++;
                     float contact = Fuse(threat, leg, box);
                     if (float.IsFinite(contact))
                     {
-                        first = Mathf.Min(first, contact);
+                        contacts.Include(body.Id, contact);
                         break;
                     }
                 }
             }
-            return first;
+            fuses.Add(index, contacts);
+            return contacts.Except(own);
         }
 
         private Risk Measure(in P3NavigationHull own, in P3MotionIntent intent, out float total, ref P3ManeuverMetrics metrics)
         {
             var primary = new Risk(default, float.PositiveInfinity, 0);
             total = 0;
+            if (probes.Count == 0)
+                return primary;
+            var plan = new P3ManeuverFlight.TravelPlan(own.Ship, intent);
+            float radius = own.Radius;
             foreach (var probe in probes)
             {
                 var hazard = threats[probe.Threat];
                 var path = paths[probe.Threat];
+                var parameters = hazard.Guided?.Launch.Parameters;
+                float direct = radius + (parameters?.ProximityRadius ?? 0f);
+                float splash = parameters.HasValue ? Mathf.Max(direct, radius + parameters.Value.BlastRadius) : direct;
                 for (int i = path.Start; i < path.Start + path.Count; i++)
                 {
                     var leg = legs[i];
-                    var parameters = hazard.Guided?.Launch.Parameters;
-                    float reach = parameters.HasValue ? Mathf.Max(parameters.Value.BlastRadius, parameters.Value.ProximityRadius) : 0f;
-                    if (!TryBoxAt(own, leg, intent, controlled: true, reach, out var body))
+                    // Blast radius matters only if another hull can trigger this projectile
+                    // by the end of the segment. Otherwise only our own fuse can fire.
+                    float deadline = leg.Start + leg.Length + 0.00001f;
+                    float bound = probe.OtherFuse <= deadline ? splash : direct;
+                    if (!TryBoxAt(own, leg, plan, controlled: true, bound, out var body))
                     {
                         if (probe.OtherFuse <= leg.Start + leg.Length)
                             break;
@@ -325,7 +370,7 @@ namespace FleetSurvival.Combat
                     if (hazard.Guided is GuidedSnapshot guided)
                     {
                         time = Mathf.Min(Fuse(hazard, leg, body), probe.OtherFuse);
-                        if (!float.IsFinite(time) || time > leg.Start + leg.Length + 0.00001f)
+                        if (!float.IsFinite(time) || time > deadline)
                             continue;
                         double elapsed = Mathf.Clamp(time - leg.Start, 0, leg.Length);
                         var center = leg.Shot.Position + leg.Shot.Velocity * elapsed;
@@ -378,16 +423,16 @@ namespace FleetSurvival.Combat
             return contact;
         }
 
-        private static bool TryBoxAt(in P3NavigationHull hull, in PathLeg leg, in P3MotionIntent motion, bool controlled,
-            float reach, out Body box)
+        private static bool TryBoxAt(in P3NavigationHull hull, in PathLeg leg, in P3ManeuverFlight.TravelPlan plan, bool controlled,
+            float bound, out Body box)
         {
             var pose = hull.Pose;
             float endTime = leg.Start + leg.Length;
-            var start = controlled ? P3ManeuverFlight.Travel(hull.Ship, motion, leg.Start) : pose.LinearVelocity * leg.Start;
-            var end = controlled ? P3ManeuverFlight.Travel(hull.Ship, motion, endTime) : pose.LinearVelocity * endTime;
+            var start = controlled ? plan.At(leg.Start) : pose.LinearVelocity * leg.Start;
+            var end = controlled ? plan.At(endTime) : pose.LinearVelocity * endTime;
             var relative = ToVector(leg.Shot.Position) - pose.Position;
             var sweptEnd = relative + ToVector(leg.Shot.Velocity) * leg.Length;
-            if (!P3ManeuverFlight.SweptRadius(relative - start, sweptEnd - end, hull.Radius + reach + 0.01f))
+            if (!P3ManeuverFlight.SweptRadius(relative - start, sweptEnd - end, bound + 0.01f))
             {
                 box = default;
                 return false;

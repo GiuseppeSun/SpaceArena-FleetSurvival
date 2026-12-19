@@ -76,6 +76,7 @@ namespace FleetSurvival.Combat
     {
         internal long PlanTime, IndexTime, QueryTime, GeometryTime, ThreatTime, ControllerTime, LastTickTime;
         internal long Plans, Queries, Candidates, Exact, DetectedThreats, Evasions, Avoidances;
+        internal long FuseScans, FuseReuses;
         internal int Active, PlannedThisTick, PeakPlans;
     }
 
