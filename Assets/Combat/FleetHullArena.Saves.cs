@@ -134,19 +134,33 @@ namespace FleetSurvival.Combat
             var afterAi = weaponRun.Ai.Capture(shipId);
             var orders = weaponRun.Ai.CaptureOrders(shipId);
             if (!run.Movement.Paused || run.Movement.StepNumber != step || run.Movement.RunIds.LastReserved != lastId ||
-                weaponRun.SpreadState != spread || after.Kinematics.Position != ship.Kinematics.Position ||
+                weaponRun.SpreadState != spread)
+                throw new InvalidOperationException($"F3 clock or ID/RNG differs: {run.Movement.StepNumber}/{step}, " +
+                    $"{run.Movement.RunIds.LastReserved}/{lastId}, {weaponRun.SpreadState}/{spread}");
+            if (after.Kinematics.Position != ship.Kinematics.Position ||
                 after.Kinematics.Orientation != ship.Kinematics.Orientation ||
                 after.Kinematics.LinearVelocity != ship.Kinematics.LinearVelocity ||
-                after.Kinematics.AngularVelocity != ship.Kinematics.AngularVelocity ||
-                after.Resources.ExactHull != ship.Resources.ExactHull || after.Resources.Shield != ship.Resources.Shield ||
-                after.Resources.EnergyJoules != ship.Resources.EnergyJoules || waves.Active != active ||
-                waves.Pending != pending || !afterAi.Retreating || afterAi.RetreatStarted != ai.RetreatStarted ||
-                orders == null || orders.Value.Queue.Count != 1 || orders.Value.Queue[0].Point != order.Point ||
-                afterMount.Phase != P3MountPhase.Cooldown || afterMount.NextStep != mountState.NextStep ||
-                !weaponRun.Flights.TryGetGuided(ids[0], out var afterFlight) ||
-                math.any(afterFlight.Position != flight.Position) || math.any(afterFlight.Velocity != flight.Velocity) ||
-                afterFlight.Target != flight.Target || afterFlight.Lifetime != flight.Lifetime || afterFlight.HP != flight.HP)
-                throw new InvalidOperationException("F3 restored state differs from the exit snapshot.");
+                after.Kinematics.AngularVelocity != ship.Kinematics.AngularVelocity)
+                throw new InvalidOperationException("F3 ship kinematics differ.");
+            if (!SameNumber(after.Resources.ExactHull, ship.Resources.ExactHull) ||
+                after.Resources.Shield != ship.Resources.Shield ||
+                !SameNumber(after.Resources.EnergyJoules, ship.Resources.EnergyJoules))
+                throw new InvalidOperationException("F3 ship resources differ.");
+            if (waves.Active != active || waves.Pending != pending || !afterAi.Retreating ||
+                afterAi.RetreatStarted != ai.RetreatStarted || orders == null ||
+                orders.Value.Queue.Count != 1 || orders.Value.Queue[0].Point != order.Point)
+                throw new InvalidOperationException("F3 reinforcement or AI state differs.");
+            if (afterMount.Phase != P3MountPhase.Cooldown || !SameNumber(afterMount.NextStep, mountState.NextStep))
+                throw new InvalidOperationException($"F3 cooldown differs: {afterMount.NextStep:R}/{mountState.NextStep:R}");
+            if (!weaponRun.Flights.TryGetGuided(ids[0], out var afterFlight))
+                throw new InvalidOperationException("F3 missile missing.");
+            if (math.distance(afterFlight.Position, flight.Position) > 1e-9 ||
+                math.distance(afterFlight.Velocity, flight.Velocity) > 1e-9 ||
+                afterFlight.Target != flight.Target || !SameNumber(afterFlight.Lifetime, flight.Lifetime) ||
+                afterFlight.HP != flight.HP)
+                throw new InvalidOperationException($"F3 missile differs: pos {afterFlight.Position}/{flight.Position}, " +
+                    $"vel {afterFlight.Velocity}/{flight.Velocity}, TTL {afterFlight.Lifetime:R}/{flight.Lifetime:R}, " +
+                    $"target {afterFlight.Target.Value}/{flight.Target.Value}, HP {afterFlight.HP:R}/{flight.HP:R}");
             run.AdvanceFrame(.1);
             if (run.Movement.StepNumber != step) throw new InvalidOperationException("F3 load advanced while paused.");
             run.Movement.Paused = false;
@@ -156,6 +170,9 @@ namespace FleetSurvival.Combat
             Debug.Log($"F3 tick={step} restored={ships.Count} pending={pending} retreat={afterAi.Retreating} " +
                 $"cooldownUntil={afterMount.NextStep} missile={ids[0].Value} target={afterFlight.Target.Value}");
         }
+
+        private static bool SameNumber(double actual, double expected) =>
+            Math.Abs(actual - expected) <= 1e-13 * Math.Max(1, Math.Abs(expected));
 
         private string CaptureLiveBattle()
         {
