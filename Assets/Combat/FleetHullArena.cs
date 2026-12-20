@@ -228,10 +228,10 @@ namespace FleetSurvival.Combat
             Overview();
         }
 
-        private Entry SpawnDiagnosticHull(FleetHull hull, in ShipKinematics pose, ShipSide side)
+        private Entry SpawnDiagnosticHull(FleetHull hull, in ShipKinematics pose, ShipSide side, ShipStats? initialStats = null)
         {
             var size = hull.Flight.Size;
-            var motor = hull.Spawn(run, pose, side);
+            var motor = run.AddShip(hull.Configuration, pose, side, effective: initialStats, fleetClass: hull.Class);
             var model = new GameObject(hull.Configuration.Hull.DisplayName);
             model.transform.SetParent(transform, false);
             model.transform.SetPositionAndRotation(pose.Position, pose.Orientation);

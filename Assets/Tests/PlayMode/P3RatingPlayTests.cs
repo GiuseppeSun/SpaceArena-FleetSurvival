@@ -9,6 +9,30 @@ namespace FleetSurvival.PlayMode.Tests
     public sealed class P3RatingPlayTests
     {
         [Test]
+        public void WaveBossSpawnsAtFullRatedStrengthForEveryHull()
+        {
+            using var combat = new CombatRun();
+            using var weapons = new P3WeaponRun(combat);
+            var service = new P3Rating(RatingProfile.Default);
+            foreach (var hull in SurvivalCatalog.Stock.FleetHulls.Ships)
+            {
+                var input = FleetHullArena.EnemyInput(hull, true, 2);
+                var pose = new ShipKinematics(Vector3.right * (int)hull.Class * 1500,
+                    Quaternion.identity, Vector3.zero, Vector3.zero);
+                var motor = combat.AddShip(hull.Configuration, pose, ShipSide.Enemy,
+                    effective: input.Ship, fleetClass: hull.Class);
+                var battery = weapons.Attach(motor, hull.Class, hull.Installations);
+                for (int i = 0; i < input.Guns.Count; i++)
+                    Assert.True(weapons.Equip(battery.Mounts[i], 0, input.Guns[i].Model));
+                var snapshot = motor.Snapshot;
+                Assert.AreEqual(input.Ship.MaxHull, snapshot.Resources.Hull);
+                Assert.AreEqual(input.Ship.MaxShield, snapshot.Resources.Shield);
+                Assert.AreEqual(hull.Flight, snapshot.Stats.Motion.Flight);
+                Assert.AreEqual(service.Calculate(input).Total, weapons.Ratings.Read(snapshot.Id).Total, .001);
+            }
+        }
+
+        [Test]
         public void D1_SharedProjectileScansOncePerSnapshotThenRefreshes()
         {
             using var combat = new CombatRun();

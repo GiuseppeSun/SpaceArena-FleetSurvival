@@ -10,17 +10,22 @@ namespace FleetSurvival.Combat
     internal sealed partial class FleetHullArena
     {
         private const int WaveSeed = 41;
-        private static readonly P3WaveRules WaveRules = new(6, 3, 32, 200, 125, 150, .15m, 1.6m, 1.25m);
+        private static readonly P3WaveRules WaveRules = new(6, 3, 32, 200, 125, 150, .15m, 1.6m, 1.25m, 1.1m, 1.2m, 4);
         private P3WaveRun waves;
         private P3Progress progress;
         private string profilePath, runId;
+        private bool savePending;
         private int difficulty = 1;
         private P3WavePlan preview;
+        private readonly Dictionary<string, RatingInput> enemyInputs = new();
+        private readonly Collider[] waveObstacles = new Collider[1];
         private readonly Dictionary<InstanceId, P3WaveEntry> waveShips = new();
 
         private void StartWaveDemo()
         {
-            profilePath = Path.Combine(Application.persistentDataPath, "fs-p3-e-profile.json");
+            bool verify = Array.IndexOf(Environment.GetCommandLineArgs(), "-fleet-e-verify") >= 0;
+            profilePath = verify ? Path.Combine(Application.temporaryCachePath, Guid.NewGuid().ToString("N") + ".json")
+                : Path.Combine(Application.persistentDataPath, "fs-p3-e-profile.json");
             try { progress = P3Progress.Read(profilePath); }
             catch (Exception ex) when (ex is IOException or System.Runtime.Serialization.SerializationException)
             {
@@ -34,6 +39,58 @@ namespace FleetSurvival.Combat
             runId = Guid.NewGuid().ToString("N");
             run.Destroyed += RecordWaveLoss;
             run.StepCompleted += ResolveWaveStep;
+            if (verify) StartCoroutine(VerifyWaves());
+        }
+
+        private bool CallPreview()
+        {
+            if (!progress.Active && (!progress.Begin(difficulty) ||
+                !Yard.ApplyStartBonus(progress.EconomyLevel, progress.IndustryLevel))) return false;
+            return waves.Call(preview);
+        }
+
+        private System.Collections.IEnumerator VerifyWaves()
+        {
+            yield return null;
+            int exit = 1;
+            try
+            {
+                run.Movement.Paused = false;
+                for (int wave = 1; wave <= WaveRules.FinalWave + 1; wave++)
+                {
+                    preview = MakePreview();
+                    if (!CallPreview()) throw new InvalidOperationException("Wave call failed");
+                    int ticks = 0;
+                    while (waves.Phase == P3RunPhase.Battle)
+                    {
+                        if (++ticks > 500) throw new InvalidOperationException($"Wave {wave} stalled");
+                        foreach (var id in waveShips.Keys)
+                            run.QueueP3DiagnosticHit(id, float.MaxValue, float.MaxValue);
+                        run.AdvanceStep();
+                    }
+                    if (waves.CompletedWaves != wave || waveShips.Count != 0)
+                        throw new InvalidOperationException("Incomplete roster");
+                    Debug.Log($"WAVE {wave} BR={waves.DestroyedBr} stock={Yard.Stock.Count()}");
+                    if (wave == WaveRules.FinalWave && (!waves.Won || !waves.ContinueEndless()))
+                        throw new InvalidOperationException("Victory transition failed");
+                }
+                Yard.HitBase(Yard.MaxHull);
+                run.AdvanceStep();
+                var saved = P3Progress.Read(profilePath);
+                if (savePending || !waves.Defeated || !waves.Won || waves.EndlessWaves != 1 ||
+                    saved.Unlocked != 2 || saved.Balance <= 0 || saved.Balance != progress.Balance ||
+                    saved.Templates.Count == 0) throw new InvalidOperationException("Profile verification failed");
+                Debug.Log("WAVES-PASS");
+                exit = 0;
+            }
+            catch (Exception ex) { Debug.LogError($"WAVES-FAIL {ex}"); }
+            finally
+            {
+                File.Delete(profilePath);
+                File.Delete(profilePath + ".bak");
+                File.Delete(profilePath + ".tmp");
+            }
+            Application.Quit(exit);
         }
 
         private void ConfigureWaveAi(Entry entry)
@@ -42,7 +99,7 @@ namespace FleetSurvival.Combat
                 throw new InvalidOperationException("Failed to configure ship AI.");
         }
 
-        private RatingInput EnemyInput(FleetHull hull, bool boss)
+        internal static RatingInput EnemyInput(FleetHull hull, bool boss, int difficulty)
         {
             var input = P3Rating.Reference(hull);
             var baseline = input.Ship.P3Resources;
@@ -58,12 +115,19 @@ namespace FleetSurvival.Combat
             var rating = new P3Rating(RatingProfile.Default);
             var hulls = SurvivalCatalog.Stock.FleetHulls.Ships;
             var designs = new List<P3EnemyDesign>();
+            enemyInputs.Clear();
             for (int i = 0; i < hulls.Count; i++)
             {
-                designs.Add(new P3EnemyDesign($"regular.{i}", i, 1 + i,
-                    rating.Calculate(EnemyInput(hulls[i], false)).Freeze()));
-                designs.Add(new P3EnemyDesign($"boss.{i}", i, 1 + i,
-                    rating.Calculate(EnemyInput(hulls[i], true)).Freeze(), true));
+                AddDesign(i, false);
+                AddDesign(i, true);
+            }
+
+            void AddDesign(int index, bool boss)
+            {
+                string key = (boss ? "boss." : "regular.") + index;
+                var input = EnemyInput(hulls[index], boss, difficulty);
+                enemyInputs.Add(key, input);
+                designs.Add(new P3EnemyDesign(key, index, 1 + index, rating.Calculate(input).Freeze(), boss));
             }
             return P3WavePlanner.Generate(WaveSeed, waves.CompletedWaves + 1, difficulty, waves.Endless, WaveRules, designs);
         }
@@ -74,11 +138,11 @@ namespace FleetSurvival.Combat
             var direction = Quaternion.Euler(0, row.Direction * 90, 0) * Vector3.forward;
             var pos = direction * (2000 + row.Id * 55);
             var pose = new ShipKinematics(pos, Quaternion.LookRotation(-direction), Vector3.zero, Vector3.zero);
-            var entry = SpawnDiagnosticHull(hull, pose, ShipSide.Enemy);
-            var input = EnemyInput(hull, row.Design.Boss);
+            var input = enemyInputs[row.Design.Key];
+            if (!run.Movement.IsSpawnFree(pos, pose.Orientation, input.Ship.Motion, waveObstacles))
+                return false;
+            var entry = SpawnDiagnosticHull(hull, pose, ShipSide.Enemy, input.Ship);
             var id = entry.Motor.Snapshot.Id;
-            if (!run.TrySetP3Resources(id, input.Ship.P3Resources))
-                throw new InvalidOperationException("Failed to apply enemy profile.");
             for (int i = 0; i < input.Guns.Count; i++)
             {
                 var mount = entry.Battery.Mounts[i];
@@ -87,6 +151,9 @@ namespace FleetSurvival.Combat
                 if (!weaponRun.Equip(mount, 0, input.Guns[i].Model))
                     throw new InvalidOperationException("Failed to apply enemy loadout.");
             }
+            var actual = weaponRun.Ratings.Read(id);
+            if (actual == null || Math.Abs(actual.Total - row.Design.Rating.Value) > .001)
+                throw new InvalidOperationException($"Wave BR mismatch for {row.Design.Key}");
             ConfigureWaveAi(entry);
             waveShips.Add(id, row);
             return true;
@@ -99,6 +166,8 @@ namespace FleetSurvival.Combat
             var loot = P3WaveLoot.Roll(WaveSeed, waves.Plan.Number, enemy, outfitting.Modules);
             for (int i = 0; i < loot.Length; i++)
                 Yard.ReceiveTrophy(TrophyId(enemy.Id * 4 + i), loot[i].Model, loot[i].Rarity);
+            string blueprint = P3WaveLoot.Blueprint(WaveSeed, waves.Plan.Number, enemy, outfitting.Modules);
+            if (blueprint != null) Yard.Reward(TrophyId(enemy.Id * 4 + 3), blueprint, true);
         }
 
         private long TrophyId(int ordinal) => (long)waves.Plan.Number * 1000 + ordinal;
@@ -122,21 +191,36 @@ namespace FleetSurvival.Combat
                 if (progress.Active) FinishWaveDemo();
                 return;
             }
-            waves.Release(3, 1, run.Movement.Paused, SpawnWaveEntry);
+            if (waves.Phase == P3RunPhase.Battle)
+            {
+                int threshold = waves.Plan.Profile == P3WaveProfile.Patrol ? 0 : 1;
+                waves.Release(3, threshold, run.Movement.Paused, SpawnWaveEntry);
+            }
         }
 
         private void FinishWaveDemo()
         {
+            if (waves.Phase != P3RunPhase.Finished) waves.CloseStep();
             foreach (var plan in Yard.Plans)
                 progress.Remember(P3Template.Capture($"Корпус {plan.Hull}, пресет {plan.Id}", plan, Yard, "", false));
             waves.End();
+            run.Movement.Paused = true;
             if (progress.Finish(runId, difficulty, waves)) SaveProfile();
         }
 
         private void SaveProfile()
         {
-            try { progress.Save(profilePath); }
-            catch (IOException ex) { workshopMessage = $"Запись профиля: {ex.Message}"; }
+            try
+            {
+                progress.Save(profilePath);
+                savePending = false;
+                workshopMessage = "Профиль сохранён";
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Runtime.Serialization.SerializationException)
+            {
+                savePending = true;
+                workshopMessage = $"Запись профиля: {ex.Message}";
+            }
         }
 
         private void DrawWaveActions()
@@ -146,10 +230,7 @@ namespace FleetSurvival.Combat
                 try { preview ??= MakePreview(); }
                 catch (InvalidOperationException ex) { workshopMessage = ex.Message; return; }
                 if (GUILayout.Button($"Вызвать {preview.Number}: {preview.Profile}, {preview.Budget} BR"))
-                {
-                    if (!progress.Active && progress.Begin(difficulty)) Yard.ApplyStartBonus(progress.EconomyLevel * 100m);
-                    Result(waves.Call(preview));
-                }
+                    Result(CallPreview());
             }
             else if (waves.Phase == P3RunPhase.Battle)
             {
@@ -165,6 +246,7 @@ namespace FleetSurvival.Combat
         private void DrawProfile()
         {
             GUILayout.Label($"Профиль   {progress.Balance} очков   сложность {difficulty}/{progress.Unlocked}");
+            if (savePending && GUILayout.Button("Повторить запись профиля")) SaveProfile();
             if (!progress.Active && waves.Phase == P3RunPhase.Preparation && GUILayout.Button("Сменить сложность"))
             {
                 difficulty = difficulty == progress.Unlocked ? 1 : difficulty + 1;
@@ -177,6 +259,12 @@ namespace FleetSurvival.Combat
                 if (GUILayout.Button($"Стартовые ресурсы, уровень {progress.EconomyLevel} (+100 МЛ)"))
                 {
                     bool ok = progress.BuyEconomy();
+                    Result(ok);
+                    if (ok) SaveProfile();
+                }
+                if (GUILayout.Button($"Промышленность {progress.IndustryLevel}/5 (+10% скорости, 8 очков)"))
+                {
+                    bool ok = progress.BuyIndustry();
                     Result(ok);
                     if (ok) SaveProfile();
                 }

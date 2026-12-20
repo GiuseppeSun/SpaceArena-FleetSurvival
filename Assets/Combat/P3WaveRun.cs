@@ -10,7 +10,7 @@ namespace FleetSurvival.Combat
     {
         private readonly P3Workshop workshop;
         private readonly Queue<P3WaveEntry> waiting = new();
-        private readonly HashSet<int> active = new();
+        private readonly Dictionary<int, P3WaveEntry> active = new();
         internal P3WavePlan Plan { get; private set; }
         internal P3RunPhase Phase { get; private set; }
         internal int CompletedWaves { get; private set; }
@@ -26,15 +26,23 @@ namespace FleetSurvival.Combat
 
         internal bool Call(P3WavePlan plan)
         {
-            if (Phase != P3RunPhase.Preparation || plan == null || plan.Entries.Count == 0 ||
+            if (Phase != P3RunPhase.Preparation || plan?.Entries == null || plan.Entries.Count == 0 ||
+                plan.Unspent < 0 || plan.Unspent > plan.Budget ||
                 plan.Number != CompletedWaves + 1 || (Endless && plan.Final) ||
-                plan.Entries.Any(e => e.Id <= 0 || e.Design?.Rating == null) ||
+                plan.Entries.Any(e => e == null || e.Id <= 0 || e.Design?.Rating == null || (uint)e.Direction >= 4) ||
                 plan.Entries.Select(e => e.Id).Distinct().Count() != plan.Entries.Count)
                 return false;
-            if (!workshop.Call(plan.Number, plan.Entries.ToDictionary(e => (long)e.Id, e => e.Design.Rating),
-                    plan.Budget)) return false;
-            Plan = plan;
-            foreach (var e in plan.Entries) waiting.Enqueue(e);
+            decimal remaining = plan.Budget;
+            var entries = plan.Entries.ToArray();
+            foreach (var e in entries)
+            {
+                if (e.Design.Rating.Units > remaining) return false;
+                remaining -= e.Design.Rating.Units;
+            }
+            if (remaining != plan.Unspent || !workshop.Call(plan.Number,
+                    entries.ToDictionary(e => (long)e.Id, e => e.Design.Rating), plan.Budget)) return false;
+            Plan = plan with { Entries = Array.AsReadOnly(entries) };
+            foreach (var e in entries) waiting.Enqueue(e);
             Phase = P3RunPhase.Battle;
             return true;
         }
@@ -48,7 +56,7 @@ namespace FleetSurvival.Combat
             {
                 var e = waiting.Peek();
                 if (!spawn(e)) break;
-                active.Add(e.Id);
+                active.Add(e.Id, e);
                 waiting.Dequeue();
                 launched++;
             }
@@ -57,8 +65,9 @@ namespace FleetSurvival.Combat
 
         internal bool Kill(int id)
         {
-            if (Phase != P3RunPhase.Battle || !active.Contains(id) || !workshop.Kill(id)) return false;
-            DestroyedBr += Plan.Entries.First(e => e.Id == id).Design.Rating.Units;
+            if (Phase != P3RunPhase.Battle || !active.TryGetValue(id, out var enemy) ||
+                enemy.Design.Rating.Units > decimal.MaxValue - DestroyedBr || !workshop.Kill(id)) return false;
+            DestroyedBr += enemy.Design.Rating.Units;
             active.Remove(id);
             return true;
         }
@@ -68,6 +77,7 @@ namespace FleetSurvival.Combat
             if (Phase == P3RunPhase.Finished) return false;
             if (workshop.Ended)
             {
+                workshop.CloseRun();
                 Defeated = true;
                 Phase = P3RunPhase.Finished;
                 return false;
@@ -94,6 +104,7 @@ namespace FleetSurvival.Combat
 
         internal void End()
         {
+            if (Phase == P3RunPhase.Finished) return;
             Defeated |= workshop.Ended;
             Phase = P3RunPhase.Finished;
             workshop.CloseRun();

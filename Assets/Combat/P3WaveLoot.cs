@@ -38,6 +38,15 @@ namespace FleetSurvival.Combat
             return new P3Trophy(catalog[random.Index(catalog.Length)], Math.Max(2, rarity));
         }
 
+        internal static string Blueprint(int seed, int wave, P3WaveEntry enemy, IEnumerable<string> models)
+        {
+            var random = new P3WaveRandom(seed, wave, enemy.Id, 5);
+            int chance = 2 + (int)Math.Min(18, enemy.Design.Rating.Units / 100);
+            if (random.Index(100) >= chance) return null;
+            var catalog = models.Distinct().OrderBy(x => x, StringComparer.Ordinal).ToArray();
+            return catalog.Length == 0 ? null : catalog[random.Index(catalog.Length)];
+        }
+
         private static int Rarity(decimal br, ref P3WaveRandom random)
         {
             int roll = random.Index(1000);

@@ -14,6 +14,9 @@ namespace FleetSurvival.Combat
         [DataMember] private int unlocked = 1;
         [DataMember] private decimal balance;
         [DataMember] private int economy;
+        [DataMember] private int industry;
+        private int activeDifficulty;
+        internal int IndustryLevel => industry;
         [DataMember] private List<int> victories = new();
         [DataMember] private List<string> completedRuns = new();
         [DataMember] private List<P3Template> templates = new();
@@ -26,20 +29,23 @@ namespace FleetSurvival.Combat
         internal bool Begin(int difficulty)
         {
             if (Active || difficulty < 1 || difficulty > unlocked) return false;
+            activeDifficulty = difficulty;
             Active = true;
             return true;
         }
 
         internal void RecordVictory(int difficulty)
         {
-            if (Active && difficulty > 0 && difficulty <= unlocked && difficulty < int.MaxValue)
+            if (Active && difficulty == activeDifficulty && difficulty < int.MaxValue)
                 unlocked = Math.Max(unlocked, difficulty + 1);
         }
 
         internal bool Finish(string runId, int difficulty, P3WaveRun run)
         {
-            if (!Active || difficulty < 1 || difficulty > unlocked || run.Phase != P3RunPhase.Finished ||
-                !Guid.TryParseExact(runId, "N", out _) || completedRuns.Contains(runId)) return false;
+            if (!Active || difficulty != activeDifficulty || run?.Phase != P3RunPhase.Finished ||
+                !Guid.TryParseExact(runId, "N", out var id)) return false;
+            runId = id.ToString("N");
+            if (completedRuns.Contains(runId)) return false;
             bool first = run.Won && !victories.Contains(difficulty);
             decimal reward = (decimal.Floor(run.DestroyedBr / 100) + 2m * run.CompletedWaves) * difficulty;
             if (first) reward += 10m * difficulty;
@@ -62,10 +68,19 @@ namespace FleetSurvival.Combat
             return true;
         }
 
+        internal bool BuyIndustry()
+        {
+            if (Active || industry >= 5 || balance < 8) return false;
+            balance -= 8;
+            industry++;
+            return true;
+        }
+
         internal bool Reset()
         {
             if (Active) return false;
-            balance += 5 * economy;
+            balance += 5 * economy + 8 * industry;
+            industry = 0;
             economy = 0;
             return true;
         }
@@ -85,6 +100,7 @@ namespace FleetSurvival.Combat
             using var stream = File.OpenRead(path);
             var result = (P3Progress)Serializer().ReadObject(stream);
             if (result == null || result.version != 1 || result.unlocked < 1 || result.balance < 0 ||
+                result.industry < 0 || result.industry > 5 ||
                 result.economy < 0 || result.economy > 5 || result.victories == null ||
                 result.completedRuns == null || result.templates == null)
                 throw new SerializationException("Unsupported or damaged P3 profile.");

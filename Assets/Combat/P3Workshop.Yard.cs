@@ -49,7 +49,7 @@ namespace FleetSurvival.Combat
         internal void Advance(double seconds, int capacity, Func<Plan, double> ratingRatio, Func<Plan, long> launch)
         {
             if (Ended || !double.IsFinite(seconds) || seconds <= 0 || capacity < 0) return;
-            double speed = 1 + .5 * SpeedLevel;
+            double speed = 1 + industryBonus + .5 * SpeedLevel;
             foreach (var line in lines)
             {
                 if (line.Paused) continue;

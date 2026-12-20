@@ -104,6 +104,7 @@ namespace FleetSurvival.Combat
 
         private void UpdateWorkshop()
         {
+            if (waves?.Phase == P3RunPhase.Finished) return;
             int before = run.Movement.StepNumber;
             run.AdvanceFrame(Time.unscaledDeltaTime);
             int steps = run.Movement.StepNumber - before;
@@ -123,7 +124,7 @@ namespace FleetSurvival.Combat
             GUILayout.Label($"Верфь P3   •   {Yard.Balance} МЛ   •   {(Yard.Active ? "Бой" : "Подготовка")}   {workshopMessage}");
             workshopScroll = GUILayout.BeginScrollView(workshopScroll);
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button(run.Movement.Paused ? "Продолжить" : "Пауза")) TogglePause();
+            if (waves?.Phase != P3RunPhase.Finished && GUILayout.Button(run.Movement.Paused ? "Продолжить" : "Пауза")) TogglePause();
             if (waves != null) DrawWaveActions();
             else if (GUILayout.Button(Yard.Active ? "Завершить тестовую волну" : "Вызвать тестовую волну"))
             {
@@ -212,7 +213,7 @@ namespace FleetSurvival.Combat
                 if (saved != null) EditPlan(saved);
             }
             GUILayout.EndHorizontal();
-            foreach (var entry in ships.Where(e => (int)e.Hull.Class == editing.Hull))
+            foreach (var entry in ships.Where(e => (int)e.Hull.Class == editing.Hull && Yard.Assigned(e.Motor.Snapshot.Id.Value) != 0))
             {
                 long id = entry.Motor.Snapshot.Id.Value;
                 if (GUILayout.Button($"Корабль {id} • применить сохранённый пресет"))

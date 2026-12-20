@@ -70,9 +70,24 @@ namespace FleetSurvival.Combat
             return true;
         }
 
-        internal bool ApplyStartBonus(decimal amount) => wave == 0 && Credit(amount);
+        private bool startApplied;
+        private double industryBonus;
 
-        internal void CloseRun() => Ended = true;
+        internal bool ApplyStartBonus(int economy, int industry)
+        {
+            if (startApplied || wave != 0 || economy < 0 || industry < 0 || !Credit(100m * economy))
+                return false;
+            industryBonus = .1 * industry;
+            startApplied = true;
+            return true;
+        }
+
+        internal void CloseRun()
+        {
+            Ended = true;
+            Active = false;
+            pending.Clear();
+        }
 
         internal bool Complete()
         {

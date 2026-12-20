@@ -13,7 +13,8 @@ namespace FleetSurvival.Combat
         bool Final, IReadOnlyList<P3WaveEntry> Entries);
     internal sealed record P3WaveRules(int FinalWave, int BossEvery, int ManifestLimit,
         decimal FirstBudget, decimal PerWave, decimal EndlessGrowth, decimal PerDifficulty,
-        decimal BossFactor, decimal FinalFactor);
+        decimal BossFactor, decimal FinalFactor, decimal EscortFactor = 1m, decimal GroupFactor = 1m,
+        uint Version = 1);
 
     internal static class P3WavePlanner
     {
@@ -23,22 +24,30 @@ namespace FleetSurvival.Combat
             if (number < 1 || difficulty < 1 || rules.FinalWave < 1 || rules.BossEvery < 1 ||
                 rules.ManifestLimit < 3 || rules.FirstBudget <= 0 || rules.PerWave < 0 ||
                 rules.PerDifficulty < 0 || rules.EndlessGrowth < 0 || rules.BossFactor < 1 ||
-                rules.FinalFactor < 1 || endless != (number > rules.FinalWave))
+                rules.FinalFactor < 1 || rules.EscortFactor <= 0 || rules.GroupFactor <= 0 ||
+                rules.Version == 0 || endless != (number > rules.FinalWave))
                 throw new ArgumentOutOfRangeException(nameof(number));
             var designs = catalog.Where(d => d.FirstWave <= number)
+                .Select(d => d.Modules == null ? d : d with { Modules = Array.AsReadOnly(d.Modules.ToArray()) })
                 .OrderBy(d => d.Key, StringComparer.Ordinal).ToArray();
             if (designs.Any(d => string.IsNullOrEmpty(d.Key) || d.Rating == null || d.Hull < 0 || d.Hull > 6) ||
                 designs.Select(d => d.Key).Distinct().Count() != designs.Length)
                 throw new ArgumentException("Invalid enemy catalog.", nameof(catalog));
 
-            var random = new P3WaveRandom(seed, number, difficulty, 1);
+            var random = new P3WaveRandom(seed, number, difficulty, rules.Version);
             bool final = number == rules.FinalWave;
             bool boss = final || number % rules.BossEvery == 0;
             var profile = boss ? (P3WaveProfile)(2 + random.Index(3)) : (P3WaveProfile)random.Index(2);
             decimal target = (rules.FirstBudget + (Math.Min(number, rules.FinalWave) - 1) * rules.PerWave +
                 Math.Max(0, number - rules.FinalWave) * rules.EndlessGrowth) *
                 (1 + (difficulty - 1) * rules.PerDifficulty);
-            decimal budget = boss ? decimal.Floor(target * rules.BossFactor * (final ? rules.FinalFactor : 1)) :
+            decimal profileFactor = profile switch
+            {
+                P3WaveProfile.EscortBoss => rules.EscortFactor,
+                P3WaveProfile.BossGroup => rules.GroupFactor,
+                _ => 1m
+            };
+            decimal budget = boss ? decimal.Floor(target * rules.BossFactor * profileFactor * (final ? rules.FinalFactor : 1)) :
                 decimal.Round(target * (.90m + random.Index(21) / 100m), 0);
             if (!boss)
             {
@@ -48,6 +57,13 @@ namespace FleetSurvival.Combat
                 budget = Math.Max(minimum, Math.Min(maximum, budget));
             }
 
+            int directions = profile switch
+            {
+                P3WaveProfile.Patrol or P3WaveProfile.SoloBoss => 1,
+                P3WaveProfile.EscortBoss or P3WaveProfile.BossGroup => 2,
+                _ => 4
+            };
+            int startDirection = random.Index(4);
             var entries = new List<P3WaveEntry>();
             decimal remaining = budget;
             var ordinary = designs.Where(d => !d.Boss).ToArray();
@@ -79,7 +95,8 @@ namespace FleetSurvival.Combat
             void Add(P3EnemyDesign design)
             {
                 remaining -= design.Rating.Units;
-                entries.Add(new P3WaveEntry(entries.Count + 1, design, random.Index(4)));
+                int direction = (startDirection + (entries.Count % directions) * (4 / directions)) % 4;
+                entries.Add(new P3WaveEntry(entries.Count + 1, design, direction));
             }
         }
 
