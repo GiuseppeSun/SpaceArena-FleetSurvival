@@ -108,6 +108,7 @@ namespace FleetSurvival.PlayMode.Tests
             battle.Mount.RefitSlots(battle.Weapons, battle.Step, new P3InstalledWeapon[1]);
             Assert.False(battle.Mount.HasAction);
             Assert.AreEqual(retained, battle.Energy);
+            battle.Advance(1);
             Assert.AreEqual(P3ActionEventKind.Cancelled, battle.Actions.Last().Kind);
         }
 

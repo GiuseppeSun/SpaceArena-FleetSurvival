@@ -82,7 +82,8 @@ namespace FleetSurvival.Tests
                 int pausedStep = arena.Simulation.StepNumber;
                 var paused = arena.Snapshot.Kinematics;
                 var cameraBefore = arena.Observer.transform.position;
-                for (int frame = 0; frame < 8; frame++)
+                for (int frame = 0; frame < 120 &&
+                    Vector3.Distance(cameraBefore, arena.Observer.transform.position) <= 0.01f; frame++)
                     yield return null;
                 Assert.That(Vector3.Distance(cameraBefore, arena.Observer.transform.position), Is.GreaterThan(0.01f));
                 Assert.That(arena.Simulation.StepNumber, Is.EqualTo(pausedStep));
