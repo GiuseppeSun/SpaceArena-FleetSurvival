@@ -51,6 +51,8 @@ namespace FleetSurvival.Combat
             weaponRun.EnableAi(weaponRun.Ratings);
             weaponRun.EnableManeuvers(WaveSeed);
             foreach (var entry in ships) ConfigureWaveAi(entry);
+            view.orthographicSize = AiOverviewSize;
+            Overview();
             runId = Guid.NewGuid().ToString("N");
             BindWaveRun();
             if (verifyResume) StartCoroutine(VerifyLiveBattle());

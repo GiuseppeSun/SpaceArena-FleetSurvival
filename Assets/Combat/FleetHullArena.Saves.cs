@@ -363,6 +363,7 @@ namespace FleetSurvival.Combat
             difficulty = loaded.Difficulty;
             runId = loaded.Id;
             progress.Begin(difficulty);
+            resumePath = null;
             waveShips.Clear();
             foreach (var pair in manifest) waveShips.Add(pair.Key, pair.Value);
             enemyInputs.Clear();
