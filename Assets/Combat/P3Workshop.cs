@@ -1,14 +1,29 @@
+using System.Runtime.Serialization;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 
 namespace FleetSurvival.Combat
 {
-    internal sealed record StockPart(long Id, string Model, decimal Cost, bool Module,
-        int Rarity = 0, int Level = 0, decimal Invested = 0);
+    [DataContract]
+    internal sealed record StockPart(
+        [property: DataMember] long Id,
+        [property: DataMember] string Model,
+        [property: DataMember] decimal Cost,
+        [property: DataMember] bool Module,
+        [property: DataMember] int Rarity = 0,
+        [property: DataMember] int Level = 0,
+        [property: DataMember] decimal Invested = 0);
 
     // Guns use Mount and Barrel. Modules use grid coordinates and quarter turns.
-    internal sealed record Fit(long Item, int Mount = -1, int Barrel = 0, int X = 0, int Y = 0, int Rotation = 0);
+    [DataContract]
+    internal sealed record Fit(
+        [property: DataMember] long Item,
+        [property: DataMember] int Mount = -1,
+        [property: DataMember] int Barrel = 0,
+        [property: DataMember] int X = 0,
+        [property: DataMember] int Y = 0,
+        [property: DataMember] int Rotation = 0);
     internal sealed record Plan(long Id, int Hull, IReadOnlyList<Fit> Parts, int Desired = 0,
         int Priority = 0, long Revision = 0);
     internal sealed record HullOffer(int Price, int Seconds, int SecondLine);

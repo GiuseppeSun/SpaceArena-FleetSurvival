@@ -3,14 +3,18 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.Serialization;
-using System.Runtime.Serialization.Json;
 
 namespace FleetSurvival.Combat
 {
     [DataContract]
     internal sealed class P3Progress
     {
-        [DataMember] private int version = 1;
+        [DataMember] private int version = 2;
+        [DataMember] private string profileId = Guid.NewGuid().ToString("N");
+        [DataMember] private string revision;
+        private string persisted;
+        internal string ProfileId => profileId;
+        internal bool Closed(string id) => completedRuns.Contains(id);
         [DataMember] private int unlocked = 1;
         [DataMember] private decimal balance;
         [DataMember] private int economy;
@@ -92,31 +96,47 @@ namespace FleetSurvival.Combat
             else templates.Add(template);
         }
 
-        private static DataContractJsonSerializer Serializer() => new(typeof(P3Progress));
+        internal static P3Progress Read(string path) =>
+            P3SaveFile.Read(path, "profile", Parse, legacy: true) ?? new P3Progress();
 
-        internal static P3Progress Read(string path)
+        private static P3Progress Parse(byte[] bytes)
         {
-            if (!File.Exists(path)) return new P3Progress();
-            using var stream = File.OpenRead(path);
-            var result = (P3Progress)Serializer().ReadObject(stream);
-            if (result == null || result.version != 1 || result.unlocked < 1 || result.balance < 0 ||
-                result.industry < 0 || result.industry > 5 ||
+            var result = P3SaveFile.Decode<P3Progress>(bytes);
+            if (result == null || result.version < 1) throw new SerializationException("Invalid profile");
+            if (result.version > 2) throw new NotSupportedException("Newer profile version");
+            if (result.version == 1)
+            {
+                result.version = 2;
+                result.profileId = Guid.NewGuid().ToString("N");
+            }
+            if (!Guid.TryParseExact(result.profileId, "N", out _) ||
+                result.unlocked < 1 || result.balance < 0 || result.industry < 0 || result.industry > 5 ||
                 result.economy < 0 || result.economy > 5 || result.victories == null ||
-                result.completedRuns == null || result.templates == null)
-                throw new SerializationException("Unsupported or damaged P3 profile.");
+                result.completedRuns == null || result.templates == null ||
+                result.templates.Any(t => t == null || !t.Valid) ||
+                result.victories.Any(d => d < 1 || d >= result.unlocked) ||
+                result.completedRuns.Any(id => !Guid.TryParseExact(id, "N", out _)))
+                throw new SerializationException("Damaged P3 profile");
+            result.completedRuns = result.completedRuns.Select(id => Guid.Parse(id).ToString("N")).Distinct().ToList();
+            result.persisted = result.revision;
             return result;
         }
 
-        internal void Save(string path)
+        internal void Save(string path, Action<int> checkpoint = null)
         {
-            string pending = path + ".tmp";
-            using (var stream = File.Create(pending))
+            // A previous attempt can have committed even if the caller observed an I/O failure.
+            string attempt = revision;
+            string expected = persisted;
+            revision = Guid.NewGuid().ToString("N");
+            P3SaveFile.Write(path, "profile", P3SaveFile.Encode(this), checkpoint, () =>
             {
-                Serializer().WriteObject(stream, this);
-                stream.Flush(true);
-            }
-            if (File.Exists(path)) File.Replace(pending, path, path + ".bak");
-            else File.Move(pending, path);
+                var disk = P3SaveFile.Read(path, "profile", Parse, legacy: true);
+                if (disk == null) return;
+                if (disk.revision != expected && disk.revision != attempt)
+                    throw new IOException("Profile changed in another session");
+                persisted = disk.revision;
+            }).GetAwaiter().GetResult();
+            persisted = revision;
         }
     }
 
@@ -128,6 +148,9 @@ namespace FleetSurvival.Combat
         [DataMember] internal string Ai;
         [DataMember] internal bool Retreat;
         [DataMember] private P3TemplatePart[] parts;
+
+        internal bool Valid => !string.IsNullOrEmpty(Name) && (uint)Hull < 7 && parts != null &&
+            parts.All(p => p != null && !string.IsNullOrEmpty(p.Model) && (uint)p.Rarity <= 4 && p.Level >= 0);
 
         internal static P3Template Capture(string name, Plan plan, P3Workshop workshop, string ai, bool retreat) =>
             new()

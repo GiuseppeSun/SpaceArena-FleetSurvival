@@ -6,7 +6,7 @@ namespace FleetSurvival.Combat
 {
     internal enum P3RunPhase { Preparation, Battle, VictoryChoice, Finished }
 
-    internal sealed class P3WaveRun
+    internal sealed partial class P3WaveRun
     {
         private readonly P3Workshop workshop;
         private readonly Queue<P3WaveEntry> waiting = new();

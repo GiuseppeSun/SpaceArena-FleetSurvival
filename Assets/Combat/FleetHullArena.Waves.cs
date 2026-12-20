@@ -14,7 +14,11 @@ namespace FleetSurvival.Combat
         private P3WaveRun waves;
         private P3Progress progress;
         private string profilePath, runId;
-        private bool savePending;
+        private bool savePending, snapshotPending, exitBlocked, discardOnExit;
+        private System.Threading.Tasks.Task snapshotWrite;
+        private string SnapshotPath => profilePath + "." + runId + ".run";
+        private static bool SaveFailure(Exception ex) => ex is IOException or UnauthorizedAccessException
+            or System.Runtime.Serialization.SerializationException or NotSupportedException;
         private int difficulty = 1;
         private P3WavePlan preview;
         private readonly Dictionary<string, RatingInput> enemyInputs = new();
@@ -27,7 +31,7 @@ namespace FleetSurvival.Combat
             profilePath = verify ? Path.Combine(Application.temporaryCachePath, Guid.NewGuid().ToString("N") + ".json")
                 : Path.Combine(Application.persistentDataPath, "fs-p3-e-profile.json");
             try { progress = P3Progress.Read(profilePath); }
-            catch (Exception ex) when (ex is IOException or System.Runtime.Serialization.SerializationException)
+            catch (Exception ex) when (SaveFailure(ex))
             {
                 workshopMessage = $"Профиль недоступен: {ex.Message}";
                 return;
@@ -40,10 +44,16 @@ namespace FleetSurvival.Combat
             run.Destroyed += RecordWaveLoss;
             run.StepCompleted += ResolveWaveStep;
             if (verify) StartCoroutine(VerifyWaves());
+            else Application.wantsToQuit += SaveBeforeExit;
         }
 
         private bool CallPreview()
         {
+            if (!progress.Active)
+            {
+                SaveProfile();
+                if (savePending) return false;
+            }
             if (!progress.Active && (!progress.Begin(difficulty) ||
                 !Yard.ApplyStartBonus(progress.EconomyLevel, progress.IndustryLevel))) return false;
             return waves.Call(preview);
@@ -70,6 +80,10 @@ namespace FleetSurvival.Combat
                     }
                     if (waves.CompletedWaves != wave || waveShips.Count != 0)
                         throw new InvalidOperationException("Incomplete roster");
+                    CompleteSnapshot();
+                    var copy = P3WaveRun.ReadRun(SnapshotPath, progress, WaveRules.Version);
+                    if (copy == null || snapshotPending || copy.Id != runId || copy.Run.CompletedWaves != wave ||
+                        copy.Yard.Balance != Yard.Balance) throw new InvalidOperationException("Wave snapshot failed");
                     Debug.Log($"WAVE {wave} BR={waves.DestroyedBr} stock={Yard.Stock.Count()}");
                     if (wave == WaveRules.FinalWave && (!waves.Won || !waves.ContinueEndless()))
                         throw new InvalidOperationException("Victory transition failed");
@@ -86,9 +100,9 @@ namespace FleetSurvival.Combat
             catch (Exception ex) { Debug.LogError($"WAVES-FAIL {ex}"); }
             finally
             {
-                File.Delete(profilePath);
-                File.Delete(profilePath + ".bak");
-                File.Delete(profilePath + ".tmp");
+                foreach (string file in new[] { profilePath, SnapshotPath })
+                    foreach (string suffix in new[] { "", ".bak", ".tmp", ".commit" })
+                        File.Delete(file + suffix);
             }
             Application.Quit(exit);
         }
@@ -185,6 +199,7 @@ namespace FleetSurvival.Combat
                     progress.RecordVictory(difficulty);
                     SaveProfile();
                 }
+                SaveSnapshot();
             }
             if (waves.Phase == P3RunPhase.Finished)
             {
@@ -203,7 +218,9 @@ namespace FleetSurvival.Combat
             if (waves.Phase != P3RunPhase.Finished) waves.CloseStep();
             foreach (var plan in Yard.Plans)
                 progress.Remember(P3Template.Capture($"Корпус {plan.Hull}, пресет {plan.Id}", plan, Yard, "", false));
+            CompleteSnapshot();
             waves.End();
+            snapshotPending = false;
             run.Movement.Paused = true;
             if (progress.Finish(runId, difficulty, waves)) SaveProfile();
         }
@@ -216,15 +233,68 @@ namespace FleetSurvival.Combat
                 savePending = false;
                 workshopMessage = "Профиль сохранён";
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Runtime.Serialization.SerializationException)
+            catch (Exception ex) when (SaveFailure(ex))
             {
                 savePending = true;
                 workshopMessage = $"Запись профиля: {ex.Message}";
             }
         }
 
+        private void CompleteSnapshot()
+        {
+            if (snapshotWrite == null) return;
+            try { snapshotWrite.GetAwaiter().GetResult(); }
+            catch (Exception ex) when (SaveFailure(ex) || ex is InvalidOperationException)
+            {
+                snapshotPending = true;
+                workshopMessage = $"Запись забега: {ex.Message}";
+            }
+            finally { snapshotWrite = null; }
+        }
+
+        private void SaveSnapshot()
+        {
+            CompleteSnapshot();
+            try
+            {
+                snapshotWrite = waves.SaveRun(SnapshotPath, progress, runId, WaveSeed, difficulty, WaveRules.Version);
+                snapshotPending = false;
+            }
+            catch (Exception ex) when (SaveFailure(ex) || ex is InvalidOperationException)
+            {
+                snapshotPending = true;
+                workshopMessage = $"Запись забега: {ex.Message}";
+            }
+        }
+
+        private bool SaveBeforeExit()
+        {
+            if (discardOnExit) return true;
+            if (savePending) SaveProfile();
+            if (progress.Active) SaveSnapshot();
+            CompleteSnapshot();
+            exitBlocked = savePending || snapshotPending;
+            if (exitBlocked) run.Movement.Paused = true;
+            return !exitBlocked;
+        }
+
+        private void DrawExitFailure()
+        {
+            GUILayout.BeginArea(new Rect(16, 16, Screen.width - 32, 180), GUI.skin.box);
+            GUILayout.Label("Не удалось сохранить данные. " + workshopMessage);
+            if (GUILayout.Button("Повторить сохранение и выйти")) Application.Quit();
+            if (GUILayout.Button("Выйти без сохранения"))
+            {
+                discardOnExit = true;
+                Application.Quit();
+            }
+            if (GUILayout.Button("Остаться на паузе")) exitBlocked = false;
+            GUILayout.EndArea();
+        }
+
         private void DrawWaveActions()
         {
+            if (snapshotPending && GUILayout.Button("Повторить запись забега")) SaveSnapshot();
             if (waves.Phase == P3RunPhase.Preparation)
             {
                 try { preview ??= MakePreview(); }

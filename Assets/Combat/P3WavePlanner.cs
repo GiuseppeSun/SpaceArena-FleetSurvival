@@ -109,6 +109,8 @@ namespace FleetSurvival.Combat
     internal struct P3WaveRandom
     {
         private ulong state;
+        internal ulong State => state;
+        internal static P3WaveRandom Restore(ulong saved) => new() { state = saved };
         internal P3WaveRandom(int seed, int wave, int subject, uint stream)
         {
             state = (uint)seed;

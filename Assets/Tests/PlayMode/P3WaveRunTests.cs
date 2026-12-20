@@ -211,7 +211,7 @@ namespace FleetSurvival.PlayMode.Tests
                 Assert.False(profile.Finish(id, 1, run));
                 Assert.AreEqual(12, profile.Balance);
             }
-            finally { File.Delete(path); }
+            finally { File.Delete(path); File.Delete(path + ".bak"); }
         }
     }
 }

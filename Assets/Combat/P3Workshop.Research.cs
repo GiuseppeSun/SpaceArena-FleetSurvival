@@ -1,11 +1,18 @@
+using System.Runtime.Serialization;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 
 namespace FleetSurvival.Combat
 {
-    internal sealed record Recipe(string Model, bool Module, decimal Research, decimal Cost,
-        string Parent = null, decimal Upgrade = 100);
+    [DataContract]
+    internal sealed record Recipe(
+        [property: DataMember] string Model,
+        [property: DataMember] bool Module,
+        [property: DataMember] decimal Research,
+        [property: DataMember] decimal Cost,
+        [property: DataMember] string Parent = null,
+        [property: DataMember] decimal Upgrade = 100);
 
     internal sealed partial class P3Workshop
     {

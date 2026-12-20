@@ -312,6 +312,7 @@ namespace FleetSurvival.Combat
 
         private void Update()
         {
+            if (snapshotWrite?.IsCompleted == true) CompleteSnapshot();
             if (ships.Count == 0)
                 return;
             if (outfitting != null)
@@ -366,6 +367,7 @@ namespace FleetSurvival.Combat
 
         private void OnGUI()
         {
+            if (exitBlocked) { DrawExitFailure(); return; }
             if (ships.Count == 0)
                 return;
             if (outfitting != null)
@@ -797,6 +799,8 @@ namespace FleetSurvival.Combat
 
         private void OnDestroy()
         {
+            Application.wantsToQuit -= SaveBeforeExit;
+            CompleteSnapshot();
             DisposePilot();
             DisposeWeapons();
             run?.Dispose();
