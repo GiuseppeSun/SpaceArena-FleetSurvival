@@ -95,6 +95,22 @@ namespace FleetSurvival.PlayMode.Tests
             }
         }
 
+        [TestCase("burst")]
+        [TestCase("beam.charged")]
+        [TestCase("beam.continuous")]
+        public void WorkshopReplacementStopsActionWithoutRefund(string model)
+        {
+            using var battle = new Battle(model);
+            battle.Target();
+            battle.Fire();
+            Assert.True(battle.Mount.HasAction);
+            double retained = battle.Energy;
+            battle.Mount.RefitSlots(battle.Weapons, battle.Step, new P3InstalledWeapon[1]);
+            Assert.False(battle.Mount.HasAction);
+            Assert.AreEqual(retained, battle.Energy);
+            Assert.AreEqual(P3ActionEventKind.Cancelled, battle.Actions.Last().Kind);
+        }
+
         [Test]
         public void B8_T12_T23_T24_T27_T28_T29_T59_ImpulseUsesB3ImmediatelyOnce()
         {

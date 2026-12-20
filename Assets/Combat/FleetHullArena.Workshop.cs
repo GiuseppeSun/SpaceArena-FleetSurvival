@@ -1,0 +1,257 @@
+using System.Collections.Generic;
+using System.Linq;
+using FleetSurvival.Core;
+using UnityEngine;
+
+namespace FleetSurvival.Combat
+{
+    internal sealed partial class FleetHullArena
+    {
+        private P3Outfitting outfitting;
+        private P3Workshop Yard => outfitting.Workshop;
+        private Plan editing;
+        private List<Fit> draft;
+        private Vector2 workshopScroll;
+        private int workshopHull, recipeIndex;
+        private long demoWave;
+        private string workshopMessage = "";
+        private readonly Dictionary<long, (Plan plan, double ratio)> durations = new();
+
+        private void StartWorkshop()
+        {
+            var id = ships[0].Motor.Snapshot.Id;
+            outfitting = new P3Outfitting(run, weaponRun, id);
+            EditPlan(Yard.Plans.First());
+            Result(Yard.Refit(id.Value, editing, outfitting.Apply));
+            run.Destroyed += loss => Yard.Lost(loss.After.Id.Value);
+        }
+
+        private void VerifyWorkshop()
+        {
+            try
+            {
+                foreach (string key in new[] { "targeting", "drive", "shield", "reactor" })
+                {
+                    string model = "module.b9.test." + key;
+                    if (!Yard.Research(model) || Yard.Make(model) == null)
+                        throw new System.InvalidOperationException(model);
+                }
+                var before = outfitting.Preview(editing);
+                foreach (FitGoal goal in System.Enum.GetValues(typeof(FitGoal)))
+                {
+                    var times = new List<double>();
+                    var clock = new System.Diagnostics.Stopwatch();
+                    for (int i = 0; i < 53; i++)
+                    {
+                        clock.Restart();
+                        draft = outfitting.Suggest(editing, goal);
+                        clock.Stop();
+                        if (i >= 3) times.Add(clock.Elapsed.TotalMilliseconds);
+                    }
+                    times.Sort();
+                    double p95 = times[47];
+                    var after = outfitting.Preview(editing with { Parts = draft });
+                    double gain = P3Outfitting.Score(after, goal) / P3Outfitting.Score(before, goal) - 1;
+                    Debug.Log($"D3 {goal} gain={gain:P3} p95={p95:F3} ms");
+                    if (!double.IsFinite(gain) || gain < .01 || p95 > 250)
+                        throw new System.InvalidOperationException(goal.ToString());
+                }
+                var saved = Yard.Confirm(editing, draft, p => outfitting.Preview(p) != null);
+                var id = ships[0].Motor.Snapshot.Id;
+                if (saved == null || !Yard.Refit(id.Value, saved, outfitting.Apply) ||
+                    System.Math.Abs(weaponRun.Ratings.Read(id).Total - outfitting.Preview(saved).Total) > .001)
+                    throw new System.InvalidOperationException("Refit BR");
+                EditPlan(saved);
+                Debug.Log("WORKSHOP-PASS");
+                Application.Quit(0);
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogError($"WORKSHOP-FAIL {ex}");
+                Application.Quit(1);
+            }
+        }
+
+        private void EditPlan(Plan plan)
+        {
+            editing = plan;
+            draft = plan?.Parts.ToList();
+        }
+
+        private void Result(bool ok) => workshopMessage = ok ? "Готово" : "Операция отклонена";
+
+        private double DurationRatio(Plan plan)
+        {
+            if (durations.TryGetValue(plan.Id, out var cached) && cached.plan.Revision == plan.Revision)
+                return cached.ratio;
+            var hull = SurvivalCatalog.Stock.FleetHulls.Ships[plan.Hull];
+            double ratio = outfitting.Preview(plan).Total / weaponRun.Ratings.Reference(hull).Total;
+            durations[plan.Id] = (plan, ratio);
+            return ratio;
+        }
+
+        private long LaunchWorkshopShip(Plan plan)
+        {
+            var hull = SurvivalCatalog.Stock.FleetHulls.Ships[plan.Hull];
+            var pose = new ShipKinematics(new Vector3(0, 0, 600 - ships.Count * 1200),
+                Quaternion.identity, Vector3.zero, Vector3.zero);
+            var entry = SpawnDiagnosticHull(hull, pose, ShipSide.Player);
+            long id = entry.Motor.Snapshot.Id.Value;
+            if (!outfitting.EquipNew(id, plan)) throw new System.InvalidOperationException("Invalid shipyard loadout");
+            return id;
+        }
+
+        private void UpdateWorkshop()
+        {
+            int before = run.Movement.StepNumber;
+            run.AdvanceFrame(Time.unscaledDeltaTime);
+            int steps = run.Movement.StepNumber - before;
+            if (steps > 0) Yard.Advance(steps * .02, 12, DurationRatio, LaunchWorkshopShip);
+            foreach (var entry in ships)
+            {
+                var pose = entry.Motor.Snapshot.Kinematics;
+                entry.View.transform.SetPositionAndRotation(pose.Position, pose.Orientation);
+            }
+        }
+
+        private void DrawWorkshop()
+        {
+            GUILayout.BeginArea(new Rect(12, 12, Mathf.Min(700, Screen.width - 24), Screen.height - 24), GUI.skin.box);
+            GUILayout.Label($"Верфь P3   •   {Yard.Balance} МЛ   •   {(Yard.Active ? "Бой" : "Подготовка")}   {workshopMessage}");
+            workshopScroll = GUILayout.BeginScrollView(workshopScroll);
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button(run.Movement.Paused ? "Продолжить" : "Пауза")) TogglePause();
+            if (GUILayout.Button(Yard.Active ? "Завершить тестовую волну" : "Вызвать тестовую волну"))
+            {
+                if (Yard.Active) Result(Yard.Kill(demoWave) && Yard.Complete());
+                else
+                {
+                    var br = weaponRun.Ratings.Reference(SurvivalCatalog.Stock.FleetHulls.Ships[6]).Freeze();
+                    demoWave++;
+                    Result(Yard.Call(demoWave, new Dictionary<long, FrozenRating> { [demoWave] = br }, br.Units));
+                }
+            }
+            if (GUILayout.Button("Ускорение")) Result(Yard.Accelerate());
+            GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal();
+            GUILayout.Label($"База {Yard.MaxHull - Yard.Damage} / {Yard.MaxHull} HP");
+            if (GUILayout.Button("Урон 200 000")) Yard.HitBase(200000);
+            if (GUILayout.Button("Ремонт 100 000")) Result(Yard.Repair(100000));
+            GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal();
+            var upgrades = new[] { "Корпус", "Щит", "Регенерация", "Генератор", "Энергия" };
+            for (int i = 0; i < upgrades.Length; i++)
+                if (GUILayout.Button($"{upgrades[i]} ×{Yard.Multiplier(i):F2}")) Result(Yard.Improve(i));
+            GUILayout.EndHorizontal();
+            workshopHull = GUILayout.Toolbar(workshopHull, new[] { "F", "D", "C", "U", "O", "E", "A" });
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button($"Право +1 ({Yard.Rights(workshopHull)})")) Result(Yard.BuyRight(workshopHull));
+            if (GUILayout.Button("Линия +1")) Result(Yard.BuyLine(workshopHull));
+            if (GUILayout.Button("Новый пресет")) EditPlan(Yard.Create(workshopHull));
+            GUILayout.EndHorizontal();
+            foreach (var line in Yard.Lines.Where(l => l.Hull == workshopHull))
+                if (GUILayout.Button($"Заказ {line.Order} • работа {line.Work:F1} • " +
+                    (line.Paused ? "Возобновить" : line.Ready ? "Готов к выпуску" : "Приостановить")))
+                    line.Paused = !line.Paused;
+            foreach (var p in Yard.Plans.ToArray())
+            {
+                GUILayout.BeginHorizontal();
+                if (GUILayout.Button($"{(FleetHullClass)p.Hull} #{p.Id}   {Yard.Occupied(p.Id)} / {p.Desired}")) EditPlan(p);
+                if (GUILayout.Button("−")) ChangeSchedule(p, p.Desired - 1, p.Priority);
+                if (GUILayout.Button("+")) ChangeSchedule(p, p.Desired + 1, p.Priority);
+                if (GUILayout.Button($"Приоритет {p.Priority}")) ChangeSchedule(p, p.Desired, p.Priority == 1 ? -1 : p.Priority + 1);
+                if (GUILayout.Button("Копия"))
+                {
+                    var copy = Yard.Copy(p, out var missing);
+                    if (copy != null) EditPlan(copy);
+                    workshopMessage = copy == null ? "Копирование отклонено" : $"Не хватает предметов: {missing.Count}";
+                }
+                if (GUILayout.Button("Удалить"))
+                {
+                    Result(Yard.Delete(p));
+                    if (!Yard.Current(editing)) EditPlan(Yard.Plans.FirstOrDefault());
+                }
+                GUILayout.EndHorizontal();
+            }
+            if (editing != null) DrawWorkshopDraft();
+            DrawWorkshopStock();
+            if (editing != null && !Yard.Available(editing, draft)) EditPlan(editing);
+            GUILayout.EndScrollView();
+            GUILayout.EndArea();
+        }
+
+        private void ChangeSchedule(Plan plan, int count, int priority)
+        {
+            var updated = Yard.Schedule(plan, count, priority);
+            Result(updated != null);
+            if (updated != null && editing == plan) editing = updated;
+        }
+
+        private void DrawWorkshopDraft()
+        {
+            var preview = outfitting.Preview(editing with { Parts = draft });
+            GUILayout.Label($"Пресет #{editing.Id}   BR {outfitting.Preview(editing).Total:F2} → {preview?.Total:F2}");
+            GUILayout.BeginHorizontal();
+            var labels = new[] { "Огонь", "Защита", "Манёвр", "Баланс" };
+            for (int i = 0; i < labels.Length; i++)
+                if (GUILayout.Button(labels[i])) draft = outfitting.Suggest(editing, (FitGoal)i);
+            GUILayout.EndHorizontal();
+            foreach (var fit in draft.ToArray())
+                if (GUILayout.Button($"Снять {Yard.Part(fit.Item).Model} #{fit.Item}")) draft.Remove(fit);
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("Отмена")) EditPlan(editing);
+            if (GUILayout.Button("Сохранить пресет"))
+            {
+                var saved = Yard.Confirm(editing, draft, p => outfitting.Preview(p) != null);
+                Result(saved != null);
+                if (saved != null) EditPlan(saved);
+            }
+            GUILayout.EndHorizontal();
+            foreach (var entry in ships.Where(e => (int)e.Hull.Class == editing.Hull))
+            {
+                long id = entry.Motor.Snapshot.Id.Value;
+                if (GUILayout.Button($"Корабль {id} • применить сохранённый пресет"))
+                    Result(Yard.Refit(id, editing, outfitting.Apply));
+            }
+        }
+
+        private void DrawWorkshopStock()
+        {
+            string[] catalog = outfitting.Catalog.ToArray();
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("‹")) recipeIndex = (recipeIndex + catalog.Length - 1) % catalog.Length;
+            string model = catalog[recipeIndex];
+            GUILayout.Label(model);
+            if (GUILayout.Button("›")) recipeIndex = (recipeIndex + 1) % catalog.Length;
+            if (Yard.Known(model))
+            {
+                if (GUILayout.Button("Изготовить")) Result(Yard.Make(model) != null);
+            }
+            else if (GUILayout.Button("Изучить")) Result(Yard.Research(model));
+            GUILayout.EndHorizontal();
+            foreach (var part in Yard.Stock.ToArray())
+            {
+                GUILayout.BeginHorizontal();
+                if (!Yard.Stock.Any(x => x.Id == part.Id))
+                {
+                    GUILayout.EndHorizontal();
+                    continue;
+                }
+                GUILayout.Label($"#{part.Id} {part.Model} R{part.Rarity} L{part.Level}");
+                if (editing != null && GUILayout.Button("Установить"))
+                {
+                    var fit = outfitting.Positions(editing, part).FirstOrDefault(f =>
+                        draft.All(d => d.Item != part.Id) && outfitting.Preview(editing with { Parts = draft.Append(f).ToArray() }) != null);
+                    Result(fit != null);
+                    if (fit != null) draft.Add(fit);
+                }
+                if (part.Module && GUILayout.Button("+ ур.")) Result(Yard.Upgrade(part.Id));
+                if (part.Module && GUILayout.Button("3 → 1"))
+                    Result(Yard.Merge(Yard.Stock.Where(x => x.Model == part.Model && x.Rarity == part.Rarity)
+                        .OrderByDescending(x => x.Id == part.Id).Take(3).Select(x => x.Id).ToArray()) != null);
+                if (GUILayout.Button("В лом")) Result(Yard.Recycle(part.Id));
+                GUILayout.EndHorizontal();
+            }
+        }
+    }
+}

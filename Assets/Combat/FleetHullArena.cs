@@ -78,7 +78,13 @@ namespace FleetSurvival.Combat
             if (P3ManeuverBenchmark.TryStart(this, args))
                 return;
             int d1 = Array.IndexOf(args, "-fleet-d1-demo");
-            if (d1 >= 0)
+            if (Array.IndexOf(args, "-fleet-d-demo") >= 0)
+            {
+                ResetFleet(workshopDemo: true);
+                StartWorkshop();
+                if (Array.IndexOf(args, "-fleet-d-verify") >= 0) VerifyWorkshop();
+            }
+            else if (d1 >= 0)
             {
                 string scenario = d1 + 1 < args.Length ? args[d1 + 1] : "reference";
                 if (scenario == "mixed") StartPilotDemo("mixed");
@@ -140,7 +146,7 @@ namespace FleetSurvival.Combat
         }
 
         private void ResetFleet(bool ballistics = false, bool guided = false, bool modules = false, string aiDemo = null,
-            P3ManeuverFixture[] maneuvers = null)
+            P3ManeuverFixture[] maneuvers = null, bool workshopDemo = false)
         {
             DisposePilot();
             DisposeWeapons();
@@ -175,6 +181,7 @@ namespace FleetSurvival.Combat
             shieldDamage = hullDamage = energyCost = "";
 
             var hulls = SurvivalCatalog.Stock.FleetHulls.Ships;
+            if (workshopDemo) hulls = new[] { hulls[0] };
             if (aiDemo == "concentration")
                 hulls = ConcentrationHulls(hulls[0]);
             if (maneuvers != null)
@@ -306,6 +313,11 @@ namespace FleetSurvival.Combat
         {
             if (ships.Count == 0)
                 return;
+            if (outfitting != null)
+            {
+                UpdateWorkshop();
+                return;
+            }
             var keyboard = Keyboard.current;
             if (pilot != null)
                 UpdatePilotInput(keyboard);
@@ -355,6 +367,11 @@ namespace FleetSurvival.Combat
         {
             if (ships.Count == 0)
                 return;
+            if (outfitting != null)
+            {
+                DrawWorkshop();
+                return;
+            }
             if (pilot is { InputActive: true })
             {
                 DrawPilotHud();

@@ -12,21 +12,23 @@ namespace FleetSurvival.Combat
         private static readonly decimal[] Gains = { .20m, .20m, .10m, .15m, .20m };
         private decimal completion;
         private long wave;
+        internal decimal BaseHull { get; }
+        internal decimal MaxHull => BaseHull * Multiplier(0);
         internal decimal Damage { get; private set; }
         internal decimal Multiplier(int stat) => 1 + levels[stat] * Gains[stat];
 
-        internal bool Improve(int stat, decimal baseHull)
+        internal bool Improve(int stat)
         {
-            if (baseHull <= 0 || baseHull > decimal.MaxValue / 100 || (uint)stat >= levels.Length || !Pay(Price(InitialCosts[stat], 1.5m, levels[stat]))) return false;
-            if (stat == 0) Damage += baseHull * Gains[0];
+            if ((uint)stat >= levels.Length || !Pay(Price(InitialCosts[stat], 1.5m, levels[stat]))) return false;
+            if (stat == 0) Damage += BaseHull * Gains[0];
             levels[stat]++;
             return true;
         }
 
-        internal void HitBase(decimal hp, decimal baseHull)
+        internal void HitBase(decimal hp)
         {
-            if (Ended || hp <= 0 || baseHull <= 0) return;
-            decimal max = baseHull * Multiplier(0);
+            if (Ended || hp <= 0) return;
+            decimal max = MaxHull;
             Damage += Math.Min(hp, max - Damage);
             if (Damage >= max) Ended = true;
         }

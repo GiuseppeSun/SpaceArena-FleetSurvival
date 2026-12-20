@@ -116,6 +116,16 @@ namespace FleetSurvival.Combat
         }
         internal bool Ready(int step) => !HasAction && EquippedCount > 0 && AimStatus == P3ShotStatus.None && step >= nextFireStep;
 
+        internal void RefitSlots(P3WeaponRun weapons, int step, P3InstalledWeapon[] replacement)
+        {
+            if (HasAction) FinishAction(weapons, Carrier, step, P3ShotStatus.InvalidLoadout);
+            if (!TryEquip(replacement)) throw new InvalidOperationException("Invalid prepared installation");
+            if (representative == null) return;
+            var stats = representative.Stats;
+            double seconds = stats.Pattern?.CooldownSeconds ?? 60d / stats.RoundsPerMinute;
+            nextFireStep = Math.Max(nextFireStep, After(step, seconds));
+        }
+
         internal bool TrySetSlot(int slot, P3InstalledWeapon replacement)
         {
             if ((uint)slot >= (uint)slots.Length)

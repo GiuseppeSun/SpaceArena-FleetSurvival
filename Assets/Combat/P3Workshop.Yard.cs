@@ -59,7 +59,7 @@ namespace FleetSurvival.Combat
                 double required = Math.Max(.02 * speed, Offers[line.Hull].Seconds * ratio);
                 if (!double.IsFinite(required) || ratio <= 0) continue;
                 line.Order = plan.Id;
-                line.Work = Math.Min(required, line.Work + seconds * speed);
+                if (line.Work < required) line.Work = Math.Min(required, line.Work + seconds * speed);
                 line.Ready = line.Work >= required;
                 if (!line.Ready || live.Count >= capacity) continue;
                 long ship = launch(plan);

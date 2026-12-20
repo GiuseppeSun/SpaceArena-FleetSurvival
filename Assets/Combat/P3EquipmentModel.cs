@@ -214,6 +214,15 @@ namespace FleetSurvival.Combat
             }
         }
 
+        internal P3EquipmentModel Scaled(double factor)
+        {
+            if (factor == 1) return this;
+            var effects = Permanent.Select(e => new P3EquipmentEffect(e.Id, e.Stat, e.Kind,
+                e.Value > 0 ? e.Value * factor : e.Value, e.Selector));
+            return new P3EquipmentModel(Id, Name, Category, masks[0], carriers, rotations, Limit,
+                effects, Local, Conditions, Functional);
+        }
+
         internal bool Allows(P3ModuleCarrier carrier) => (carriers & (1 << (int)carrier)) != 0;
         internal IReadOnlyList<Vector2Int> Mask(int rotation) => (uint)rotation < 4 && (rotations & (1 << rotation)) != 0
             ? masks[rotation] : null;

@@ -50,9 +50,10 @@ namespace FleetSurvival.Combat
             internal Line(int hull) => Hull = hull;
         }
 
-        internal P3Workshop(string starter, long wasp)
+        internal P3Workshop(string starter, long wasp, decimal baseHull = 1000000)
         {
-            if (wasp <= 0 || string.IsNullOrWhiteSpace(starter)) throw new ArgumentException();
+            if (baseHull <= 0 || baseHull > decimal.MaxValue / 100 || wasp <= 0 || string.IsNullOrWhiteSpace(starter)) throw new ArgumentException();
+            BaseHull = baseHull;
             for (int h = 0; h < rights.Length; h++) lines.Add(new Line(h));
             known.Add(starter);
             var gun = new StockPart(++sequence, starter, 0, false);
@@ -118,5 +119,12 @@ namespace FleetSurvival.Combat
             !live.ContainsValue(p.Id) && !lines.Any(l => l.Order == p.Id) && plans.Remove(p.Id);
 
         internal bool Lost(long ship) => live.Remove(ship);
+
+        internal bool PauseLine(int index, bool paused)
+        {
+            if (Ended || (uint)index >= lines.Count) return false;
+            lines[index].Paused = paused;
+            return true;
+        }
     }
 }
