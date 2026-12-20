@@ -26,6 +26,8 @@ namespace FleetSurvival.Combat
                 var equipped = Yard.Confirm(plan, new[] { fit }, p => outfitting.Preview(p) != null);
                 if (Yard.Schedule(equipped, 1) == null) throw new InvalidOperationException("Fixture plan");
             }
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-g234") >= 0)
+                CheckLoadout();
             Yard.Advance(10000, 12, DurationRatio, LaunchWorkshopShip);
             SaveProfile();
             if (ships.Count != 7 || !progress.Begin(difficulty) || !waves.Call(MakePreview()))
@@ -135,6 +137,8 @@ namespace FleetSurvival.Combat
                     if (resumePath != null || File.Exists(profilePath))
                         throw new InvalidOperationException("Fixture needs an empty test slot");
                     PrepareReviewFleet();
+                    if (Array.IndexOf(Environment.GetCommandLineArgs(), "-g234") >= 0)
+                        VerifyBridge();
                 }
                 else if (resumePath != null)
                 {

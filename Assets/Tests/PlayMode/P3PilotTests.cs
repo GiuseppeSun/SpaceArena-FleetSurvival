@@ -112,6 +112,73 @@ namespace FleetSurvival.PlayMode.Tests
             Assert.IsFalse(b.Pilot.InputActive);
         }
 
+        [Test]
+        public void G2LayoutRestoresQueueAndActingLeaderThenReturnsCommand()
+        {
+            string snapshot;
+            P3GroupId group;
+            long slot;
+            using (var b = new Battle())
+            {
+                var leader = b.Add(Vector3.zero);
+                var wing = b.Add(Vector3.right * 750, FleetHullClass.D);
+                group = b.Groups.Create(ShipSide.Player, "Alpha", Color.green);
+                Assert.IsTrue(b.Groups.Add(group, Id(leader)));
+                Assert.IsTrue(b.Groups.Add(group, Id(wing)));
+                Assert.IsTrue(b.Groups.AssignFlagship(group, Id(leader)));
+                Assert.IsTrue(b.Groups.IssueGroup(group, Move(Vector3.up * 600), P3OrderMode.Replace));
+                Assert.IsTrue(b.Groups.IssueGroup(group, Move(Vector3.down * 600), P3OrderMode.Append));
+                b.Take(leader);
+                b.Advance(6);
+                Assert.AreEqual(Id(wing), b.Groups.Capture(group).Leader);
+                slot = b.Groups.Capture(group).Slots.Single(s => s.Carrier == Id(wing)).Id;
+                snapshot = JsonUtility.ToJson(b.Groups.SaveLayout());
+            }
+            using var loaded = new Battle();
+            var first = loaded.Add(Vector3.zero);
+            var second = loaded.Add(Vector3.right * 750, FleetHullClass.D);
+            loaded.Groups.RestoreLayout(JsonUtility.FromJson<P3FleetGroups.Layout>(snapshot));
+            loaded.Pilot.RestorePaused(Id(first), P3CameraMode.ManualThirdPerson, 0);
+            var row = loaded.Groups.Capture(group);
+            Assert.AreEqual(Id(first), row.Flagship);
+            Assert.AreEqual(Id(second), row.Leader);
+            Assert.AreEqual(slot, row.Slots.Single(s => s.Carrier == Id(second)).Id);
+            Assert.AreEqual(-600, row.Orders[1].Point.y);
+            loaded.Pilot.SetPaused(false);
+            loaded.Pilot.RequestRelease();
+            loaded.Advance(10);
+            Assert.AreEqual(Id(first), loaded.Groups.Capture(group).Leader);
+        }
+
+        [Test]
+        public void G2RejectsDuplicateSlotsAndAcceptsMissingLegacyGroups()
+        {
+            using var b = new Battle();
+            b.Groups.RestoreLayout(null);
+            Assert.AreEqual(0, b.Groups.Count);
+            var ship = b.Add(Vector3.zero);
+            var group = b.Groups.Create(ShipSide.Player, "A", Color.cyan);
+            b.Groups.Add(group, Id(ship));
+            var layout = b.Groups.SaveLayout();
+            layout.Groups[0].Slots = new[] { layout.Groups[0].Slots[0], layout.Groups[0].Slots[0] };
+            using var staged = new Battle();
+            staged.Add(Vector3.zero);
+            Assert.Throws<ArgumentException>(() => staged.Groups.RestoreLayout(layout));
+        }
+
+        [Test]
+        public void G4NotificationWindowAndHistorySurviveJson()
+        {
+            var book = new FleetHullArena.Ledger();
+            book.Add("built", 0);
+            book.Add("built", 90);
+            book.Add("built", 400);
+            var saved = JsonUtility.FromJson<FleetHullArena.Ledger>(JsonUtility.ToJson(book));
+            Assert.AreEqual(2, saved.History.Count);
+            Assert.AreEqual(2, saved.History[0].Count);
+            Assert.AreEqual(1, saved.History[1].Count);
+        }
+
         private static InstanceId Id(ShipMotor motor) => motor.Snapshot.Id;
         private static P3OrderRequest Move(Vector3 to) => new(P3OrderKind.MoveTo, point: to);
         [Test]

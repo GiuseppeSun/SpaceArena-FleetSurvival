@@ -15,6 +15,9 @@ namespace FleetSurvival.Combat
         private string persisted;
         internal string ProfileId => profileId;
         internal bool Closed(string id) => completedRuns.Contains(id);
+        [DataMember] internal int BestCampaign, BestEndless;
+        [DataMember] internal decimal BestBr, LastReward;
+        [DataMember] internal string LastSummary;
         [DataMember] private int unlocked = 1;
         [DataMember] private decimal balance;
         [DataMember] private int economy;
@@ -54,6 +57,10 @@ namespace FleetSurvival.Combat
             decimal reward = (decimal.Floor(run.DestroyedBr / 100) + 2m * run.CompletedWaves) * difficulty;
             if (first) reward += 10m * difficulty;
             balance += reward;
+            LastReward = reward;
+            BestBr = Math.Max(BestBr, run.DestroyedBr);
+            BestCampaign = Math.Max(BestCampaign, run.CompletedWaves - run.EndlessWaves);
+            BestEndless = Math.Max(BestEndless, run.EndlessWaves);
             if (run.Won)
             {
                 RecordVictory(difficulty);

@@ -8,7 +8,7 @@ namespace FleetSurvival.Combat
         internal bool Upgrade(long id)
         {
             if (!items.TryGetValue(id, out var part) || !part.Module || !Free(id)) return false;
-            decimal cost = Price(recipes[part.Model].Upgrade, 2, part.Level);
+            decimal cost = UpgradeQuote(part);
             if (cost > decimal.MaxValue - part.Invested || !Pay(cost)) return false;
             items[id] = part with { Level = part.Level + 1, Invested = part.Invested + cost };
             return true;
@@ -40,7 +40,7 @@ namespace FleetSurvival.Combat
         internal bool Recycle(long id)
         {
             if (!items.TryGetValue(id, out var part) || !Free(id)) return false;
-            decimal refund = decimal.Floor(part.Cost / 2) + decimal.Floor(part.Invested / 2);
+            decimal refund = Refund(part);
             return Credit(refund) && items.Remove(id);
         }
     }

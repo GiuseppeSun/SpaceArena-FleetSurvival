@@ -18,13 +18,14 @@ namespace FleetSurvival.Combat
         private float UiScale => Mathf.Min(options.scale, Screen.width / 1020f, Screen.height / 540f);
         private float Width => Screen.width / UiScale;
         private float Height => Screen.height / UiScale;
-        private Rect YardArea => new(12, 72, 764, Height - 84);
+        private Rect YardArea => new(12, 112, 820, Height - 124);
 
         private bool OverHud(Vector2 point)
         {
             if (hidden) return false;
             float y = (Screen.height - point.y) / UiScale;
-            return Modal || y < 70 || y > Height - 150 ||
+            if (FleetOpen) return y < 112 || point.x / UiScale < Deck.xMax;
+            return Modal || y < 110 || y > Height - 150 ||
                 diagnostics && point.x / UiScale > Width - 315 && y < 250 ||
                 !progress.Active && resumePath != null && y < 120 && point.x / UiScale < 370;
         }
@@ -78,29 +79,31 @@ namespace FleetSurvival.Combat
                 float right = Width - 380;
                 if (Chip(right, 15, 98, T("layer" + options.layer))) CycleLayer();
                 if (Chip(right + 102, 15, 77, Hot(Helm.Tech) + "  FPS", diagnostics)) diagnostics = !diagnostics;
-                if (Chip(right + 183, 15, 78, T("yard"), yardOpen))
+                if (Chip(right + 183, 15, 78, T("yard"), yardOpen && page == 0))
                 {
-                    if (yardOpen) ClosePanels(); else OpenPanel(false);
+                    SwitchDeck(0);
                 }
                 if (Chip(right + 265, 15, 103, T("settings"), settings))
                 {
                     if (settings) ClosePanels(); else OpenPanel(true);
                 }
+                DrawNavigation();
+                if (Time.unscaledTime < untilNotice)
+                    Label(Width - 250, 76, 248, notification, Amber);
                 if (settings) DrawSettings();
-                else if (yardOpen || waves.Phase == P3RunPhase.Finished)
+                else if (yardOpen)
                 {
-                    Fill(12, 72, 764, Height - 84, Ink);
-                    DrawWorkshop();
+                    DrawDeck();
                 }
                 else
                 {
                     if (!progress.Active && !savePending && resumePath != null &&
-                        Chip(16, 78, 340, T("load"), true)) pendingLoad = resumePath;
+                        Chip(16, 116, 340, T("load"), true)) pendingLoad = resumePath;
                     if (savePending || snapshotPending || dirty || !progress.Active && resumePath != null && workshopMessage != T("ui1"))
-                        Label(16, 112, Width - 32, workshopMessage, Amber);
+                        Label(16, 150, Width - 32, workshopMessage, Amber);
                     DrawShipCard();
                 }
-                if (diagnostics && !settings) DrawTech();
+                if (diagnostics && !Modal) DrawTech();
             }
             finally { GUI.matrix = matrix; }
         }
@@ -108,6 +111,7 @@ namespace FleetSurvival.Combat
         private void DrawTech()
         {
             float x = Width - 310;
+            GUI.BeginGroup(new Rect(0, 38, Width, Height - 38));
             Fill(x, 76, 294, 186, Ink);
             Label(x + 13, 84, 265, T("tech", run.Movement.StepNumber), Aqua, true);
             Label(x + 13, 112, 265, T("actual", tempo.Fps, tempo.Actual), Color.white);
@@ -116,6 +120,7 @@ namespace FleetSurvival.Combat
             Label(x + 13, 190, 265, T("memory", Profiler.GetTotalAllocatedMemoryLong() / 1048576), Color.white);
             Label(x + 13, 216, 268, T("input", pilot.Focused && !waitingForRelease && !Modal &&
                 GUIUtility.keyboardControl == 0 ? T("enabled") : T("disabled")), Color.white);
+            GUI.EndGroup();
         }
 
         private void DrawShipCard()

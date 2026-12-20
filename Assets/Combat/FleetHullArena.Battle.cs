@@ -24,6 +24,8 @@ namespace FleetSurvival.Combat
             settingsFile = Path.Combine(Path.GetDirectoryName(profilePath), "hud.json");
             options = G1Options.Read(settingsFile);
             catalog = new G1Catalog(Path.Combine(Application.streamingAssetsPath, "Languages"));
+            weaponRun.Ai.EnableFleetGroups();
+            BindLedger();
             AttachPilot();
             ApplyOptions();
             pilot.SetPaused(true);
@@ -94,6 +96,8 @@ namespace FleetSurvival.Combat
                 pilotInput.Dispose();
                 pilotInput = new MixedPilotInput(options);
             }
+            dragging = planning = pickingTarget = false;
+            feedback = "";
             binding = conflict = -1;
             settings = yardOpen = false;
             waitingForRelease = true;
@@ -105,6 +109,7 @@ namespace FleetSurvival.Combat
             ClosePanels();
             hidden = false;
             settings = preferences;
+            page = 0;
             yardOpen = !settings;
             pilot.SetInterfaceCapture(true);
             observer.enabled = false;
@@ -137,7 +142,10 @@ namespace FleetSurvival.Combat
             {
                 if (Modal)
                 {
-                    if (options.Press(Helm.Overview) || options.Press(settings ? Helm.Options : Helm.Yard))
+                    if (page == 3 || page == 5) { pilot.SetInterfaceCapture(true); observer.enabled = false; return; }
+                    if (FleetOpen && options.Press(Helm.Pause)) TogglePause();
+                    if (options.Press(Helm.Overview) && planning) planning = false;
+                    else if (options.Press(Helm.Overview) || options.Press(settings ? Helm.Options : Helm.Yard))
                         ClosePanels();
                 }
                 else if (GUIUtility.keyboardControl == 0)
@@ -150,7 +158,7 @@ namespace FleetSurvival.Combat
             blocked |= Modal || waitingForRelease || GUIUtility.keyboardControl != 0;
             pilot.SetInterfaceCapture(blocked);
             SynchronizePilotInput();
-            observer.enabled = !blocked && !pilot.PilotedCarrier.IsValid;
+            observer.enabled = (!blocked || FleetOpen && pilot.Focused && !waitingForRelease) && !pilot.PilotedCarrier.IsValid;
             if (blocked) return;
             if (pilot.InputActive)
             {

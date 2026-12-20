@@ -17,6 +17,7 @@ namespace FleetSurvival.Combat
     {
         public float scale = 1, sensitivity = 1, fov = 90;
         public bool resources = true, hints = true, damage = true, reticle = true, invert;
+        public bool muteProduction, muteCombat;
         public int palette, groupColor, layer;
         public string language = "ru";
         public Key[] keys = Defaults();

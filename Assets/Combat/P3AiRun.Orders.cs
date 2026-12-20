@@ -55,6 +55,7 @@ namespace FleetSurvival.Combat
             public Quaternion Heading;
             public SavedOrder[] Orders;
             public long ActiveOrder, QueueVersion;
+            public long EndedGroup, EndedFleet, GroupAssignment, FleetAssignment;
             public int NextOrderCheck;
             public P3OrderSuppression Suppression;
         }
@@ -75,7 +76,9 @@ namespace FleetSurvival.Combat
                 NextResource = state.NextResource, NextSearch = state.NextSearch,
                 NextReassessment = state.NextReassessment, NextLocal = state.NextLocal,
                 Orders = queue?.Pending.Select(SavedOrder.Capture).ToArray() ?? Array.Empty<SavedOrder>(),
-                ActiveOrder = queue?.Active.Id ?? 0, QueueVersion = queue?.Version ?? 0,
+                EndedGroup = queue?.EndedGroup ?? 0, EndedFleet = queue?.EndedFleet ?? 0,
+                GroupAssignment = queue?.EndedGroupAssignment ?? 0, FleetAssignment = queue?.EndedFleetAssignment ?? 0,
+                ActiveOrder = queue?.Active.Source == P3OrderSource.Individual ? queue.Active.Id : 0, QueueVersion = queue?.Version ?? 0,
                 Escort = queue?.EscortLocalDirection ?? Vector3.zero, Suppression = queue?.Suppression ?? default,
                 NextOrderCheck = queue?.NextCheck ?? 0
             };
@@ -115,7 +118,7 @@ namespace FleetSurvival.Combat
             state.NextSearch = row.NextSearch;
             state.NextReassessment = row.NextReassessment;
             state.NextLocal = row.NextLocal;
-            if (row.Orders.Length == 0) return;
+            if (row.Orders.Length == 0 && row.EndedGroup == 0 && row.EndedFleet == 0) return;
             var queue = state.Orders = new P3OrderQueue();
             combat.TryGetAiContact(battery.Source, out var source);
             foreach (var order in row.Orders)
@@ -133,6 +136,10 @@ namespace FleetSurvival.Combat
                 queue.Push(restored, replace: false);
                 if (order.Id == row.ActiveOrder) queue.Active = restored;
             }
+            queue.EndedGroup = row.EndedGroup;
+            queue.EndedFleet = row.EndedFleet;
+            queue.EndedGroupAssignment = row.GroupAssignment;
+            queue.EndedFleetAssignment = row.FleetAssignment;
             queue.Version = row.QueueVersion;
             queue.NextCheck = queue.Active.Id == 0 ? tick : row.NextOrderCheck;
             queue.EscortLocalDirection = row.Escort;

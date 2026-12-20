@@ -103,8 +103,8 @@ namespace FleetSurvival.Combat
             internal readonly P3ModuleModel Model;
             internal int Charges;
             internal InstanceId RepairTarget;
-            private int rechargeStart, lastRecoveryStep;
-            private long restoredInSequence;
+            internal int rechargeStart, lastRecoveryStep;
+            internal long restoredInSequence;
             internal double ChargeProgress => RechargeElapsed(lastRecoveryStep);
 
             internal Installed(InstanceId id, InstanceId carrier, P3ModuleModel model)
@@ -187,6 +187,36 @@ namespace FleetSurvival.Combat
             installed.RemoveAll(module => module.Carrier == carrier && !retained.Contains(module.Id));
             installed.Sort((first, second) => first.Carrier != second.Carrier
                 ? first.Carrier.Value.CompareTo(second.Carrier.Value) : first.Id.Value.CompareTo(second.Id.Value));
+        }
+
+        [Serializable] internal sealed class Timer
+        {
+            public long Target, Sequence;
+            public int Start, Last, Charges;
+        }
+
+        internal Timer SaveTimer(InstanceId id)
+        {
+            var module = installed.Find(m => m.Id == id);
+            return module == null ? null : new Timer { Target = module.RepairTarget.Value,
+                Start = module.rechargeStart, Last = module.lastRecoveryStep,
+                Sequence = module.restoredInSequence, Charges = module.Charges };
+        }
+
+        internal void LoadTimer(InstanceId id, Timer timer)
+        {
+            var module = installed.Find(m => m.Id == id);
+            if (module == null) return;
+            if (timer == null || timer.Target < 0 || timer.Start < 0 || timer.Last < 0 ||
+                timer.Start > combat.Movement.StepNumber || timer.Last > combat.Movement.StepNumber ||
+                timer.Sequence < 0 || timer.Charges < 0 || timer.Charges > module.Model.Stats.MaxCharges)
+                throw new ArgumentException("Invalid module timer");
+            module.Charges = timer.Charges;
+            module.rechargeStart = timer.Start;
+            module.lastRecoveryStep = timer.Last;
+            module.restoredInSequence = timer.Sequence;
+            if (timer.Target > 0 && combat.TryGetModuleCarrier(new InstanceId(timer.Target), out _, out _))
+                module.RepairTarget = new InstanceId(timer.Target);
         }
 
         internal P3ModuleSnapshot? Read(InstanceId id)

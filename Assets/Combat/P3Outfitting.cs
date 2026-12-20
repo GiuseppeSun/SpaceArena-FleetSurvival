@@ -17,7 +17,7 @@ namespace FleetSurvival.Combat
         private readonly Dictionary<string, P3EquipmentModel> modules;
         private readonly Dictionary<long, Plan> installed = new();
         internal readonly P3Workshop Workshop;
-        internal IEnumerable<string> Modules => modules.Keys;
+        internal IEnumerable<string> Modules => modules.Where(p => p.Value.Functional == null).Select(p => p.Key);
         internal IEnumerable<string> Catalog => guns.Keys.Concat(modules.Keys);
 
         internal P3Outfitting(CombatRun combat, P3WeaponRun weapons, InstanceId wasp, P3Workshop restored = null)
@@ -30,12 +30,24 @@ namespace FleetSurvival.Combat
                 m.Conditions.Count == 0 && m.Local.Count == 0 && m.Functional == null).ToDictionary(m => m.Id.Value);
             string starter = P3Rating.Reference(stock.FleetHulls.Ships[0]).Guns[0].Model.Id.Value;
             Workshop = restored ?? new P3Workshop(starter, wasp.Value);
-            if (restored != null) return;
+            if (restored != null)
+            {
+                foreach (var m in stock.EquipmentModules.Models.Where(m => m.Functional != null && restored.RecipeFor(m.Id.Value) != null))
+                    modules.Add(m.Id.Value, m);
+                return;
+            }
             Workshop.Register(new Recipe(starter, false, 100, 100));
             foreach (var gun in guns.Keys.Where(k => k != starter))
                 Workshop.Register(new Recipe(gun, false, 100, 100, starter));
             foreach (var module in modules.Keys)
                 Workshop.Register(new Recipe(module, true, 100, 100));
+        }
+
+        internal void RegisterReviewModule(P3EquipmentModel model)
+        {
+            if (model.Functional == null || !Workshop.Register(new Recipe(model.Id.Value, true, 100, 100)))
+                throw new ArgumentException(nameof(model));
+            modules.Add(model.Id.Value, model);
         }
 
         internal void RememberRestoredLoadout(long ship, Plan plan) => installed.Add(ship, plan);
@@ -52,8 +64,19 @@ namespace FleetSurvival.Combat
             return new P3EquipmentPlacement(new InstanceId(part.Id), model, new Vector2Int(fit.X, fit.Y), fit.Rotation);
         }
 
-        internal RatingResult Preview(Plan plan)
+        internal IReadOnlyList<Vector2Int> Cells(Fit fit)
         {
+            var part = Workshop.FindPart(fit.Item);
+            return part?.Module == true ? modules[part.Model].Mask(fit.Rotation) : null;
+        }
+
+        internal InstallationCalibre Calibre(StockPart part) => guns[part.Model].Calibre;
+        internal long RevisionOf(long ship) => installed.TryGetValue(ship, out var p) ? p.Revision : 0;
+        internal RatingResult Preview(Plan plan) => Preview(plan, out _, out _);
+        internal RatingResult Preview(Plan plan, out P3EquipmentGrid layout, out ShipStats statsPreview)
+        {
+            layout = null;
+            statsPreview = default;
             var hull = Hull(plan);
             var placements = new List<P3EquipmentPlacement>();
             var slots = new HashSet<(int, int)>();
@@ -84,7 +107,10 @@ namespace FleetSurvival.Combat
                     loadout.Add(new RatingGun(mount, gun, stats, group.Count()) { Baseline = gun.BaseStats });
                 }
                 var ship = P3EquipmentStats.Ship(ShipStats.Calculate(hull.Configuration), grid.Permanent);
-                return rating.Calculate(new RatingInput(plan.Id.ToString(), ship, loadout, Array.Empty<P3ModuleModel>()));
+                layout = grid;
+                statsPreview = ship;
+                return rating.Calculate(new RatingInput(plan.Id.ToString(), ship, loadout,
+                    placements.Select(p => p.Model.Functional).Where(m => m != null).ToArray()));
             }
             catch (Exception ex) when (ex is ArithmeticException or ArgumentException) { return null; }
         }
@@ -140,8 +166,15 @@ namespace FleetSurvival.Combat
                     changed.Add(i);
             var ids = combat.Movement.RunIds;
             if (ids.LastReserved > long.MaxValue - plan.Parts.Count) return false;
-            var modulesToFit = plan.Parts.Where(f => f.Mount == -1).Select(Placement)
-                .Select(p => new P3EquipmentPlacement(default, p.Model, p.Anchor, p.Rotation)).ToArray();
+            var previous = weapons.Equipment.Read(id).Grid.Placements;
+            var modulesToFit = plan.Parts.Where(f => f.Mount == -1).Select(fit =>
+            {
+                var placement = Placement(fit);
+                var former = old?.Parts.FirstOrDefault(f => f.Item == fit.Item && f.Mount == -1);
+                var retained = former == null ? null : previous.FirstOrDefault(p =>
+                    p.Anchor == new Vector2Int(former.X, former.Y) && p.Model.Id == placement.Model.Id);
+                return new P3EquipmentPlacement(retained?.Id ?? default, placement.Model, placement.Anchor, placement.Rotation);
+            }).ToArray();
             if (!weapons.Equipment.TryApplyDiagnostic(id, modulesToFit, out _)) return false;
             foreach (int i in changed)
             {

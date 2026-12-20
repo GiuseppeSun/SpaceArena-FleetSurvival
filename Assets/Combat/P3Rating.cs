@@ -34,6 +34,9 @@ namespace FleetSurvival.Combat
     internal sealed record RatingResult(string Version, string Preset, double Peak, double Sustained,
         double Fire, double Defense, double Motion, double PD, double Repair, double Special)
     {
+        internal double ShieldDps { get; init; }
+        internal double HullDps { get; init; }
+        internal double PowerDemand { get; init; }
         internal double Support => PD + Repair;
         internal double Total => Fire + Defense + Motion + Support + Special;
         internal FrozenRating Freeze() => new(Version, Preset, Total);
@@ -129,6 +132,7 @@ namespace FleetSurvival.Combat
         {
             var r = input.Ship.P3Resources ?? throw new ArgumentException("P3 resources required");
             var f = input.Ship.Motion.Flight ?? throw new ArgumentException("Dreadnought deferred to D5");
+            double shieldRate = 0, hullRate = 0;
             double peak = 0, demand = 0, opening = 0;
             foreach (var gun in input.Guns.OrderBy(x => x.Mount.Id.ToString(), StringComparer.Ordinal))
             {
@@ -156,6 +160,8 @@ namespace FleetSurvival.Combat
                 double realization = reach * travel * (.5 + .5 * arc) / (1 + s.SpreadDegrees / p.Spread);
                 double damage = .5 * (s.ShieldDamageF / p.ShieldRate + s.HullDamageHP / p.HullRate);
                 double rate = factor * gun.Count / Math.Max(.02, cycle);
+                shieldRate += rate * s.ShieldDamageF;
+                hullRate += rate * s.HullDamageHP;
                 peak += realization * damage * rate;
                 demand += rate * s.ShotCostMJ;
                 opening += volley;
@@ -179,9 +185,11 @@ namespace FleetSurvival.Combat
                         Math.Ceiling(p.ThreatHP / s.Damage);
                 else repair += coverage * p.AllyAvailability * s.RepairPerSecond / p.HullRate;
             }
+            double duty = demand == 0 ? 1 : Math.Min(1, (r.GeneratorPowerMW + r.MaxWeaponEnergyMJ / p.Horizon) / demand);
             var result = new RatingResult(p.Version, input.Preset, peak, sustained,
                 p.Fire * (p.PeakShare * peak + (1 - p.PeakShare) * sustained),
-                p.Defense * Math.Sqrt(life / 11), p.Motion * motion, p.Interception * pd, p.Repair * repair, 0);
+                p.Defense * Math.Sqrt(life / 11), p.Motion * motion, p.Interception * pd, p.Repair * repair, 0)
+            { ShieldDps = shieldRate * duty, HullDps = hullRate * duty, PowerDemand = demand };
             if (!double.IsFinite(result.Total) || result.Total <= 0 || result.Fire < 0 ||
                 !double.IsFinite(peak + sustained)) throw new ArithmeticException("Invalid D1 result");
             return result;

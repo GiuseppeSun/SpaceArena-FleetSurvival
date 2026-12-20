@@ -49,14 +49,14 @@ namespace FleetSurvival.Combat
         internal void Advance(double seconds, int capacity, Func<Plan, double> ratingRatio, Func<Plan, long> launch)
         {
             if (Ended || !double.IsFinite(seconds) || seconds <= 0 || capacity < 0) return;
-            double speed = 1 + industryBonus + .5 * SpeedLevel;
+            double speed = LineSpeed;
             foreach (var line in lines)
             {
                 if (line.Paused) continue;
                 var plan = line.Order == 0 ? NextOrder(line.Hull) : plans[line.Order];
                 if (plan == null) continue;
                 double ratio = ratingRatio(plan);
-                double required = Math.Max(.02 * speed, Offers[line.Hull].Seconds * ratio);
+                double required = RequiredWork(plan, ratio);
                 if (!double.IsFinite(required) || ratio <= 0) continue;
                 line.Order = plan.Id;
                 if (line.Work < required) line.Work = Math.Min(required, line.Work + seconds * speed);

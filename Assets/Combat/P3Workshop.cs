@@ -55,7 +55,13 @@ namespace FleetSurvival.Combat
         internal long Assigned(long ship) => live.TryGetValue(ship, out var id) ? id : 0;
         internal int LiveCount => live.Count;
         internal bool Current(Plan p) => p != null && plans.TryGetValue(p.Id, out var stored) && ReferenceEquals(stored, p);
-        private bool Free(long id) => !plans.Values.Any(p => p.Parts.Any(f => f.Item == id));
+        internal IEnumerable<StockPart> Inventory => items.Values.OrderBy(i => i.Id);
+        internal Recipe RecipeFor(string model) => recipes.TryGetValue(model, out var r) ? r : null;
+        internal decimal UpgradeQuote(StockPart part) => Price(recipes[part.Model].Upgrade, 2, part.Level);
+        internal static decimal Refund(StockPart part) => decimal.Floor(part.Cost / 2) + decimal.Floor(part.Invested / 2);
+        internal double LineSpeed => 1 + industryBonus + .5 * SpeedLevel;
+        internal double RequiredWork(Plan plan, double ratio) => Math.Max(.02 * LineSpeed, Offers[plan.Hull].Seconds * ratio);
+        internal bool Free(long id) => !plans.Values.Any(p => p.Parts.Any(f => f.Item == id));
 
         internal sealed class Line
         {

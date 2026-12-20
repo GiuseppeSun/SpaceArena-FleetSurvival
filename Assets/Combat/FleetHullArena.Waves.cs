@@ -80,6 +80,7 @@ namespace FleetSurvival.Combat
             if (!progress.Active && (!progress.Begin(difficulty) ||
                 !Yard.ApplyStartBonus(progress.EconomyLevel, progress.IndustryLevel))) return false;
             if (!waves.Call(preview)) return false;
+            Notify("started");
             Debug.Log($"WAVE-CALLED {preview.Number} enemies={preview.Entries.Count}");
             return true;
         }
@@ -216,8 +217,10 @@ namespace FleetSurvival.Combat
             bool completed = waves.CloseStep();
             if (completed)
             {
+                Notify("completed");
                 Debug.Log($"WAVE-COMPLETE {waves.CompletedWaves} tick={run.Movement.StepNumber}");
                 preview = null;
+                workshopMessage = T("completed");
                 var trophy = P3WaveLoot.BossAward(WaveSeed, waves.Plan, outfitting.Modules);
                 if (trophy != null) Yard.ReceiveTrophy(TrophyId(0), trophy.Model, trophy.Rarity);
                 if (waves.Phase == P3RunPhase.VictoryChoice)
@@ -243,12 +246,24 @@ namespace FleetSurvival.Combat
         {
             if (waves.Phase != P3RunPhase.Finished) waves.CloseStep();
             foreach (var plan in Yard.Plans)
-                progress.Remember(P3Template.Capture($"Корпус {plan.Hull}, пресет {plan.Id}", plan, Yard, "", false));
+                progress.Remember(P3Template.Capture(T("detail.11", plan.Hull, plan.Id), plan, Yard, "", false));
             CompleteSnapshot();
             waves.End();
             snapshotPending = false;
             PauseDiagnostics();
-            if (progress.Finish(runId, difficulty, waves)) SaveProfile();
+            if (progress.Finish(runId, difficulty, waves))
+            {
+                if (options != null)
+                {
+                    Notify("finished");
+                    progress.LastSummary = ReportText();
+                    hidden = false;
+                    OpenPanel(false);
+                    page = 4;
+                    panelScroll = default;
+                }
+                SaveProfile();
+            }
         }
 
         private void SaveProfile()

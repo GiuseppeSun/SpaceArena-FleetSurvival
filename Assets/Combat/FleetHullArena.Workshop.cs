@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using FleetSurvival.Core;
@@ -82,6 +83,7 @@ namespace FleetSurvival.Combat
 
         private void EditPlan(Plan plan)
         {
+            ghost = null;
             editing = plan;
             draft = plan?.Parts.ToList();
         }
@@ -107,6 +109,11 @@ namespace FleetSurvival.Combat
             long id = entry.Motor.Snapshot.Id.Value;
             if (!outfitting.EquipNew(id, plan)) throw new System.InvalidOperationException("Invalid shipyard loadout");
             if (waves != null) ConfigureWaveAi(entry);
+            if (options != null)
+            {
+                TrackPlan(id, plan, true);
+                WatchBattery(entry);
+            }
             return id;
         }
 
@@ -162,14 +169,16 @@ namespace FleetSurvival.Combat
             if (GUILayout.Button(T("ui14"))) Result(Yard.BuyLine(workshopHull));
             if (GUILayout.Button(T("ui15"))) EditPlan(Yard.Create(workshopHull));
             GUILayout.EndHorizontal();
-            foreach (var line in Yard.Lines.Where(l => l.Hull == workshopHull))
-                if (GUILayout.Button(T("ui16", line.Order, line.Work) +
-                    (line.Paused ? T("ui17") : line.Ready ? T("ui18") : T("ui19"))))
-                    line.Paused = !line.Paused;
+            DrawLines();
             foreach (var p in Yard.Plans.ToArray())
             {
                 GUILayout.BeginHorizontal();
-                if (GUILayout.Button($"{(FleetHullClass)p.Hull} #{p.Id}   {Yard.Occupied(p.Id)} / {p.Desired}")) EditPlan(p);
+                int count = AlliesAlive.Count(e => Yard.Assigned(Number(e)) == p.Id);
+                if (GUILayout.Button($"{(FleetHullClass)p.Hull} #{p.Id}   {count} / {p.Desired}   Δ {Math.Max(0, p.Desired - count)}"))
+                {
+                    EditPlan(p);
+                    if (options != null) SwitchDeck(2);
+                }
                 if (GUILayout.Button("−")) ChangeSchedule(p, p.Desired - 1, p.Priority);
                 if (GUILayout.Button("+")) ChangeSchedule(p, p.Desired + 1, p.Priority);
                 if (GUILayout.Button(T("ui20", p.Priority))) ChangeSchedule(p, p.Desired, p.Priority == 1 ? -1 : p.Priority + 1);
@@ -186,12 +195,39 @@ namespace FleetSurvival.Combat
                 }
                 GUILayout.EndHorizontal();
             }
-            if (editing != null) DrawWorkshopDraft();
-            DrawWorkshopStock();
+            if (options == null)
+            {
+                if (editing != null) DrawWorkshopDraft();
+                DrawWorkshopStock();
+            }
             if (editing != null && !Yard.Available(editing, draft)) EditPlan(editing);
             if (waves != null) DrawProfile();
             GUILayout.EndScrollView();
             GUILayout.EndArea();
+        }
+
+        private void DrawLines()
+        {
+            var plans = Yard.Plans.Where(p => p.Hull == workshopHull).ToList();
+            int live = AlliesAlive.Count(e => (int)e.Hull.Class == workshopHull);
+            int desired = plans.Sum(p => p.Desired);
+            GUILayout.Label(T("workshop.1", live, desired, Math.Max(0, desired - live), Yard.LineSpeed, Yard.LiveCount));
+            int index = 0;
+            foreach (var line in Yard.Lines.Where(l => l.Hull == workshopHull))
+            {
+                var order = plans.Find(p => p.Id == line.Order);
+                string status = line.Paused ? T("ui17") : line.Ready ? T("ui18") : T("ui19");
+                GUILayout.BeginHorizontal();
+                GUILayout.Label($"№{++index}", GUILayout.Width(42));
+                if (order == null) GUILayout.Label(T("workshop.2"));
+                else
+                {
+                    double total = Yard.RequiredWork(order, DurationRatio(order));
+                    GUILayout.Label(T("workshop.3", line.Order, line.Work, total, line.Work / total, Math.Max(0, total - line.Work) / Yard.LineSpeed));
+                }
+                if (GUILayout.Button(status, GUILayout.Width(175))) line.Paused = !line.Paused;
+                GUILayout.EndHorizontal();
+            }
         }
 
         private void ChangeSchedule(Plan plan, int count, int priority)
