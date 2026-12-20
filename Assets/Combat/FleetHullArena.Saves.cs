@@ -17,7 +17,10 @@ namespace FleetSurvival.Combat
         {
             public int Version, Step, FlightTick;
             public long LastId, Spread, LastOrder, Selected;
-            public bool Overview;
+            public bool Overview, HasHud;
+            public P3CameraMode CameraMode;
+            public float Setpoint;
+            public int Tempo;
             public Vector3 CameraPosition;
             public Quaternion CameraRotation;
             public float CameraSize;
@@ -182,6 +185,8 @@ namespace FleetSurvival.Combat
                 Version = 1, Step = run.Movement.StepNumber, LastId = run.Movement.RunIds.LastReserved,
                 FlightTick = weaponRun.Flights.Tick, Spread = unchecked((long)weaponRun.SpreadState),
                 LastOrder = weaponRun.Ai.OrderIdHighWaterMark, Overview = overview,
+                HasHud = options != null, CameraMode = pilot?.Mode ?? default,
+                Setpoint = pilot?.Setpoint ?? 0, Tempo = tempo.Index,
                 Selected = selected < ships.Count ? ships[selected].Motor.Snapshot.Id.Value : 0,
                 CameraPosition = view.transform.position, CameraRotation = view.transform.rotation,
                 CameraSize = view.orthographicSize, Flights = weaponRun.Flights.CaptureActive(),
@@ -234,28 +239,28 @@ namespace FleetSurvival.Combat
             try
             {
                 LoadLiveBattle(path);
-                workshopMessage = "Забег загружен. Бой на паузе.";
+                workshopMessage = T("ui62");
             }
             catch (Exception ex) when (SaveFailure(ex) || ex is ArgumentException or FormatException or InvalidOperationException)
             {
-                workshopMessage = $"Загрузка забега: {ex.Message}";
+                workshopMessage = T("ui63", ex.Message);
             }
         }
 
         private void LoadLiveBattle(string path)
         {
-            if (progress.Active) throw new InvalidOperationException("Сначала завершите текущий забег.");
+            if (progress.Active) throw new InvalidOperationException(T("ui64"));
             var loaded = P3WaveRun.ReadRun(path, progress, WaveRules.Version);
             if (string.IsNullOrEmpty(loaded?.LiveBattle))
-                throw new SerializationException("В сохранении отсутствует снимок живого боя.");
+                throw new SerializationException(T("ui65"));
             if (loaded.Seed != WaveSeed ||
                 !string.Equals(Path.GetFullPath(path), profilePath + "." + loaded.Id + ".run", StringComparison.OrdinalIgnoreCase))
-                throw new SerializationException("Сохранение находится в другом слоте.");
+                throw new SerializationException(T("ui66"));
             var saved = JsonUtility.FromJson<BattleSave>(loaded.LiveBattle);
             if (saved == null || saved.Version != 1 || saved.Ships == null || saved.Flights == null ||
                 saved.FlightTick < 0 || saved.FlightTick > saved.Step || !float.IsFinite(saved.CameraSize) ||
                 saved.CameraSize <= 0)
-                throw new SerializationException("Неизвестный или повреждённый снимок боя.");
+                throw new SerializationException(T("ui67"));
             new ShipKinematics(saved.CameraPosition, saved.CameraRotation, Vector3.zero, Vector3.zero)
                 .RequireValid("camera");
 
@@ -288,7 +293,7 @@ namespace FleetSurvival.Combat
                 {
                     if (row == null || row.Id <= 0 || row.Id > saved.LastId || !ids.Add(row.Id) ||
                         (uint)row.Hull >= hulls.Count || row.Side is not (ShipSide.Player or ShipSide.Enemy))
-                        throw new SerializationException("Неверный корпус или ID корабля.");
+                        throw new SerializationException(T("ui68"));
                     var hull = hulls[row.Hull];
                     var id = new InstanceId(row.Id);
                     var pose = new ShipKinematics(row.Position, row.Rotation, row.Velocity, row.AngularVelocity);
@@ -297,7 +302,7 @@ namespace FleetSurvival.Combat
                     {
                         if (!manifestIds.Add(row.ManifestId) || !loaded.Run.TryGetActive(row.ManifestId, out var enemy) ||
                             enemy.Design.Hull != row.Hull)
-                            throw new SerializationException("Корабль отсутствует в активном манифесте.");
+                            throw new SerializationException(T("ui69"));
                         manifest.Add(id, enemy);
                         stats = designs[enemy.Design.Key].Ship;
                     }
@@ -305,10 +310,10 @@ namespace FleetSurvival.Combat
                     {
                         var plan = loaded.Yard.Plans.FirstOrDefault(p => p.Id == loaded.Yard.Assigned(row.Id));
                         if (row.ManifestId != 0 || plan == null || plan.Hull != row.Hull)
-                            throw new SerializationException("Корабль отсутствует в реестре верфи.");
+                            throw new SerializationException(T("ui70"));
                         var applied = P3SaveFile.Decode<Fit[]>(Convert.FromBase64String(row.AppliedFits));
                         if (applied == null || applied.Any(fit => fit == null))
-                            throw new SerializationException("Отсутствует установленная комплектация.");
+                            throw new SerializationException(T("ui71"));
                         stagedYard.RememberRestoredLoadout(row.Id, plan with { Parts = applied });
                         players++;
                     }
@@ -317,7 +322,7 @@ namespace FleetSurvival.Combat
                     entry.Battery = stagedWeapons.Attach(entry.Motor, hull.Class, hull.Installations);
                 }
                 if (manifest.Count != loaded.Run.Active || players != loaded.Yard.LiveCount)
-                    throw new SerializationException("Состав боя не совпадает с манифестом и верфью.");
+                    throw new SerializationException(T("ui72"));
 
                 var livingIds = new HashSet<long>(ids);
                 bool Living(long id) => livingIds.Contains(id);
@@ -331,7 +336,7 @@ namespace FleetSurvival.Combat
                     stagedRun.RestoreResources(id, row.Resources);
                     var mounts = entry.Battery.Mounts;
                     if (row.Mounts == null || row.Mounts.Length != mounts.Count)
-                        throw new SerializationException("Сохранённые установки не совпадают с корпусом.");
+                        throw new SerializationException(T("ui73"));
                     for (int m = 0; m < mounts.Count; m++)
                         mounts[m].RestoreFromSave(row.Mounts[m], stagedWeapons.Equipment, saved.LastId, ids, Living, saved.Step);
                     stagedWeapons.Ai.RestoreFromSave(entry.Battery, row.Ai, orderIds);
@@ -351,6 +356,7 @@ namespace FleetSurvival.Combat
                 throw;
             }
 
+            DisposePilot();
             DisposeWeapons();
             run.Dispose();
             ClearHullViews(ships, 0, previousMeshCount);
@@ -381,27 +387,30 @@ namespace FleetSurvival.Combat
             EditPlan(Yard.Plans.FirstOrDefault());
             selected = 0;
             int selection = ships.FindIndex(entry => entry.Motor.Snapshot.Id.Value == saved.Selected);
+            if (options != null && selection < 0)
+                selection = ships.FindIndex(entry => entry.Motor.Snapshot.Side == ShipSide.Player);
             if (ships.Count != 0) Select(Math.Max(0, selection));
             if (saved.Overview || ships.Count == 0) Overview();
             view.transform.SetPositionAndRotation(saved.CameraPosition, saved.CameraRotation);
             view.orthographicSize = saved.CameraSize;
+            if (options != null) RestoreBattleHud(saved, selection);
             if (observer.enabled) observer.RebaseFollowPose();
             Debug.Log($"RUN-LOADED tick={saved.Step} phase={waves.Phase} active={waves.Active} pending={waves.Pending} paused={run.Movement.Paused}");
         }
 
-        private static void RestoreModules(P3EquipmentRun equipment, InstanceId carrier, SavedModule[] saved,
+        private void RestoreModules(P3EquipmentRun equipment, InstanceId carrier, SavedModule[] saved,
             HashSet<long> ids, long lastId)
         {
-            if (saved == null) throw new SerializationException("Отсутствует сетка оборудования.");
+            if (saved == null) throw new SerializationException(T("ui74"));
             var draft = new List<P3EquipmentPlacement>(saved.Length);
             foreach (var row in saved)
             {
                 if (row == null || row.Id <= 0 || row.Id > lastId || !ids.Add(row.Id) ||
                     !double.IsFinite(row.Scale) || row.Scale < 1)
-                    throw new SerializationException("Повреждённый модуль.");
+                    throw new SerializationException(T("ui75"));
                 var model = SurvivalCatalog.Stock.EquipmentModules.Models.FirstOrDefault(m => m.Id.Value == row.Model);
                 if (model == null || model.Functional != null || model.Conditions.Count != 0 || model.Local.Count != 0)
-                    throw new SerializationException("Недоступная модель модуля.");
+                    throw new SerializationException(T("ui76"));
                 draft.Add(new P3EquipmentPlacement(new InstanceId(row.Id), model.Scaled(row.Scale), row.Anchor, row.Rotation));
             }
             if (!equipment.TryRestore(carrier, draft, out string error))

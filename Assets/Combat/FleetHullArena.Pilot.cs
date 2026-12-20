@@ -35,18 +35,23 @@ namespace FleetSurvival.Combat
                 entry.Motor.Command = default;
                 ConfigureGroupPilot(ai, entry);
             }
-            var maneuvers = weaponRun.EnableManeuvers((int)diagnosticSeed);
+            weaponRun.EnableManeuvers((int)diagnosticSeed);
             ai.EnableFleetGroups();
             fireHeld = false;
             weaponRun.CancelManual(loseControl: true);
-            pilot = new P3PilotRun(run, ai, maneuvers);
-            pilotInput = new MixedPilotInput();
+            AttachPilot();
+        }
+
+        private void AttachPilot()
+        {
+            pilot = new P3PilotRun(run, weaponRun.Ai, weaponRun.Maneuvers);
+            pilotInput = new MixedPilotInput(options);
             pilotCamera = new P3PilotCamera(view);
             pilot.Changed += PilotChanged;
-            pilot.Select(ships[selected].Motor.Snapshot.Id);
+            if (ships.Count > 0) pilot.Select(ships[selected].Motor.Snapshot.Id);
             pilot.SetFocus(Application.isFocused);
             blockPilotPointer = Mouse.current?.leftButton.isPressed == true;
-            RestoreTacticalCamera(ships[selected].Motor.Snapshot.Kinematics.Position);
+            RestoreTacticalCamera(ships.Count == 0 ? Vector3.zero : ships[selected].Motor.Snapshot.Kinematics.Position);
         }
 
         private void DisposePilot()
@@ -132,9 +137,9 @@ namespace FleetSurvival.Combat
             observer.enabled = false;
             observer.StopFollowing();
             observer.SetTarget(null);
-            observer.BlockPointer = PointerOverPilotPanel;
+            observer.BlockPointer = options == null ? PointerOverPilotPanel : OverHud;
             view.orthographic = false;
-            var offset = new Vector3(0, 1700, -2350);
+            var offset = options == null ? new Vector3(0, 1700, -2350) : new Vector3(0, 4200, -3400);
             view.transform.SetPositionAndRotation(position + offset, Quaternion.LookRotation(-offset));
             observer.enabled = pilot.Focused;
         }
@@ -207,30 +212,37 @@ namespace FleetSurvival.Combat
                 var point = mouse.position.ReadValue();
                 if (!PointerOverPilotPanel(point))
                 {
-                    var target = observer.Pick(point);
-                    int nearest = -1;
-                    float nearestDistance = 13f * 13f;
-                    for (int i = 0; i < ships.Count; i++)
-                    {
-                        if (ships[i].View == target)
-                        {
-                            nearest = i;
-                            break;
-                        }
-                        if (!ships[i].View.isActiveAndEnabled)
-                            continue;
-                        var screen = view.WorldToScreenPoint(ships[i].View.Center);
-                        float distance = (point - (Vector2)screen).sqrMagnitude;
-                        if (screen.z > 0 && distance < nearestDistance)
-                        {
-                            nearestDistance = distance;
-                            nearest = i;
-                        }
-                    }
-                    if (nearest >= 0)
-                        Select(nearest);
+                    PickCarrier(point);
                 }
             }
+        }
+
+        private void PickCarrier(Vector2 point)
+        {
+            var target = observer.Pick(point);
+            int nearest = -1;
+            float nearestDistance = 13f * 13f;
+            for (int i = 0; i < ships.Count; i++)
+            {
+                if (ships[i].View == target)
+                {
+                    nearest = i;
+                    break;
+                }
+                if (!ships[i].View.isActiveAndEnabled)
+                    continue;
+                var screen = view.WorldToScreenPoint(ships[i].View.Center);
+                float distance = (point - (Vector2)screen).sqrMagnitude;
+                if (screen.z > 0 && distance < nearestDistance)
+                {
+                    nearestDistance = distance;
+                    nearest = i;
+                }
+            }
+            if (nearest >= 0)
+                Select(nearest);
+            if (nearest >= 0 && pilot.Mode == P3CameraMode.ShipFollow)
+                FollowPilotSelection();
         }
 
         private void DrawPilotSelectionMarkers()

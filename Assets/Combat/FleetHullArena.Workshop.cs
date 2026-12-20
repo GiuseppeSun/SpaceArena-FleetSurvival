@@ -86,7 +86,7 @@ namespace FleetSurvival.Combat
             draft = plan?.Parts.ToList();
         }
 
-        private void Result(bool ok) => workshopMessage = ok ? "Готово" : "Операция отклонена";
+        private void Result(bool ok) => workshopMessage = ok ? T("ui1") : T("ui2");
 
         private double DurationRatio(Plan plan)
         {
@@ -113,7 +113,8 @@ namespace FleetSurvival.Combat
         private void UpdateWorkshop()
         {
             if (waves?.Phase == P3RunPhase.Finished) return;
-            run.AdvanceFrame(Time.unscaledDeltaTime);
+            if (options == null) run.AdvanceFrame(Time.unscaledDeltaTime);
+            else UpdateBattle();
             weaponTrails?.Render();
             foreach (var entry in ships)
             {
@@ -122,15 +123,16 @@ namespace FleetSurvival.Combat
                 if (entry.Motor.Snapshot.Resources.LifeStatus == ShipLifeStatus.Destroyed)
                     entry.View.gameObject.SetActive(false);
             }
+            if (options != null) RenderPilotCamera();
         }
 
         private void DrawWorkshop()
         {
-            GUILayout.BeginArea(new Rect(12, 12, Mathf.Min(700, Screen.width - 24), Screen.height - 24), GUI.skin.box);
-            GUILayout.Label($"Верфь P3   •   {Yard.Balance} МЛ   •   {(Yard.Active ? "Бой" : "Подготовка")}   {workshopMessage}");
+            GUILayout.BeginArea(options == null ? new Rect(12, 12, Mathf.Min(700, Screen.width - 24), Screen.height - 24) : YardArea, GUI.skin.box);
+            GUILayout.Label(T("header", Yard.Balance, T(Yard.Active ? "battle" : "prep"), workshopMessage));
             workshopScroll = GUILayout.BeginScrollView(workshopScroll);
             GUILayout.BeginHorizontal();
-            if (waves?.Phase != P3RunPhase.Finished && GUILayout.Button(run.Movement.Paused ? "Продолжить" : "Пауза")) TogglePause();
+            if (waves?.Phase != P3RunPhase.Finished && GUILayout.Button(run.Movement.Paused ? T("ui3") : T("ui4"))) TogglePause();
             if (waves != null) DrawWaveActions();
             else if (GUILayout.Button(Yard.Active ? "Завершить тестовую волну" : "Вызвать тестовую волну"))
             {
@@ -142,27 +144,27 @@ namespace FleetSurvival.Combat
                     Result(Yard.Call(demoWave, new Dictionary<long, FrozenRating> { [demoWave] = br }, br.Units));
                 }
             }
-            if (GUILayout.Button("Ускорение")) Result(Yard.Accelerate());
+            if (GUILayout.Button(T("ui5"))) Result(Yard.Accelerate());
             GUILayout.EndHorizontal();
             GUILayout.BeginHorizontal();
-            GUILayout.Label($"База {Yard.MaxHull - Yard.Damage} / {Yard.MaxHull} HP");
-            if (GUILayout.Button("Урон 200 000")) Yard.HitBase(200000);
-            if (GUILayout.Button("Ремонт 100 000")) Result(Yard.Repair(100000));
+            GUILayout.Label(T("ui6", Yard.MaxHull - Yard.Damage, Yard.MaxHull));
+            if (options == null && GUILayout.Button("Урон 200 000")) Yard.HitBase(200000);
+            if (GUILayout.Button(T("ui7"))) Result(Yard.Repair(100000));
             GUILayout.EndHorizontal();
             GUILayout.BeginHorizontal();
-            var upgrades = new[] { "Корпус", "Щит", "Регенерация", "Генератор", "Энергия" };
+            var upgrades = new[] { T("ui8"), T("ui9"), T("ui10"), T("ui11"), T("ui12") };
             for (int i = 0; i < upgrades.Length; i++)
                 if (GUILayout.Button($"{upgrades[i]} ×{Yard.Multiplier(i):F2}")) Result(Yard.Improve(i));
             GUILayout.EndHorizontal();
             workshopHull = GUILayout.Toolbar(workshopHull, new[] { "F", "D", "C", "U", "O", "E", "A" });
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button($"Право +1 ({Yard.Rights(workshopHull)})")) Result(Yard.BuyRight(workshopHull));
-            if (GUILayout.Button("Линия +1")) Result(Yard.BuyLine(workshopHull));
-            if (GUILayout.Button("Новый пресет")) EditPlan(Yard.Create(workshopHull));
+            if (GUILayout.Button(T("ui13", Yard.Rights(workshopHull)))) Result(Yard.BuyRight(workshopHull));
+            if (GUILayout.Button(T("ui14"))) Result(Yard.BuyLine(workshopHull));
+            if (GUILayout.Button(T("ui15"))) EditPlan(Yard.Create(workshopHull));
             GUILayout.EndHorizontal();
             foreach (var line in Yard.Lines.Where(l => l.Hull == workshopHull))
-                if (GUILayout.Button($"Заказ {line.Order} • работа {line.Work:F1} • " +
-                    (line.Paused ? "Возобновить" : line.Ready ? "Готов к выпуску" : "Приостановить")))
+                if (GUILayout.Button(T("ui16", line.Order, line.Work) +
+                    (line.Paused ? T("ui17") : line.Ready ? T("ui18") : T("ui19"))))
                     line.Paused = !line.Paused;
             foreach (var p in Yard.Plans.ToArray())
             {
@@ -170,14 +172,14 @@ namespace FleetSurvival.Combat
                 if (GUILayout.Button($"{(FleetHullClass)p.Hull} #{p.Id}   {Yard.Occupied(p.Id)} / {p.Desired}")) EditPlan(p);
                 if (GUILayout.Button("−")) ChangeSchedule(p, p.Desired - 1, p.Priority);
                 if (GUILayout.Button("+")) ChangeSchedule(p, p.Desired + 1, p.Priority);
-                if (GUILayout.Button($"Приоритет {p.Priority}")) ChangeSchedule(p, p.Desired, p.Priority == 1 ? -1 : p.Priority + 1);
-                if (GUILayout.Button("Копия"))
+                if (GUILayout.Button(T("ui20", p.Priority))) ChangeSchedule(p, p.Desired, p.Priority == 1 ? -1 : p.Priority + 1);
+                if (GUILayout.Button(T("ui21")))
                 {
                     var copy = Yard.Copy(p, out var missing);
                     if (copy != null) EditPlan(copy);
-                    workshopMessage = copy == null ? "Копирование отклонено" : $"Не хватает предметов: {missing.Count}";
+                    workshopMessage = copy == null ? T("ui22") : T("ui23", missing.Count);
                 }
-                if (GUILayout.Button("Удалить"))
+                if (GUILayout.Button(T("ui24")))
                 {
                     Result(Yard.Delete(p));
                     if (!Yard.Current(editing)) EditPlan(Yard.Plans.FirstOrDefault());
@@ -202,17 +204,17 @@ namespace FleetSurvival.Combat
         private void DrawWorkshopDraft()
         {
             var preview = outfitting.Preview(editing with { Parts = draft });
-            GUILayout.Label($"Пресет #{editing.Id}   BR {outfitting.Preview(editing).Total:F2} → {preview?.Total:F2}");
+            GUILayout.Label(T("ui25", editing.Id, outfitting.Preview(editing).Total, preview?.Total));
             GUILayout.BeginHorizontal();
-            var labels = new[] { "Огонь", "Защита", "Манёвр", "Баланс" };
+            var labels = new[] { T("ui26"), T("ui27"), T("ui28"), T("ui29") };
             for (int i = 0; i < labels.Length; i++)
                 if (GUILayout.Button(labels[i])) draft = outfitting.Suggest(editing, (FitGoal)i);
             GUILayout.EndHorizontal();
             foreach (var fit in draft.ToArray())
-                if (GUILayout.Button($"Снять {Yard.Part(fit.Item).Model} #{fit.Item}")) draft.Remove(fit);
+                if (GUILayout.Button(T("ui30", Yard.Part(fit.Item).Model, fit.Item))) draft.Remove(fit);
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button("Отмена")) EditPlan(editing);
-            if (GUILayout.Button("Сохранить пресет"))
+            if (GUILayout.Button(T("ui31"))) EditPlan(editing);
+            if (GUILayout.Button(T("ui32")))
             {
                 var saved = Yard.Confirm(editing, draft, p => outfitting.Preview(p) != null);
                 Result(saved != null);
@@ -222,7 +224,7 @@ namespace FleetSurvival.Combat
             foreach (var entry in ships.Where(e => (int)e.Hull.Class == editing.Hull && Yard.Assigned(e.Motor.Snapshot.Id.Value) != 0))
             {
                 long id = entry.Motor.Snapshot.Id.Value;
-                if (GUILayout.Button($"Корабль {id} • применить сохранённый пресет"))
+                if (GUILayout.Button(T("ui33", id)))
                     Result(Yard.Refit(id, editing, outfitting.Apply));
             }
         }
@@ -237,9 +239,9 @@ namespace FleetSurvival.Combat
             if (GUILayout.Button("›")) recipeIndex = (recipeIndex + 1) % catalog.Length;
             if (Yard.Known(model))
             {
-                if (GUILayout.Button("Изготовить")) Result(Yard.Make(model) != null);
+                if (GUILayout.Button(T("ui34"))) Result(Yard.Make(model) != null);
             }
-            else if (GUILayout.Button("Изучить")) Result(Yard.Research(model));
+            else if (GUILayout.Button(T("ui35"))) Result(Yard.Research(model));
             GUILayout.EndHorizontal();
             foreach (var part in Yard.Stock.ToArray())
             {
@@ -250,18 +252,18 @@ namespace FleetSurvival.Combat
                     continue;
                 }
                 GUILayout.Label($"#{part.Id} {part.Model} R{part.Rarity} L{part.Level}");
-                if (editing != null && GUILayout.Button("Установить"))
+                if (editing != null && GUILayout.Button(T("ui36")))
                 {
                     var fit = outfitting.Positions(editing, part).FirstOrDefault(f =>
                         draft.All(d => d.Item != part.Id) && outfitting.Preview(editing with { Parts = draft.Append(f).ToArray() }) != null);
                     Result(fit != null);
                     if (fit != null) draft.Add(fit);
                 }
-                if (part.Module && GUILayout.Button("+ ур.")) Result(Yard.Upgrade(part.Id));
+                if (part.Module && GUILayout.Button(T("ui37"))) Result(Yard.Upgrade(part.Id));
                 if (part.Module && GUILayout.Button("3 → 1"))
                     Result(Yard.Merge(Yard.Stock.Where(x => x.Model == part.Model && x.Rarity == part.Rarity)
                         .OrderByDescending(x => x.Id == part.Id).Take(3).Select(x => x.Id).ToArray()) != null);
-                if (GUILayout.Button("В лом")) Result(Yard.Recycle(part.Id));
+                if (GUILayout.Button(T("ui38"))) Result(Yard.Recycle(part.Id));
                 GUILayout.EndHorizontal();
             }
         }

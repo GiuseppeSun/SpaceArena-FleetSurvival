@@ -44,7 +44,7 @@ namespace FleetSurvival.Combat
             }
             catch (Exception ex) when (SaveFailure(ex))
             {
-                workshopMessage = $"Профиль недоступен: {ex.Message}";
+                workshopMessage = T("ui39", ex.Message);
                 return;
             }
             waves = new P3WaveRun(Yard);
@@ -57,7 +57,11 @@ namespace FleetSurvival.Combat
             BindWaveRun();
             if (verifyResume) StartCoroutine(VerifyLiveBattle());
             else if (verify) StartCoroutine(VerifyWaves());
-            else Application.wantsToQuit += SaveBeforeExit;
+            else
+            {
+                StartBattleHud();
+                Application.wantsToQuit += SaveBeforeExit;
+            }
         }
 
         private void BindWaveRun()
@@ -243,7 +247,7 @@ namespace FleetSurvival.Combat
             CompleteSnapshot();
             waves.End();
             snapshotPending = false;
-            run.Movement.Paused = true;
+            PauseDiagnostics();
             if (progress.Finish(runId, difficulty, waves)) SaveProfile();
         }
 
@@ -253,12 +257,12 @@ namespace FleetSurvival.Combat
             {
                 progress.Save(profilePath);
                 savePending = false;
-                workshopMessage = "Профиль сохранён";
+                workshopMessage = T("ui40");
             }
             catch (Exception ex) when (SaveFailure(ex))
             {
                 savePending = true;
-                workshopMessage = $"Запись профиля: {ex.Message}";
+                workshopMessage = T("ui41", ex.Message);
             }
         }
 
@@ -269,7 +273,7 @@ namespace FleetSurvival.Combat
             catch (Exception ex) when (SaveFailure(ex) || ex is InvalidOperationException)
             {
                 snapshotPending = true;
-                workshopMessage = $"Запись забега: {ex.Message}";
+                workshopMessage = T("ui42", ex.Message);
             }
             finally { snapshotWrite = null; }
         }
@@ -286,96 +290,97 @@ namespace FleetSurvival.Combat
             catch (Exception ex) when (SaveFailure(ex) || ex is InvalidOperationException)
             {
                 snapshotPending = true;
-                workshopMessage = $"Запись забега: {ex.Message}";
+                workshopMessage = T("ui42", ex.Message);
             }
         }
 
         private bool SaveBeforeExit()
         {
+            if (dirty) SaveOptions();
             if (discardOnExit) return true;
             if (savePending) SaveProfile();
             if (progress.Active) SaveSnapshot();
             CompleteSnapshot();
             exitBlocked = savePending || snapshotPending;
-            if (exitBlocked) run.Movement.Paused = true;
+            if (exitBlocked) PauseDiagnostics();
             return !exitBlocked;
         }
 
         private void DrawExitFailure()
         {
             GUILayout.BeginArea(new Rect(16, 16, Screen.width - 32, 180), GUI.skin.box);
-            GUILayout.Label("Не удалось сохранить данные. " + workshopMessage);
-            if (GUILayout.Button("Повторить сохранение и выйти")) Application.Quit();
-            if (GUILayout.Button("Выйти без сохранения"))
+            GUILayout.Label(T("ui43", workshopMessage));
+            if (GUILayout.Button(T("ui44"))) Application.Quit();
+            if (GUILayout.Button(T("ui45")))
             {
                 discardOnExit = true;
                 Application.Quit();
             }
-            if (GUILayout.Button("Остаться на паузе")) exitBlocked = false;
+            if (GUILayout.Button(T("ui46"))) exitBlocked = false;
             GUILayout.EndArea();
         }
 
         private void DrawWaveActions()
         {
-            if (snapshotPending && GUILayout.Button("Повторить запись забега")) SaveSnapshot();
+            if (snapshotPending && GUILayout.Button(T("ui47"))) SaveSnapshot();
             if (waves.Phase == P3RunPhase.Preparation)
             {
                 try { preview ??= MakePreview(); }
                 catch (InvalidOperationException ex) { workshopMessage = ex.Message; return; }
-                if (GUILayout.Button($"Вызвать {preview.Number}: {preview.Profile}, {preview.Budget} BR"))
+                if (GUILayout.Button(T("ui48", preview.Number, T(preview.Profile.ToString()), preview.Budget)))
                     Result(CallPreview());
             }
             else if (waves.Phase == P3RunPhase.Battle)
             {
-                GUILayout.Label($"Волна {waves.Plan.Number}   в бою {waves.Active}   ожидают {waves.Pending}");
-                if (GUILayout.Button("Диагностика: поразить активных"))
+                GUILayout.Label(T("ui49", waves.Plan.Number, waves.Active, waves.Pending));
+                if (options == null && GUILayout.Button("Диагностика: поразить активных"))
                     foreach (var id in waveShips.Keys) run.QueueP3DiagnosticHit(id, float.MaxValue, float.MaxValue);
             }
-            else if (waves.Phase == P3RunPhase.VictoryChoice && GUILayout.Button("Продолжить бесконечно"))
+            else if (waves.Phase == P3RunPhase.VictoryChoice && GUILayout.Button(T("ui50")))
                 Result(waves.ContinueEndless());
-            if (progress.Active && GUILayout.Button("Завершить забег")) FinishWaveDemo();
+            if (progress.Active && GUILayout.Button(T("ui51"))) FinishWaveDemo();
         }
 
         private void DrawProfile()
         {
-            GUILayout.Label($"Профиль   {progress.Balance} очков   сложность {difficulty}/{progress.Unlocked}");
+            GUILayout.Label(T("ui52", progress.Balance, difficulty, progress.Unlocked));
             if (!progress.Active && !savePending && resumePath != null &&
-                GUILayout.Button("Загрузить сохранённый забег"))
+                GUILayout.Button(T("ui53")))
                 pendingLoad = resumePath;
-            if (savePending && GUILayout.Button("Повторить запись профиля")) SaveProfile();
-            if (!progress.Active && waves.Phase == P3RunPhase.Preparation && GUILayout.Button("Сменить сложность"))
+            if (savePending && GUILayout.Button(T("ui54"))) SaveProfile();
+            if (!progress.Active && waves.Phase == P3RunPhase.Preparation && GUILayout.Button(T("ui55")))
             {
                 difficulty = difficulty == progress.Unlocked ? 1 : difficulty + 1;
                 preview = null;
             }
-            if (waves.Won) GUILayout.Label($"Победа   волн в бесконечности: {waves.EndlessWaves}");
-            if (waves.Defeated) GUILayout.Label("База уничтожена");
+            if (waves.Won) GUILayout.Label(T("ui56", waves.EndlessWaves));
+            if (waves.Defeated) GUILayout.Label(T("ui57"));
             if (!progress.Active)
             {
-                if (GUILayout.Button($"Стартовые ресурсы, уровень {progress.EconomyLevel} (+100 МЛ)"))
+                if (GUILayout.Button(T("ui58", progress.EconomyLevel)))
                 {
                     bool ok = progress.BuyEconomy();
                     Result(ok);
                     if (ok) SaveProfile();
                 }
-                if (GUILayout.Button($"Промышленность {progress.IndustryLevel}/5 (+10% скорости, 8 очков)"))
+                if (GUILayout.Button(T("ui59", progress.IndustryLevel)))
                 {
                     bool ok = progress.BuyIndustry();
                     Result(ok);
                     if (ok) SaveProfile();
                 }
-                if (GUILayout.Button("Сбросить метаулучшения") && progress.Reset()) SaveProfile();
+                if (GUILayout.Button(T("ui60")) && progress.Reset()) SaveProfile();
             }
             foreach (var template in progress.Templates)
             {
-                if (!GUILayout.Button($"Шаблон: {template.Name}") || Yard.Ended || Yard.Active) continue;
+                if (!GUILayout.Button(T("ui61", template.Name)) || Yard.Ended || Yard.Active) continue;
                 var target = Yard.Create(template.Hull);
                 if (target == null) continue;
                 target = Yard.Schedule(target, 0, template.Priority);
                 var parts = template.Resolve(Yard, out var missing);
                 EditPlan(target);
                 draft = parts;
-                workshopMessage = $"Не хватает предметов: {missing.Count}";
+                workshopMessage = T("ui23", missing.Count);
             }
         }
     }

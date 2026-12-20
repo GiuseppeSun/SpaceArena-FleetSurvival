@@ -1,0 +1,17 @@
+TacticalObserver=Tactical view
+ShipFollow=Follow
+ManualFirstPerson=Cockpit
+ManualThirdPerson=Chase
+settings=Settings
+settingsTitle=Flight settings
+language=Language
+resume=Resume
+pause=Pause
+paused=PAUSED   [{0}]  resume
+yard=Shipyard
+done=Done
+layer0=Auto
+layer1=Models
+layer2=Markers
+load=Load saved run
+tech=Telemetry   /   tick {0}

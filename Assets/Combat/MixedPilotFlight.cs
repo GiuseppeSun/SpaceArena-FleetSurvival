@@ -24,6 +24,8 @@ namespace FleetSurvival.Combat
             setpoint = Vector3.Dot(pose.LinearVelocity, pose.Orientation * Vector3.forward);
         }
 
+        internal void RestoreSetpoint(float value) => setpoint = value;
+
         internal void ClearInput()
         {
             held = pressed = 0;

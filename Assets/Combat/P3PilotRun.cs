@@ -73,6 +73,7 @@ namespace FleetSurvival.Combat
         private InstanceId? requestedPilot;
         private bool shotPressed, focused = true, blockedByInterface, disposed;
 
+        internal InstanceId PendingPilot => requestedPilot ?? default;
         internal InstanceId SelectedCarrier { get; private set; }
         internal InstanceId ObservedCarrier { get; private set; }
         internal InstanceId PilotedCarrier => carrier?.Source ?? default;
@@ -142,6 +143,20 @@ namespace FleetSurvival.Combat
                 return;
             }
             requestedPilot = target;
+        }
+
+        internal void RestorePaused(InstanceId target, P3CameraMode camera, float speed)
+        {
+            SetPaused(true);
+            if (!Select(target)) return;
+            if (camera == P3CameraMode.ShipFollow) Follow(target);
+            if (camera is not (P3CameraMode.ManualFirstPerson or P3CameraMode.ManualThirdPerson) ||
+                !Eligible(target, out var ship, out _)) return;
+            Transfer(target, combat.Movement.StepNumber);
+            flight.RestoreSetpoint(float.IsFinite(speed) ? speed : 0);
+            flight.ClampSetpoint(ship.Stats.Motion.Flight);
+            if (camera != Mode) ToggleManualView();
+            ClearInput(cancelActions: false);
         }
 
         internal void RequestRelease() => requestedPilot = default(InstanceId);

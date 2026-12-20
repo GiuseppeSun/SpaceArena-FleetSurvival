@@ -6,6 +6,7 @@ namespace FleetSurvival.Combat
     internal sealed class P3PilotCamera
     {
         private readonly Camera view;
+        internal float Fov = 90f;
         private InstanceId previous;
         private P3CameraMode previousMode;
 
@@ -33,7 +34,7 @@ namespace FleetSurvival.Combat
             previous = ship.Id;
             previousMode = mode;
             view.orthographic = false;
-            view.fieldOfView = Camera.HorizontalToVerticalFieldOfView(90f, view.aspect);
+            view.fieldOfView = Camera.HorizontalToVerticalFieldOfView(Fov, view.aspect);
             view.transform.SetPositionAndRotation(pose.Position + pose.Orientation * (bounds.center + offset), orientation);
         }
 

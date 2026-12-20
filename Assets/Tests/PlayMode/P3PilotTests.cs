@@ -84,6 +84,34 @@ namespace FleetSurvival.PlayMode.Tests
             }
         }
 
+        [TestCase(0)]
+        [TestCase(1)]
+        [TestCase(2)]
+        [TestCase(3)]
+        [TestCase(4)]
+        [TestCase(5)]
+        [TestCase(6)]
+        public void G1RestorePilotWithoutInputThenLeaveByDestruction(int hull)
+        {
+            using var b = new Battle();
+            var ship = b.Add(Vector3.zero, (FleetHullClass)hull, arm: true);
+            b.Pilot.RestorePaused(Id(ship), P3CameraMode.ManualThirdPerson, 1);
+            Assert.AreEqual(Id(ship), b.Pilot.PilotedCarrier);
+            Assert.AreEqual(P3CameraMode.ManualThirdPerson, b.Pilot.Mode);
+            Assert.IsTrue(b.Pilot.Paused);
+            Assert.IsFalse(b.Pilot.InputActive);
+            Assert.AreEqual(1, b.Pilot.Setpoint);
+            b.Pilot.Sample(PilotButtons.Fire, PilotButtons.Fire, Vector2.one, 100);
+            Assert.IsFalse(b.Pilot.Trigger);
+            Assert.AreEqual(Vector2.zero, b.Pilot.VirtualStick);
+            b.Pilot.SetPaused(false);
+            b.Pilot.ToggleManualView();
+            Assert.AreEqual(P3CameraMode.ManualFirstPerson, b.Pilot.Mode);
+            b.Kill(ship);
+            Assert.AreEqual(P3CameraMode.TacticalObserver, b.Pilot.Mode);
+            Assert.IsFalse(b.Pilot.InputActive);
+        }
+
         private static InstanceId Id(ShipMotor motor) => motor.Snapshot.Id;
         private static P3OrderRequest Move(Vector3 to) => new(P3OrderKind.MoveTo, point: to);
         [Test]

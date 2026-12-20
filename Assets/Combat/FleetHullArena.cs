@@ -18,6 +18,8 @@ namespace FleetSurvival.Combat
             public readonly ShipMotor Motor;
             public readonly CameraTarget View;
             public P3Battery Battery;
+            public Renderer[] Models;
+            public bool Marker;
             public bool HitPending;
             public (float ShieldF, float HullHP)? LastHit;
 
@@ -386,7 +388,8 @@ namespace FleetSurvival.Combat
             if (exitBlocked) { DrawExitFailure(); return; }
             if (outfitting != null)
             {
-                DrawWorkshop();
+                if (options != null) DrawBattle();
+                else DrawWorkshop();
                 return;
             }
             if (ships.Count == 0)

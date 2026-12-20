@@ -47,6 +47,7 @@ namespace FleetSurvival.Combat
         {
             if (pilot != null)
             {
+                if (options != null) waitingForRelease = true;
                 pilot.SetFocus(focused);
                 return;
             }

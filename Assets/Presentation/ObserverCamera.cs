@@ -39,6 +39,14 @@ namespace FleetSurvival.Presentation
         private bool blockRotate;
         public Func<Vector2, bool> BlockPointer { get; set; }
         public bool ExternalViewCommands { get; set; }
+        public Func<Vector3> ExternalMotion { get; set; }
+        public Func<bool> ExternalBoost, ExternalSlow;
+        public void ConfigureView(float fov, float mouseSensitivity)
+        {
+            horizontalFov = fov;
+            sensitivity = .15f * mouseSensitivity;
+        }
+        public bool InvertLookY { get; set; }
         public Func<bool> AllowRotation { get; set; }
 
 
@@ -100,6 +108,13 @@ namespace FleetSurvival.Presentation
         private void LateUpdate()
         {
             var command = input.Read();
+            if (ExternalMotion != null)
+            {
+                command.Movement = ExternalMotion();
+                command.Boost = ExternalBoost();
+                command.Slow = ExternalSlow();
+                if (InvertLookY) command.Look.y *= -1;
+            }
             if (BlockPointer != null && Mouse.current is { } mouse)
             {
                 bool overUi = BlockPointer(command.Pointer);

@@ -24,15 +24,16 @@ namespace FleetSurvival.Combat
 
         internal bool Enabled => map.enabled;
 
-        internal MixedPilotInput()
+        internal MixedPilotInput(G1Options options = null)
         {
+            string PathFor(PilotButtons button, string original) => options?.PathFor(button) ?? original;
             bindings = new[]
             {
-                Bind(PilotButtons.Forward, "<Keyboard>/w"), Bind(PilotButtons.Reverse, "<Keyboard>/s"),
-                Bind(PilotButtons.Left, "<Keyboard>/a"), Bind(PilotButtons.Right, "<Keyboard>/d"),
-                Bind(PilotButtons.Down, "<Keyboard>/f"), Bind(PilotButtons.Up, "<Keyboard>/r"),
-                Bind(PilotButtons.RollLeft, "<Keyboard>/q"), Bind(PilotButtons.RollRight, "<Keyboard>/e"),
-                Bind(PilotButtons.Brake, "<Keyboard>/x"), Bind(PilotButtons.Fire, "<Mouse>/leftButton")
+                Bind(PilotButtons.Forward, PathFor(PilotButtons.Forward, "<Keyboard>/w")), Bind(PilotButtons.Reverse, PathFor(PilotButtons.Reverse, "<Keyboard>/s")),
+                Bind(PilotButtons.Left, PathFor(PilotButtons.Left, "<Keyboard>/a")), Bind(PilotButtons.Right, PathFor(PilotButtons.Right, "<Keyboard>/d")),
+                Bind(PilotButtons.Down, PathFor(PilotButtons.Down, "<Keyboard>/f")), Bind(PilotButtons.Up, PathFor(PilotButtons.Up, "<Keyboard>/r")),
+                Bind(PilotButtons.RollLeft, PathFor(PilotButtons.RollLeft, "<Keyboard>/q")), Bind(PilotButtons.RollRight, PathFor(PilotButtons.RollRight, "<Keyboard>/e")),
+                Bind(PilotButtons.Brake, PathFor(PilotButtons.Brake, "<Keyboard>/x")), Bind(PilotButtons.Fire, PathFor(PilotButtons.Fire, "<Mouse>/leftButton"))
             };
             look = map.AddAction("Virtual stick", InputActionType.Value, "<Mouse>/delta");
         }
