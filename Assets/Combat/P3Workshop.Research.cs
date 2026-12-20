@@ -47,6 +47,18 @@ namespace FleetSurvival.Combat
             return item;
         }
 
+        internal StockPart FindPart(long id) => items.TryGetValue(id, out var item) ? item : null;
+
+        internal bool ReceiveTrophy(long eventId, string model, int rarity)
+        {
+            if (Ended || eventId <= 0 || rarity < 0 || rarity > 4 || model == null ||
+                !recipes.TryGetValue(model, out var recipe) || !recipe.Module ||
+                rewards.Contains(eventId) || sequence == long.MaxValue) return false;
+            var part = AddPart(recipe);
+            items[part.Id] = part with { Rarity = rarity, Level = 1 };
+            return rewards.Add(eventId);
+        }
+
         internal bool Reward(long eventId, string model, bool blueprint)
         {
             if (Ended || eventId <= 0 || model == null || !recipes.TryGetValue(model, out var recipe) ||

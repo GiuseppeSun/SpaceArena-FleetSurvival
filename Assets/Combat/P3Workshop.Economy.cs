@@ -70,6 +70,10 @@ namespace FleetSurvival.Combat
             return true;
         }
 
+        internal bool ApplyStartBonus(decimal amount) => wave == 0 && Credit(amount);
+
+        internal void CloseRun() => Ended = true;
+
         internal bool Complete()
         {
             if (!Active || pending.Count != 0 || !Credit(completion)) return false;

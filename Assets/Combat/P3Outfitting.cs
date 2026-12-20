@@ -17,6 +17,7 @@ namespace FleetSurvival.Combat
         private readonly Dictionary<string, P3EquipmentModel> modules;
         private readonly Dictionary<long, Plan> installed = new();
         internal readonly P3Workshop Workshop;
+        internal IEnumerable<string> Modules => modules.Keys;
         internal IEnumerable<string> Catalog => guns.Keys.Concat(modules.Keys);
 
         internal P3Outfitting(CombatRun combat, P3WeaponRun weapons, InstanceId wasp)

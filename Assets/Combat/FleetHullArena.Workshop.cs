@@ -98,6 +98,7 @@ namespace FleetSurvival.Combat
             var entry = SpawnDiagnosticHull(hull, pose, ShipSide.Player);
             long id = entry.Motor.Snapshot.Id.Value;
             if (!outfitting.EquipNew(id, plan)) throw new System.InvalidOperationException("Invalid shipyard loadout");
+            if (waves != null) ConfigureWaveAi(entry);
             return id;
         }
 
@@ -111,6 +112,8 @@ namespace FleetSurvival.Combat
             {
                 var pose = entry.Motor.Snapshot.Kinematics;
                 entry.View.transform.SetPositionAndRotation(pose.Position, pose.Orientation);
+                if (entry.Motor.Snapshot.Resources.LifeStatus == ShipLifeStatus.Destroyed)
+                    entry.View.gameObject.SetActive(false);
             }
         }
 
@@ -121,7 +124,8 @@ namespace FleetSurvival.Combat
             workshopScroll = GUILayout.BeginScrollView(workshopScroll);
             GUILayout.BeginHorizontal();
             if (GUILayout.Button(run.Movement.Paused ? "Продолжить" : "Пауза")) TogglePause();
-            if (GUILayout.Button(Yard.Active ? "Завершить тестовую волну" : "Вызвать тестовую волну"))
+            if (waves != null) DrawWaveActions();
+            else if (GUILayout.Button(Yard.Active ? "Завершить тестовую волну" : "Вызвать тестовую волну"))
             {
                 if (Yard.Active) Result(Yard.Kill(demoWave) && Yard.Complete());
                 else
@@ -176,6 +180,7 @@ namespace FleetSurvival.Combat
             if (editing != null) DrawWorkshopDraft();
             DrawWorkshopStock();
             if (editing != null && !Yard.Available(editing, draft)) EditPlan(editing);
+            if (waves != null) DrawProfile();
             GUILayout.EndScrollView();
             GUILayout.EndArea();
         }
