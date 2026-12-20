@@ -54,6 +54,7 @@ namespace FleetSurvival.Combat
         {
             if (wasp <= 0 || string.IsNullOrWhiteSpace(starter)) throw new ArgumentException();
             for (int h = 0; h < rights.Length; h++) lines.Add(new Line(h));
+            known.Add(starter);
             var gun = new StockPart(++sequence, starter, 0, false);
             items.Add(gun.Id, gun);
             var first = new Plan(++sequence, 0, Array.AsReadOnly(new[] { new Fit(gun.Id, 0) }), 1);
