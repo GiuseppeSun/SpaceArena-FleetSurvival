@@ -107,6 +107,12 @@ namespace FleetSurvival.Combat
 
         // A prototype with an empty ID requests a new instance. Existing IDs can only be moved or updated on their carrier.
         internal bool TryApplyDiagnostic(InstanceId carrier, IReadOnlyList<P3EquipmentPlacement> draft, out string error)
+            => TryApply(carrier, draft, false, out error);
+
+        internal bool TryRestore(InstanceId carrier, IReadOnlyList<P3EquipmentPlacement> draft, out string error)
+            => TryApply(carrier, draft, true, out error);
+
+        private bool TryApply(InstanceId carrier, IReadOnlyList<P3EquipmentPlacement> draft, bool restoring, out string error)
         {
             error = null;
             if (!combat.TryGetModuleCarrier(carrier, out var ship, out var category))
@@ -141,6 +147,8 @@ namespace FleetSurvival.Combat
                     }
                     candidate[i] = new P3EquipmentPlacement(new InstanceId(++high), entry.Model, entry.Anchor, entry.Rotation);
                 }
+                else if (restoring && previous == null && entry.Id.Value <= ids.LastReserved)
+                    candidate[i] = entry;
                 else
                 {
                     var existing = previous?.Grid.Placements.FirstOrDefault(module => module.Id == entry.Id);

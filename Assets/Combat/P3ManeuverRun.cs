@@ -105,6 +105,117 @@ namespace FleetSurvival.Combat
         internal int Count => states.Count;
         internal event Action<P3ManeuverEvent> Changed;
 
+        [Serializable]
+        internal sealed class SavedIntent
+        {
+            public Vector3 Velocity;
+            public Quaternion Heading;
+            public bool Brake, HasHeading;
+
+            internal static SavedIntent Capture(P3MotionIntent intent) => new()
+            {
+                Velocity = intent.Velocity, Heading = intent.Heading.GetValueOrDefault(),
+                Brake = intent.Brake, HasHeading = intent.Heading.HasValue
+            };
+
+            internal P3MotionIntent Build() => new(Velocity, HasHeading ? Heading : null, Brake);
+        }
+
+        [Serializable]
+        internal sealed class SavedMotion
+        {
+            public long Target, Obstacle, Threat, Order;
+            public string Profile;
+            public P3AiBehavior Behavior;
+            public P3AiMode Mode;
+            public P3AttackPhase Phase;
+            public P3MotionPriority Priority;
+            public P3MotionReason Reason;
+            public SavedIntent Tactical, Applied;
+            public Vector3 Pass, PassSide, OrbitNormal, BypassSide, RandomSide;
+            public int OrbitSign, NextOrbitChange, NextPlan, BypassUntil, RandomUntil, Cycles, PhaseSince;
+            public float Distance, Range, ExitDistance, ExitBudget, ContactTime, ThreatTime, DesiredGap, SurfaceGap;
+            public bool OrbitActive, RangeUnreachable, EvasionActive, BoundaryActive, ProtectEngaged;
+            public uint Random;
+        }
+
+        internal SavedMotion CaptureForSave(InstanceId id)
+        {
+            if (!states.TryGetValue(id, out var s)) return null;
+            return new SavedMotion
+            {
+                Target = s.Target.Value, Obstacle = s.Obstacle.Value, Threat = s.Threat.Value, Order = s.Order.Id,
+                Profile = s.Profile.Value, Behavior = s.Behavior, Mode = s.Mode, Phase = s.Phase,
+                Priority = s.Priority, Reason = s.Reason, Tactical = SavedIntent.Capture(s.Tactical),
+                Applied = SavedIntent.Capture(s.Applied), Pass = s.Pass, PassSide = s.PassSide,
+                OrbitNormal = s.OrbitNormal, BypassSide = s.BypassSide, RandomSide = s.RandomSide,
+                OrbitSign = s.OrbitSign, NextOrbitChange = s.NextOrbitChange, NextPlan = s.NextPlan,
+                BypassUntil = s.BypassUntil, RandomUntil = s.RandomUntil, Cycles = s.Cycles, PhaseSince = s.PhaseSince,
+                Distance = s.Distance, Range = s.Range, ExitDistance = s.ExitDistance, ExitBudget = s.ExitBudget,
+                ContactTime = float.IsFinite(s.ContactTime) ? s.ContactTime : -1,
+                ThreatTime = float.IsFinite(s.ThreatTime) ? s.ThreatTime : -1,
+                DesiredGap = s.DesiredGap, SurfaceGap = s.SurfaceGap, OrbitActive = s.OrbitActive,
+                RangeUnreachable = s.RangeUnreachable, EvasionActive = s.EvasionActive,
+                BoundaryActive = s.BoundaryActive, ProtectEngaged = s.ProtectEngaged, Random = s.Random
+            };
+        }
+
+        internal void RestoreFromSave(InstanceId id, SavedMotion s, Func<long, bool> living, HashSet<long> projectiles)
+        {
+            if (s == null) return;
+            if (s.Random == 0 || s.Applied == null || s.Tactical == null || s.Cycles < 0 ||
+                !ai.TryGetMotionContext(id, out var behavior, out _, out _, out var order) ||
+                !Enum.IsDefined(typeof(P3AttackPhase), s.Phase) || !Enum.IsDefined(typeof(P3MotionPriority), s.Priority))
+                throw new ArgumentException("Invalid maneuver state.");
+            var state = new P3ManeuverState(id, seed) { Random = s.Random };
+            if (s.Mode == P3AiMode.ManualOverride || s.Order != order.Id || s.Behavior != behavior)
+            {
+                state.Restart(combat.Movement.StepNumber, P3MotionReason.Resume);
+                states.Add(id, state);
+                return;
+            }
+            state.Profile = new DefinitionId(s.Profile);
+            state.Behavior = s.Behavior;
+            state.Mode = s.Mode;
+            state.Phase = s.Phase;
+            state.Priority = s.Priority;
+            state.Reason = s.Reason;
+            state.Order = order;
+            state.Target = living(s.Target) ? new InstanceId(s.Target) : default;
+            state.Obstacle = living(s.Obstacle) ? new InstanceId(s.Obstacle) : default;
+            state.Threat = projectiles.Contains(s.Threat) ? new InstanceId(s.Threat) : default;
+            bool missing = s.Target != state.Target.Value || s.Obstacle != state.Obstacle.Value ||
+                s.Threat != state.Threat.Value;
+            state.Applied = missing ? P3MotionIntent.Stop() : s.Applied.Build();
+            state.Tactical = s.Tactical.Build();
+            state.Pass = s.Pass;
+            state.PassSide = s.PassSide;
+            state.OrbitNormal = s.OrbitNormal;
+            state.BypassSide = s.BypassSide;
+            state.RandomSide = s.RandomSide;
+            state.OrbitSign = s.OrbitSign;
+            state.NextOrbitChange = s.NextOrbitChange;
+            state.NextPlan = missing ? combat.Movement.StepNumber : s.NextPlan;
+            state.BypassUntil = s.BypassUntil;
+            state.RandomUntil = s.RandomUntil;
+            state.Cycles = s.Cycles;
+            state.PhaseSince = s.PhaseSince;
+            state.Distance = s.Distance;
+            state.Range = s.Range;
+            state.ExitDistance = s.ExitDistance;
+            state.ExitBudget = s.ExitBudget;
+            state.ContactTime = s.ContactTime < 0 ? float.PositiveInfinity : s.ContactTime;
+            state.ThreatTime = s.ThreatTime < 0 ? float.PositiveInfinity : s.ThreatTime;
+            state.DesiredGap = s.DesiredGap;
+            state.SurfaceGap = s.SurfaceGap;
+            state.OrbitActive = s.OrbitActive;
+            state.RangeUnreachable = s.RangeUnreachable;
+            state.EvasionActive = s.EvasionActive && state.Threat.IsValid;
+            state.BoundaryActive = s.BoundaryActive;
+            state.ProtectEngaged = s.ProtectEngaged;
+            states.Add(id, state);
+        }
+
         internal P3ManeuverRun(CombatRun combat, P3AiRun ai, ProjectileRun flights,
             int seed, bool stagger, bool evasion, bool exhaustive)
         {

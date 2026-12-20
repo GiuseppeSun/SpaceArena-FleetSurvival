@@ -23,8 +23,16 @@ namespace FleetSurvival.Combat
             outfitting = new P3Outfitting(run, weaponRun, id);
             EditPlan(Yard.Plans.First());
             Result(Yard.Refit(id.Value, editing, outfitting.Apply));
-            run.Destroyed += loss => Yard.Lost(loss.After.Id.Value);
+            BindWorkshop();
         }
+
+        private void BindWorkshop()
+        {
+            run.Destroyed += loss => Yard.Lost(loss.After.Id.Value);
+            run.StepCompleted += AdvanceWorkshop;
+        }
+
+        private void AdvanceWorkshop() => Yard.Advance(.02, 12, DurationRatio, LaunchWorkshopShip);
 
         private void VerifyWorkshop()
         {
@@ -105,10 +113,8 @@ namespace FleetSurvival.Combat
         private void UpdateWorkshop()
         {
             if (waves?.Phase == P3RunPhase.Finished) return;
-            int before = run.Movement.StepNumber;
             run.AdvanceFrame(Time.unscaledDeltaTime);
-            int steps = run.Movement.StepNumber - before;
-            if (steps > 0) Yard.Advance(steps * .02, 12, DurationRatio, LaunchWorkshopShip);
+            weaponTrails?.Render();
             foreach (var entry in ships)
             {
                 var pose = entry.Motor.Snapshot.Kinematics;

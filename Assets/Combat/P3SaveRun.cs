@@ -36,11 +36,13 @@ namespace FleetSurvival.Combat
             [DataMember] internal P3Workshop.YardData Yard;
             [DataMember] internal Enemy[] Entries;
             [DataMember] internal int[] Active;
+            [DataMember(EmitDefaultValue = false)] internal string LiveBattle;
         }
 
-        internal sealed record Loaded(string Id, int Seed, int Difficulty, P3Workshop Yard, P3WaveRun Run);
+        internal sealed record Loaded(string Id, int Seed, int Difficulty, P3Workshop Yard, P3WaveRun Run, string LiveBattle);
 
-        internal Task SaveRun(string path, P3Progress profile, string id, int seed, int difficulty, uint generator)
+        internal Task SaveRun(string path, P3Progress profile, string id, int seed, int difficulty, uint generator,
+            string liveBattle = null)
         {
             if (workshop.Ended || Phase == P3RunPhase.Finished || !profile.Active ||
                 !Guid.TryParseExact(id, "N", out var guid) || profile.Closed(guid.ToString("N")) ||
@@ -50,7 +52,7 @@ namespace FleetSurvival.Combat
             {
                 ProfileId = profile.ProfileId, RunId = guid.ToString("N"), Seed = seed, Difficulty = difficulty,
                 Generator = generator, Completed = CompletedWaves, Extra = EndlessWaves, Phase = (int)Phase,
-                Destroyed = DestroyedBr, Endless = Endless, Yard = workshop.CaptureYard()
+                Destroyed = DestroyedBr, Endless = Endless, Yard = workshop.CaptureYard(), LiveBattle = liveBattle
             };
             if (Phase == P3RunPhase.Battle)
             {
@@ -106,8 +108,10 @@ namespace FleetSurvival.Combat
             };
             if (data.Phase == (int)P3RunPhase.Battle) run.RestoreBattle(data);
             else run.Phase = (P3RunPhase)data.Phase;
-            return new Loaded(id, data.Seed, data.Difficulty, yard, run);
+            return new Loaded(id, data.Seed, data.Difficulty, yard, run, data.LiveBattle);
         }
+
+        internal bool TryGetActive(int id, out P3WaveEntry entry) => active.TryGetValue(id, out entry);
 
         private void RestoreBattle(Snapshot data)
         {

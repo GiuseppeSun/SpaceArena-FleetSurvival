@@ -89,11 +89,54 @@ namespace FleetSurvival.Combat
         internal InstanceId ProtectedBase { get; set; }
 
         public ShipMotor AddShip(ShipConfiguration configuration, ShipKinematics initial, ShipSide side,
-            Vector3? stationaryBox = null, ShipStats? effective = null, FleetHullClass? fleetClass = null)
+            Vector3? stationaryBox = null, ShipStats? effective = null, FleetHullClass? fleetClass = null,
+            InstanceId restoredId = default)
         {
-            var motor = Movement.AddShip(configuration, initial, side, stationaryBox, effective);
+            if (restoredId.IsValid && (restoredId.Value > Movement.RunIds.LastReserved || ships.ContainsKey(restoredId.Value)))
+                throw new ArgumentException("Invalid restored ship ID.", nameof(restoredId));
+            var motor = Movement.AddShip(configuration, initial, side, stationaryBox, effective, restoredId);
             ships.Add(motor.Snapshot.Id.Value, new Participant(motor, Movement.StepNumber, fleetClass));
             return motor;
+        }
+
+        [Serializable]
+        internal sealed class ResourceState
+        {
+            public float Shield, ShieldAtAnchor;
+            public double Hull, Energy, EnergyAfterSpend, RepairRemainder;
+            public int LastDamage, ShieldAnchor, LastSpend;
+        }
+
+        internal ResourceState CaptureResources(InstanceId id)
+        {
+            var ship = ships[id.Value];
+            var resources = ship.Motor.Snapshot.Resources;
+            return new ResourceState
+            {
+                Shield = resources.Shield, Hull = resources.ExactHull, Energy = resources.EnergyJoules,
+                LastDamage = ship.LastDamageStep ?? -1, ShieldAnchor = ship.ShieldRecoveryAnchorStep ?? -1,
+                LastSpend = ship.LastSpendStep, ShieldAtAnchor = ship.ShieldAtAnchor,
+                EnergyAfterSpend = ship.EnergyAfterSpend, RepairRemainder = ship.RepairRemainder
+            };
+        }
+
+        internal void RestoreResources(InstanceId id, ResourceState saved)
+        {
+            var ship = ships[id.Value];
+            int step = Movement.StepNumber;
+            if (saved == null || saved.Hull <= 0 ||
+                saved.LastDamage < -1 || saved.LastDamage > step || saved.ShieldAnchor < -1 ||
+                saved.ShieldAnchor > step || saved.LastSpend < 0 || saved.LastSpend > step ||
+                !Nonnegative(saved.ShieldAtAnchor) || !double.IsFinite(saved.EnergyAfterSpend) ||
+                saved.EnergyAfterSpend < 0 || !double.IsFinite(saved.RepairRemainder) || saved.RepairRemainder < 0)
+                throw new ArgumentException("Invalid ship resources.");
+            ship.Motor.State.SetCombatResources(saved.Shield, saved.Hull, saved.Energy, ShipLifeStatus.Alive);
+            ship.LastDamageStep = saved.LastDamage < 0 ? null : saved.LastDamage;
+            ship.ShieldRecoveryAnchorStep = saved.ShieldAnchor < 0 ? null : saved.ShieldAnchor;
+            ship.ShieldAtAnchor = saved.ShieldAtAnchor;
+            ship.LastSpendStep = saved.LastSpend;
+            ship.EnergyAfterSpend = saved.EnergyAfterSpend;
+            ship.RepairRemainder = saved.RepairRemainder;
         }
 
         internal void CaptureOrdinaryStart(int step)

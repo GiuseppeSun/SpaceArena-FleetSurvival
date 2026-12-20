@@ -59,6 +59,14 @@ namespace FleetSurvival.Presentation
                 Focus();
         }
 
+        public void RebaseFollowPose()
+        {
+            ReadAngles();
+            velocity = Vector3.zero;
+            if (following && Selected)
+                orbitDistance = Vector3.Distance(transform.position, Selected.Center);
+        }
+
         public void CycleTarget()
         {
             SelectNext();

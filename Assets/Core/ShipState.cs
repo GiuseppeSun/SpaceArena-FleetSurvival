@@ -125,7 +125,7 @@ namespace FleetSurvival.Core
             ShipKinematics kinematics) => Create(ids, configuration, side, kinematics, null);
 
         internal static ShipState Create(RunInstanceIds ids, ShipConfiguration configuration, ShipSide side,
-            ShipKinematics kinematics, ShipStats? effective)
+            ShipKinematics kinematics, ShipStats? effective, InstanceId restoredId = default)
         {
             if (ids == null)
                 throw new ArgumentNullException(nameof(ids));
@@ -136,7 +136,7 @@ namespace FleetSurvival.Core
             if ((configuration.Hull.P3Resources != null) != (stats.P3Resources != null))
                 throw new ArgumentException("Effective resource units must match the hull.", nameof(effective));
 
-            return new ShipState(ids.Issue(), side, configuration, stats, kinematics);
+            return new ShipState(restoredId.IsValid ? restoredId : ids.Issue(), side, configuration, stats, kinematics);
         }
 
         public ShipSnapshot Read() => new(id, side, configuration, stats, kinematics, resources);

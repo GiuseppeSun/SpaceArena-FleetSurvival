@@ -20,7 +20,7 @@ namespace FleetSurvival.Combat
         internal IEnumerable<string> Modules => modules.Keys;
         internal IEnumerable<string> Catalog => guns.Keys.Concat(modules.Keys);
 
-        internal P3Outfitting(CombatRun combat, P3WeaponRun weapons, InstanceId wasp)
+        internal P3Outfitting(CombatRun combat, P3WeaponRun weapons, InstanceId wasp, P3Workshop restored = null)
         {
             this.combat = combat;
             this.weapons = weapons;
@@ -29,13 +29,19 @@ namespace FleetSurvival.Combat
             modules = stock.EquipmentModules.Models.Where(m => m.Permanent.Count > 0 &&
                 m.Conditions.Count == 0 && m.Local.Count == 0 && m.Functional == null).ToDictionary(m => m.Id.Value);
             string starter = P3Rating.Reference(stock.FleetHulls.Ships[0]).Guns[0].Model.Id.Value;
-            Workshop = new P3Workshop(starter, wasp.Value);
+            Workshop = restored ?? new P3Workshop(starter, wasp.Value);
+            if (restored != null) return;
             Workshop.Register(new Recipe(starter, false, 100, 100));
             foreach (var gun in guns.Keys.Where(k => k != starter))
                 Workshop.Register(new Recipe(gun, false, 100, 100, starter));
             foreach (var module in modules.Keys)
                 Workshop.Register(new Recipe(module, true, 100, 100));
         }
+
+        internal void RememberRestoredLoadout(long ship, Plan plan) => installed.Add(ship, plan);
+
+        internal Fit[] CaptureInstalledFits(long ship) =>
+            installed.TryGetValue(ship, out var plan) ? plan.Parts.ToArray() : Array.Empty<Fit>();
 
         private static FleetHull Hull(Plan p) => SurvivalCatalog.Stock.FleetHulls.Ships[p.Hull];
 

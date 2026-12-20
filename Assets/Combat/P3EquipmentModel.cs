@@ -164,6 +164,7 @@ namespace FleetSurvival.Combat
         internal IReadOnlyList<P3LocalEffect> Local { get; }
         internal IReadOnlyList<P3ConditionDefinition> Conditions { get; }
         internal P3ModuleModel Functional { get; }
+        internal double Scale { get; private set; } = 1;
 
         internal P3EquipmentModel(DefinitionId id, string name, P3EquipmentCategory category,
             IEnumerable<Vector2Int> cells, int carriers, int rotations = 15, int? limit = null,
@@ -220,7 +221,7 @@ namespace FleetSurvival.Combat
             var effects = Permanent.Select(e => new P3EquipmentEffect(e.Id, e.Stat, e.Kind,
                 e.Value > 0 ? e.Value * factor : e.Value, e.Selector));
             return new P3EquipmentModel(Id, Name, Category, masks[0], carriers, rotations, Limit,
-                effects, Local, Conditions, Functional);
+                effects, Local, Conditions, Functional) { Scale = Scale * factor };
         }
 
         internal bool Allows(P3ModuleCarrier carrier) => (carriers & (1 << (int)carrier)) != 0;

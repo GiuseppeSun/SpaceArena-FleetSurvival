@@ -39,6 +39,157 @@ namespace FleetSurvival.Ballistics
         public long IndexBufferBytes => grid?.BufferBytes ?? 0;
         public ref readonly Projectile At(int i) => ref active[i];
 
+        [Serializable]
+        internal sealed class SavedFlight
+        {
+            public long Id, Source, Weapon, Target, OriginalTarget;
+            public ShipSide Side;
+            public ShotOrigin Origin;
+            public ProjectileStyle Style;
+            public string Model, Installation;
+            public int Barrel, Calibre;
+            public double3 Position, Velocity, LaunchPosition, LaunchDirection, CarrierVelocity, Direction;
+            public double Lifetime, Path, Cost, Rate;
+            public float Shield, Hull, HP, Range, Speed, Spread, Deviation;
+            public bool Guided, ReacquireUsed;
+            public GuidedFamily Family;
+            public GuidedFuse Fuse;
+            public float InitialSpeed, MaxSpeed, Acceleration, TurnRate, LaunchLifetime, MaxPath;
+            public float MaxHP, Proximity, Blast, ReacquireAngle;
+        }
+
+        internal SavedFlight[] CaptureActive()
+        {
+            var saved = new List<SavedFlight>(Count);
+            for (int i = 0; i < Count; i++)
+            {
+                var shot = active[i];
+                var row = new SavedFlight
+                {
+                    Id = shot.Id.Value, Source = shot.Source.Value, Side = shot.Side, Origin = shot.Origin,
+                    Style = shot.Style, Position = shot.Position, Velocity = shot.Velocity, Lifetime = shot.Lifetime,
+                    Shield = shot.Shield, Hull = shot.Hull
+                };
+                if (shot.Guided is { } flight)
+                {
+                    var launch = flight.Launch;
+                    var p = launch.Parameters;
+                    row.Guided = true;
+                    row.Model = launch.Model.Value;
+                    row.Installation = launch.Installation.Value;
+                    row.Weapon = launch.WeaponInstance.Value;
+                    row.Target = flight.Target.Value;
+                    row.OriginalTarget = launch.OriginalTarget.Value;
+                    row.Barrel = launch.Barrel;
+                    row.Calibre = launch.Calibre;
+                    row.LaunchPosition = launch.Position;
+                    row.LaunchDirection = launch.Direction;
+                    row.CarrierVelocity = launch.Velocity - launch.Direction * p.InitialSpeed;
+                    row.Direction = flight.Direction;
+                    row.Range = launch.LaunchRange;
+                    row.HP = flight.HP;
+                    row.Path = flight.Path;
+                    row.ReacquireUsed = flight.ReacquireUsed;
+                    row.Cost = launch.ShotCostMJ;
+                    row.Rate = launch.RoundsPerMinute;
+                    row.Family = p.Family;
+                    row.Fuse = p.Fuse;
+                    row.InitialSpeed = p.InitialSpeed;
+                    row.MaxSpeed = p.MaxSpeed;
+                    row.Acceleration = p.Acceleration;
+                    row.TurnRate = p.TurnRate;
+                    row.LaunchLifetime = p.Lifetime;
+                    row.MaxPath = p.MaxPath;
+                    row.MaxHP = p.MaxHP;
+                    row.Proximity = p.ProximityRadius;
+                    row.Blast = p.BlastRadius;
+                    row.ReacquireAngle = p.ReacquireAngle;
+                }
+                else if (shot.Ordinary is { } ordinary)
+                {
+                    var launch = ordinary.Launch;
+                    row.Model = launch.Model.Value;
+                    row.Installation = launch.Installation.Value;
+                    row.Weapon = launch.WeaponInstance.Value;
+                    row.Barrel = launch.Barrel;
+                    row.Calibre = launch.Calibre;
+                    row.LaunchPosition = launch.Position;
+                    row.LaunchDirection = launch.Direction;
+                    row.CarrierVelocity = launch.Velocity - launch.Direction * launch.Speed;
+                    row.Speed = launch.Speed;
+                    row.Range = launch.Range;
+                    row.Spread = launch.Spread;
+                    row.Deviation = launch.Deviation;
+                }
+                else continue;
+                saved.Add(row);
+            }
+            return saved.ToArray();
+        }
+
+        internal void RestoreActive(SavedFlight[] saved, int tick, HashSet<long> used, Func<long, bool> living)
+        {
+            if (saved == null || tick < 0 || Count != 0 || !EnsureLaunchCapacity(saved.Length))
+                throw new ArgumentException("Invalid projectile snapshot.");
+            foreach (var row in saved)
+            {
+                if (row == null || row.Id <= 0 || row.Id > ids.LastReserved || !used.Add(row.Id) ||
+                    row.Source <= 0 || row.Source > ids.LastReserved || row.Weapon <= 0 || row.Weapon > ids.LastReserved ||
+                    row.Barrel < 0 || row.Calibre is < 0 or > 3 || !Body.Finite(row.LaunchPosition) ||
+                    !Body.Finite(row.LaunchDirection) || Math.Abs(math.lengthsq(row.LaunchDirection) - 1) > 1e-6 ||
+                    !Body.Finite(row.CarrierVelocity) || !float.IsFinite(row.Range) || row.Range <= 0 ||
+                    !Enum.IsDefined(typeof(ProjectileStyle), row.Style) ||
+                    row.Origin is not (ShotOrigin.Manual or ShotOrigin.Automatic))
+                    throw new ArgumentException("Invalid projectile identity or launch.");
+                var shot = new Projectile
+                {
+                    Id = new InstanceId(row.Id), Source = new InstanceId(row.Source), Side = row.Side,
+                    Origin = row.Origin, Style = row.Style, Position = row.Position, Velocity = row.Velocity,
+                    Lifetime = row.Lifetime, Shield = row.Shield, Hull = row.Hull
+                };
+                if (!ValidLaunch(shot)) throw new ArgumentException("Invalid active projectile.");
+                var weapon = new InstanceId(row.Weapon);
+                var model = new DefinitionId(row.Model);
+                var installation = new DefinitionId(row.Installation);
+                if (row.Guided)
+                {
+                    var p = new GuidedParameters(row.Family, row.Fuse, row.InitialSpeed, row.MaxSpeed,
+                        row.Acceleration, row.TurnRate, row.LaunchLifetime, row.MaxPath, row.MaxHP,
+                        row.Proximity, row.Blast, row.ReacquireAngle, true);
+                    if (!p.IsValid || !GuidedParameters.Positive(row.HP) || row.HP > p.MaxHP ||
+                        row.Lifetime > p.Lifetime || !double.IsFinite(row.Path) || row.Path < 0 || row.Path > p.MaxPath ||
+                        !Body.Finite(row.Direction) || Math.Abs(math.lengthsq(row.Direction) - 1) > 1e-6 ||
+                        row.OriginalTarget <= 0 || row.OriginalTarget > ids.LastReserved ||
+                        row.Target < 0 || row.Target > ids.LastReserved || !double.IsFinite(row.Cost) || row.Cost <= 0 ||
+                        !double.IsFinite(row.Rate) || row.Rate <= 0)
+                        throw new ArgumentException("Invalid guided flight.");
+                    var launch = new GuidedLaunch(shot.Source, shot.Side, shot.Origin, model, installation,
+                        weapon, row.Barrel, row.Calibre, new InstanceId(row.OriginalTarget), row.LaunchPosition,
+                        row.LaunchDirection, row.CarrierVelocity, row.Range, row.Shield, row.Hull, p, row.Cost, row.Rate);
+                    shot.Guided = new GuidedFlight(launch)
+                    {
+                        Target = living(row.Target) ? new InstanceId(row.Target) : default, Direction = row.Direction,
+                        Path = row.Path, HP = row.HP, ReacquireUsed = row.ReacquireUsed
+                    };
+                    GuidedCount++;
+                }
+                else
+                {
+                    if (!GuidedParameters.Positive(row.Speed) || row.Lifetime > (double)row.Range / row.Speed ||
+                        !float.IsFinite(row.Spread) || row.Spread < 0 || row.Spread > 180 ||
+                        !float.IsFinite(row.Deviation) || row.Deviation < 0 || row.Deviation > row.Spread + .001f)
+                        throw new ArgumentException("Invalid ordinary flight.");
+                    var launch = new OrdinaryShot(shot.Source, shot.Side, shot.Origin, model, installation, weapon,
+                        row.Barrel, row.Calibre, row.LaunchPosition, row.LaunchDirection, row.CarrierVelocity,
+                        row.Speed, row.Range, row.Spread, row.Deviation, row.Shield, row.Hull, row.Style);
+                    shot.Ordinary = new OrdinaryFlight(shot.Id, launch);
+                }
+                active[Count++] = shot;
+            }
+            Tick = tick;
+            Created = Count;
+        }
+
         public ProjectileRun(int capacity,int bodyCapacity,RunInstanceIds ids,Algorithm algorithm,int cellSize,
             double arenaRadius = ContinuousContact.Arena, bool elasticCapacity = false,
             bool protectOutsideEnemies = false)

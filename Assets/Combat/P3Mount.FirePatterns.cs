@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using FleetSurvival.Ballistics;
 using FleetSurvival.Core;
 using FleetSurvival.Movement;
@@ -98,6 +99,92 @@ namespace FleetSurvival.Combat
         private double beamSeconds, nextActionStep;
         private double3[] beamOffsets;
         private int startedStep, performed, nextBarrel = -1;
+
+        [Serializable]
+        internal sealed class SavedMount
+        {
+            public string Installation;
+            public string[] Models;
+            public long[] Weapons;
+            public long TargetShip;
+            public bool HasTarget, Repeat, Track;
+            public Vector3 Target, Aim;
+            public P3MountPhase Action;
+            public ShotOrigin Origin;
+            public int Started, Performed, NextBarrel, BarrelCount, Cancellation, Pending;
+            public double FireAt, ActionAt, Cost, BeamSeconds;
+            public double3[] Offsets;
+        }
+
+        internal SavedMount CaptureForSave() => new()
+        {
+            Installation = Definition.Id.Value,
+            Models = Array.ConvertAll(slots, slot => slot?.Model.Id.Value ?? ""),
+            Weapons = Array.ConvertAll(slots, slot => slot?.Id.Value ?? 0L),
+            TargetShip = LockedTarget.Value,
+            HasTarget = Target.HasValue, Target = Target.GetValueOrDefault(), Aim = LocalAim,
+            Repeat = RepeatAutomatic, Track = TrackAiTarget, Action = action, Origin = actionOrigin,
+            Started = startedStep, Performed = performed, NextBarrel = nextBarrel, BarrelCount = actionBarrelCount,
+            Cancellation = cancellation.HasValue ? (int)cancellation.Value : -1,
+            Pending = Pending.HasValue ? (int)Pending.Value : -1,
+            FireAt = nextFireStep, ActionAt = nextActionStep, Cost = actionCost, BeamSeconds = beamSeconds,
+            Offsets = beamOffsets == null ? Array.Empty<double3>() : (double3[])beamOffsets.Clone()
+        };
+
+        internal void RestoreFromSave(SavedMount row, P3EquipmentRun equipment, long lastId, HashSet<long> used,
+            Func<long, bool> living, int step)
+        {
+            if (row == null || row.Installation != Definition.Id.Value || row.Models == null || row.Weapons == null ||
+                row.Models.Length != slots.Length || row.Weapons.Length != slots.Length ||
+                !double.IsFinite(row.FireAt) || row.FireAt < 0 || !double.IsFinite(row.ActionAt) || row.ActionAt < 0 ||
+                !double.IsFinite(row.Cost) || row.Cost < 0 || !double.IsFinite(row.BeamSeconds) || row.BeamSeconds < 0 ||
+                !Enum.IsDefined(typeof(P3MountPhase), row.Action) || row.Action == P3MountPhase.Cooldown ||
+                row.Started < 0 || row.Started > step || row.Performed < 0 ||
+                row.BarrelCount < 0 || row.BarrelCount > slots.Length || row.NextBarrel < -1 ||
+                row.NextBarrel >= slots.Length || row.TargetShip < 0 || row.TargetShip > lastId ||
+                !Body.Finite((double3)(float3)row.Target) || !Body.Finite((double3)(float3)row.Aim) ||
+                row.Aim.sqrMagnitude < .5f || row.Offsets == null || row.Offsets.Length > slots.Length ||
+                Array.Exists(row.Offsets, value => !Body.Finite(value)))
+                throw new ArgumentException("Invalid installation snapshot.");
+            var models = SurvivalCatalog.Stock.P3Weapons.Models;
+            var restored = new P3InstalledWeapon[slots.Length];
+            for (int i = 0; i < slots.Length; i++)
+            {
+                if (row.Weapons[i] == 0 && string.IsNullOrEmpty(row.Models[i])) continue;
+                var model = models.FirstOrDefault(m => m.Id.Value == row.Models[i]);
+                if (model == null || row.Weapons[i] <= 0 || row.Weapons[i] > lastId || !used.Add(row.Weapons[i]))
+                    throw new ArgumentException("Invalid installed weapon.");
+                restored[i] = equipment.ForLoadout(this,
+                    new P3InstalledWeapon(new InstanceId(row.Weapons[i]), model, model.BaseStats));
+            }
+            if (!TryEquip(restored) || row.Action != P3MountPhase.Ready && representative?.Stats.Pattern == null)
+                throw new ArgumentException("Invalid saved weapon action.");
+            LocalAim = row.Aim.normalized;
+            LockedTarget = living(row.TargetShip) ? new InstanceId(row.TargetShip) : default;
+            Target = row.HasTarget ? row.Target : null;
+            TrackAiTarget = row.Track;
+            RepeatAutomatic = row.Repeat;
+            Pending = row.Pending == (int)ShotOrigin.Automatic ? ShotOrigin.Automatic : null;
+            nextFireStep = row.FireAt;
+            if (row.Action == P3MountPhase.Ready) return;
+            if (row.Origin is not (ShotOrigin.Automatic or ShotOrigin.Manual) ||
+                row.Cancellation != -1 && !Enum.IsDefined(typeof(P3ShotStatus), row.Cancellation))
+                throw new ArgumentException("Invalid saved weapon origin.");
+            action = row.Action;
+            actionOrigin = row.Origin;
+            actionWeapon = representative;
+            actionSlots = (P3InstalledWeapon[])slots.Clone();
+            actionCost = row.Cost;
+            actionBarrelCount = row.BarrelCount;
+            cancellation = row.Origin == ShotOrigin.Manual ? P3ShotStatus.InvalidOrigin :
+                row.Cancellation < 0 ? null : (P3ShotStatus)row.Cancellation;
+            beamSeconds = row.BeamSeconds;
+            nextActionStep = row.ActionAt;
+            beamOffsets = row.Offsets.Length == 0 ? null : row.Offsets;
+            startedStep = row.Started;
+            performed = row.Performed;
+            nextBarrel = row.NextBarrel;
+        }
 
         internal bool HasAction => action != P3MountPhase.Ready;
         internal bool UsesPattern => representative?.Stats.Pattern.HasValue == true;

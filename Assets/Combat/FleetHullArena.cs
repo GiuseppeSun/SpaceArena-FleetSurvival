@@ -54,9 +54,7 @@ namespace FleetSurvival.Combat
         {
             material = unlit;
             run = new CombatRun();
-            run.Damaged += RecordDamage;
-            run.StepStarting += RequestFireHold;
-            run.StepCompleted += ResolveMissedDamage;
+            BindCombatView();
             var eye = new GameObject("Hull observer");
             eye.transform.SetParent(transform, false);
             view = eye.AddComponent<Camera>();
@@ -171,14 +169,7 @@ namespace FleetSurvival.Combat
             meshes.Clear();
             run.BeginNewRun();
             weaponRun = new P3WeaponRun(run, seed: diagnosticSeed);
-            weaponRun.FlightFinished += RecordFlight;
-            weaponRun.BeamApplied += RecordBeam;
-            weaponRun.ActionChanged += RecordFireAction;
-            if (material != null)
-            {
-                weaponTrails = new GunTrails(transform, material, weaponRun.Flights);
-                weaponRun.FlightsAdvanced += weaponTrails.Capture;
-            }
+            BindWeaponView();
             shieldDamage = hullDamage = energyCost = "";
 
             var hulls = SurvivalCatalog.Stock.FleetHulls.Ships;
@@ -230,8 +221,18 @@ namespace FleetSurvival.Combat
 
         private Entry SpawnDiagnosticHull(FleetHull hull, in ShipKinematics pose, ShipSide side, ShipStats? initialStats = null)
         {
+            var entry = CreateHull(run, hull, pose, side, initialStats);
+            InitializeWeapons(entry);
+            ships.Add(entry);
+            return entry;
+        }
+
+        private Entry CreateHull(CombatRun combat, FleetHull hull, in ShipKinematics pose, ShipSide side,
+            ShipStats? initialStats, InstanceId restoredId = default)
+        {
             var size = hull.Flight.Size;
-            var motor = run.AddShip(hull.Configuration, pose, side, effective: initialStats, fleetClass: hull.Class);
+            var motor = combat.AddShip(hull.Configuration, pose, side, effective: initialStats,
+                fleetClass: hull.Class, restoredId: restoredId);
             var model = new GameObject(hull.Configuration.Hull.DisplayName);
             model.transform.SetParent(transform, false);
             model.transform.SetPositionAndRotation(pose.Position, pose.Orientation);
@@ -242,10 +243,24 @@ namespace FleetSurvival.Combat
                     mount.Kind == InstallationKind.Gimbal ? new Color(1f, 0.63f, 0.13f) : new Color(0.2f, 1f, 1f));
             var target = model.AddComponent<CameraTarget>();
             target.SetLocalBounds(new Bounds(Vector3.zero, size));
-            var entry = new Entry(hull, motor, target);
-            InitializeWeapons(entry);
-            ships.Add(entry);
-            return entry;
+            return new Entry(hull, motor, target);
+        }
+
+        private void BindCombatView()
+        {
+            run.Damaged += RecordDamage;
+            run.StepStarting += RequestFireHold;
+            run.StepCompleted += ResolveMissedDamage;
+        }
+
+        private void BindWeaponView()
+        {
+            weaponRun.FlightFinished += RecordFlight;
+            weaponRun.BeamApplied += RecordBeam;
+            weaponRun.ActionChanged += RecordFireAction;
+            if (material == null) return;
+            weaponTrails = new GunTrails(transform, material, weaponRun.Flights);
+            weaponRun.FlightsAdvanced += weaponTrails.Capture;
         }
 
         private void Select(int index)
@@ -313,13 +328,14 @@ namespace FleetSurvival.Combat
         private void Update()
         {
             if (snapshotWrite?.IsCompleted == true) CompleteSnapshot();
-            if (ships.Count == 0)
-                return;
+            if (pendingLoad != null) LoadRequestedBattle();
             if (outfitting != null)
             {
                 UpdateWorkshop();
                 return;
             }
+            if (ships.Count == 0)
+                return;
             var keyboard = Keyboard.current;
             if (pilot != null)
                 UpdatePilotInput(keyboard);
@@ -368,13 +384,13 @@ namespace FleetSurvival.Combat
         private void OnGUI()
         {
             if (exitBlocked) { DrawExitFailure(); return; }
-            if (ships.Count == 0)
-                return;
             if (outfitting != null)
             {
                 DrawWorkshop();
                 return;
             }
+            if (ships.Count == 0)
+                return;
             if (pilot is { InputActive: true })
             {
                 DrawPilotHud();

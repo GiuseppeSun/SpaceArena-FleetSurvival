@@ -32,9 +32,10 @@ namespace FleetSurvival.Movement
         private bool IsAlive => Snapshot.Resources.LifeStatus == ShipLifeStatus.Alive;
 
         public ShipMotor(GameObject hull, RunInstanceIds ids, ShipConfiguration configuration, ShipSide side,
-            ShipKinematics initial, Vector3? stationaryBox = null, ShipStats? effective = null)
+            ShipKinematics initial, Vector3? stationaryBox = null, ShipStats? effective = null,
+            InstanceId restoredId = default)
         {
-            state = ShipState.Create(ids, configuration, side, initial, effective);
+            state = ShipState.Create(ids, configuration, side, initial, effective, restoredId);
             motion = Snapshot.Stats.Motion ?? throw new ArgumentException("A motion profile is required.", nameof(configuration));
 
             hull.transform.SetPositionAndRotation(initial.Position, initial.Orientation);

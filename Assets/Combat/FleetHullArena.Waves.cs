@@ -27,10 +27,21 @@ namespace FleetSurvival.Combat
 
         private void StartWaveDemo()
         {
-            bool verify = Array.IndexOf(Environment.GetCommandLineArgs(), "-fleet-e-verify") >= 0;
-            profilePath = verify ? Path.Combine(Application.temporaryCachePath, Guid.NewGuid().ToString("N") + ".json")
+            var args = Environment.GetCommandLineArgs();
+            bool verify = Array.IndexOf(args, "-fleet-e-verify") >= 0;
+            bool verifyResume = Array.IndexOf(args, "-fleet-f3-verify") >= 0;
+            int profile = Array.IndexOf(args, "-fleet-profile-dir");
+            profilePath = verify || verifyResume ? Path.Combine(Application.temporaryCachePath, Guid.NewGuid().ToString("N") + ".json")
                 : Path.Combine(Application.persistentDataPath, "fs-p3-e-profile.json");
-            try { progress = P3Progress.Read(profilePath); }
+            try
+            {
+                if (!verify && !verifyResume && profile >= 0 && profile + 1 < args.Length)
+                    profilePath = Path.Combine(Directory.CreateDirectory(args[profile + 1]).FullName,
+                        "fs-p3-e-profile.json");
+                profilePath = Path.GetFullPath(profilePath);
+                progress = P3Progress.Read(profilePath);
+                if (!verify && !verifyResume) resumePath = FindResumePath();
+            }
             catch (Exception ex) when (SaveFailure(ex))
             {
                 workshopMessage = $"Профиль недоступен: {ex.Message}";
@@ -41,10 +52,16 @@ namespace FleetSurvival.Combat
             weaponRun.EnableManeuvers(WaveSeed);
             foreach (var entry in ships) ConfigureWaveAi(entry);
             runId = Guid.NewGuid().ToString("N");
+            BindWaveRun();
+            if (verifyResume) StartCoroutine(VerifyLiveBattle());
+            else if (verify) StartCoroutine(VerifyWaves());
+            else Application.wantsToQuit += SaveBeforeExit;
+        }
+
+        private void BindWaveRun()
+        {
             run.Destroyed += RecordWaveLoss;
             run.StepCompleted += ResolveWaveStep;
-            if (verify) StartCoroutine(VerifyWaves());
-            else Application.wantsToQuit += SaveBeforeExit;
         }
 
         private bool CallPreview()
@@ -56,7 +73,9 @@ namespace FleetSurvival.Combat
             }
             if (!progress.Active && (!progress.Begin(difficulty) ||
                 !Yard.ApplyStartBonus(progress.EconomyLevel, progress.IndustryLevel))) return false;
-            return waves.Call(preview);
+            if (!waves.Call(preview)) return false;
+            Debug.Log($"WAVE-CALLED {preview.Number} enemies={preview.Entries.Count}");
+            return true;
         }
 
         private System.Collections.IEnumerator VerifyWaves()
@@ -191,6 +210,7 @@ namespace FleetSurvival.Combat
             bool completed = waves.CloseStep();
             if (completed)
             {
+                Debug.Log($"WAVE-COMPLETE {waves.CompletedWaves} tick={run.Movement.StepNumber}");
                 preview = null;
                 var trophy = P3WaveLoot.BossAward(WaveSeed, waves.Plan, outfitting.Modules);
                 if (trophy != null) Yard.ReceiveTrophy(TrophyId(0), trophy.Model, trophy.Rarity);
@@ -257,7 +277,8 @@ namespace FleetSurvival.Combat
             CompleteSnapshot();
             try
             {
-                snapshotWrite = waves.SaveRun(SnapshotPath, progress, runId, WaveSeed, difficulty, WaveRules.Version);
+                snapshotWrite = waves.SaveRun(SnapshotPath, progress, runId, WaveSeed, difficulty,
+                    WaveRules.Version, CaptureLiveBattle());
                 snapshotPending = false;
             }
             catch (Exception ex) when (SaveFailure(ex) || ex is InvalidOperationException)
@@ -316,6 +337,9 @@ namespace FleetSurvival.Combat
         private void DrawProfile()
         {
             GUILayout.Label($"Профиль   {progress.Balance} очков   сложность {difficulty}/{progress.Unlocked}");
+            if (!progress.Active && !savePending && resumePath != null &&
+                GUILayout.Button("Загрузить сохранённый забег"))
+                pendingLoad = resumePath;
             if (savePending && GUILayout.Button("Повторить запись профиля")) SaveProfile();
             if (!progress.Active && waves.Phase == P3RunPhase.Preparation && GUILayout.Button("Сменить сложность"))
             {

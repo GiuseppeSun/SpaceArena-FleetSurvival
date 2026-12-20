@@ -471,6 +471,7 @@ namespace FleetSurvival.Combat
         private P3WeaponSpread spread;
         internal ulong Seed { get; }
         internal ulong SpreadState => spread.State;
+        internal void RestoreSpread(ulong state) => spread = new P3WeaponSpread(state);
         internal ProjectileRun Flights { get; }
         internal P3FunctionalModules Modules { get; }
         internal P3RatingCache Ratings { get; }

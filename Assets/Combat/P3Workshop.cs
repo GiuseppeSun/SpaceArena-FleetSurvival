@@ -53,6 +53,7 @@ namespace FleetSurvival.Combat
         internal StockPart Part(long id) => items[id];
         internal int Rights(int hull) => rights[hull];
         internal long Assigned(long ship) => live.TryGetValue(ship, out var id) ? id : 0;
+        internal int LiveCount => live.Count;
         internal bool Current(Plan p) => p != null && plans.TryGetValue(p.Id, out var stored) && ReferenceEquals(stored, p);
         private bool Free(long id) => !plans.Values.Any(p => p.Parts.Any(f => f.Item == id));
 

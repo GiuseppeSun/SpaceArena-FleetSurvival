@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using FleetSurvival.Core;
 using UnityEngine;
 using Clock = System.Diagnostics.Stopwatch;
@@ -23,6 +24,128 @@ namespace FleetSurvival.Combat
         internal IP3OrderProvider FleetOrders { get; set; }
         internal P3OrderMetrics OrderMetrics => orderMetrics;
         internal event Action<P3OrderEvent> OrderChanged;
+
+        [Serializable]
+        internal sealed class SavedOrder
+        {
+            public long Id, Target;
+            public P3OrderKind Kind;
+            public Vector3 Point;
+            public int Issued;
+
+            internal static SavedOrder Capture(P3Order order) => new()
+            {
+                Id = order.Id, Target = order.Target.Value, Kind = order.Kind, Point = order.Point,
+                Issued = order.IssuedAtTick
+            };
+        }
+
+        [Serializable]
+        internal sealed class SavedAi
+        {
+            public string Profile;
+            public long Target, SavedTarget, RetreatStarted, NextResource, NextSearch, NextReassessment, NextLocal;
+            public P3AiTargetSource Source, SavedSource;
+            public P3AiRetreatReason RetreatReason;
+            public P3AiMode Mode;
+            public P3AiTargetReason LastReason;
+            public P3AiConcentration Concentration;
+            public bool Retreating, CheckResources, OrderChanged, HasHeading;
+            public Vector3 RetreatDirection, Escort;
+            public Quaternion Heading;
+            public SavedOrder[] Orders;
+            public long ActiveOrder, QueueVersion;
+            public int NextOrderCheck;
+            public P3OrderSuppression Suppression;
+        }
+
+        internal SavedAi CaptureForSave(InstanceId id)
+        {
+            var state = states[id.Value];
+            var queue = state.Orders;
+            return new SavedAi
+            {
+                Profile = state.Profile.Id.Value, Target = state.Task.Target.Value, Source = state.Task.Source,
+                SavedTarget = state.SavedTask.Target.Value, SavedSource = state.SavedTask.Source,
+                Mode = state.Mode, RetreatReason = state.RetreatReason, Retreating = state.Retreating,
+                RetreatStarted = state.RetreatStarted ?? -1, RetreatDirection = state.RetreatDirection,
+                HasHeading = state.PreferredOrientation.HasValue, Heading = state.PreferredOrientation.GetValueOrDefault(),
+                LastReason = state.LastTargetReason, Concentration = state.Concentration,
+                CheckResources = state.CheckResources, OrderChanged = state.OrderChanged,
+                NextResource = state.NextResource, NextSearch = state.NextSearch,
+                NextReassessment = state.NextReassessment, NextLocal = state.NextLocal,
+                Orders = queue?.Pending.Select(SavedOrder.Capture).ToArray() ?? Array.Empty<SavedOrder>(),
+                ActiveOrder = queue?.Active.Id ?? 0, QueueVersion = queue?.Version ?? 0,
+                Escort = queue?.EscortLocalDirection ?? Vector3.zero, Suppression = queue?.Suppression ?? default,
+                NextOrderCheck = queue?.NextCheck ?? 0
+            };
+        }
+
+        internal void RestoreOrderSequence(long highest)
+        {
+            if (highest < 0) throw new ArgumentOutOfRangeException(nameof(highest));
+            nextOrderId = highest;
+        }
+
+        internal void RestoreFromSave(P3Battery battery, SavedAi row, HashSet<long> orderIds)
+        {
+            var profile = row == null ? null : SurvivalCatalog.Stock.AiProfiles.Profiles
+                .FirstOrDefault(p => p.Id.Value == row.Profile);
+            int tick = combat.Movement.StepNumber;
+            if (profile == null || !Configure(battery, profile) || row.Orders == null ||
+                row.NextResource < 0 || row.NextSearch < 0 || row.NextReassessment < 0 || row.NextLocal < 0 ||
+                row.RetreatStarted < -1 || row.RetreatStarted > tick || row.QueueVersion < 0 || row.NextOrderCheck < 0 ||
+                !Enum.IsDefined(typeof(P3AiMode), row.Mode) ||
+                !Enum.IsDefined(typeof(P3AiRetreatReason), row.RetreatReason))
+                throw new ArgumentException("Invalid ship AI.");
+            var state = states[battery.Source.Value];
+            state.Task = RestoredTask(row.Target, row.Source);
+            state.SavedTask = RestoredTask(row.SavedTarget, row.SavedSource);
+            state.Mode = row.Mode == P3AiMode.ManualOverride ? P3AiMode.Combat : row.Mode;
+            state.Retreating = row.Retreating;
+            state.RetreatReason = row.RetreatReason;
+            state.RetreatStarted = row.RetreatStarted < 0 ? null : row.RetreatStarted;
+            state.RetreatDirection = row.RetreatDirection;
+            state.PreferredOrientation = row.HasHeading ? row.Heading : null;
+            state.LastTargetReason = row.LastReason;
+            state.Concentration = row.Concentration;
+            state.CheckResources = row.CheckResources;
+            state.OrderChanged = row.OrderChanged;
+            state.NextResource = row.NextResource;
+            state.NextSearch = row.NextSearch;
+            state.NextReassessment = row.NextReassessment;
+            state.NextLocal = row.NextLocal;
+            if (row.Orders.Length == 0) return;
+            var queue = state.Orders = new P3OrderQueue();
+            combat.TryGetAiContact(battery.Source, out var source);
+            foreach (var order in row.Orders)
+            {
+                if (order == null || order.Id <= 0 || order.Id > nextOrderId || !orderIds.Add(order.Id) ||
+                    order.Issued < 0 || order.Issued > tick || order.Target < 0 ||
+                    !Enum.IsDefined(typeof(P3OrderKind), order.Kind))
+                    throw new ArgumentException("Invalid saved order.");
+                var target = order.Target == 0 ? default : new InstanceId(order.Target);
+                var request = new P3OrderRequest(order.Kind, target, order.Point);
+                var reason = Validate(source, request);
+                if (reason == P3OrderReason.InvalidTarget) continue;
+                if (reason != P3OrderReason.None) throw new ArgumentException("Invalid saved order point.");
+                var restored = new P3Order(order.Id, P3OrderSource.Individual, request, order.Issued);
+                queue.Push(restored, replace: false);
+                if (order.Id == row.ActiveOrder) queue.Active = restored;
+            }
+            queue.Version = row.QueueVersion;
+            queue.NextCheck = queue.Active.Id == 0 ? tick : row.NextOrderCheck;
+            queue.EscortLocalDirection = row.Escort;
+            queue.Suppression = row.Suppression == P3OrderSuppression.Manual ? default : row.Suppression;
+
+            P3AiTask RestoredTask(long target, P3AiTargetSource origin)
+            {
+                if (target < 0 || !Enum.IsDefined(typeof(P3AiTargetSource), origin))
+                    throw new ArgumentException("Invalid AI target.");
+                var id = target == 0 ? default : new InstanceId(target);
+                return Enemy(id, state.Side) ? new P3AiTask(id, origin) : default;
+            }
+        }
 
         internal (int Queues, int Orders) OrderCounts()
         {

@@ -45,14 +45,24 @@ namespace FleetSurvival.Movement
         }
 
         public ShipMotor AddShip(ShipConfiguration configuration, ShipKinematics initial, ShipSide side = ShipSide.Player,
-            Vector3? stationaryBox = null, ShipStats? effective = null)
+            Vector3? stationaryBox = null, ShipStats? effective = null, InstanceId restoredId = default)
         {
             var hull = CreateActor(configuration.Hull.DisplayName);
-            var ship = new ShipMotor(hull, ids, configuration, side, initial, stationaryBox, effective);
+            var ship = new ShipMotor(hull, ids, configuration, side, initial, stationaryBox, effective, restoredId);
             hull.AddComponent<ContactRelay>().Simulation = this;
             ships.Add(ship);
             actors.Add(hull.GetInstanceID(), ship);
             return ship;
+        }
+
+        internal void RestoreClock(int step, long lastId)
+        {
+            if (ships.Count != 0 || step < 0 || lastId < 0)
+                throw new InvalidOperationException("Invalid restored simulation clock.");
+            // The weapon runtime holds the allocator, so keep its identity.
+            if (lastId != 0) ids.Register(new InstanceId(lastId));
+            StepNumber = step;
+            Paused = true;
         }
 
         public BoxCollider AddObstacle(Vector3 center, Vector3 size)
