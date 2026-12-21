@@ -151,6 +151,11 @@ namespace FleetSurvival.Combat
                     Debug.Log($"OPENING model={model} fighters={Yard.LiveCount} balance={Yard.Balance} step={run.Movement.StepNumber}");
                     for (int wave = 1; wave <= WaveRules.FinalWave; wave++)
                     {
+                        int desired = Yard.Rights(0);
+                        while (Yard.BuyRight(0)) desired++;
+                        Expect(Yard.Schedule(Yard.Plans.Single(), desired) != null, "expand");
+                        for (int tick = 0; tick < 6000 && Yard.LiveCount < desired; tick++) run.AdvanceStep();
+                        Debug.Log($"EXPAND desired={desired} live={Yard.LiveCount} balance={Yard.Balance}");
                         preview = MakePreview();
                         if (!CallPreview()) throw new InvalidOperationException("Wave call failed");
                         pilot.SetPaused(false);
