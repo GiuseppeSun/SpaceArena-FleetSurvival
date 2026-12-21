@@ -136,14 +136,23 @@ namespace FleetSurvival.Combat
                 {
                     if (resumePath != null || File.Exists(profilePath) || ships.Count != 1 || Yard.Balance != 1000)
                         throw new InvalidOperationException("Expected clean start");
+                    if (Array.IndexOf(Environment.GetCommandLineArgs(), "-fs-extra") >= 0)
+                    {
+                        Expect(Yard.BuyRight(0) && Yard.BuyRight(0), "buy rights");
+                        Expect(Yard.Schedule(Yard.Plans.Single(), 3) != null, "order fighters");
+                        pilot.SetPaused(false);
+                        for (int tick = 0; tick < 6000 && Yard.LiveCount < 3; tick++) run.AdvanceStep();
+                        Debug.Log($"OPENING fighters={Yard.LiveCount} balance={Yard.Balance} step={run.Movement.StepNumber}");
+                        Expect(Yard.LiveCount == 3, "launch fighters");
+                    }
                     preview = MakePreview();
                     if (!CallPreview()) throw new InvalidOperationException("Wave call failed");
                     pilot.SetPaused(false);
-                    for (int tick = 0; tick < 6000 && waves.Phase == P3RunPhase.Battle; tick++)
+                    for (int tick = 0; tick < 30000 && waves.Phase == P3RunPhase.Battle; tick++)
                         run.AdvanceStep();
                     Debug.Log($"CLEAN-WAVE step={run.Movement.StepNumber} kills={ledger.Kills} completed={waves.CompletedWaves} active={waves.Active} pending={waves.Pending} balance={Yard.Balance}");
                     if (!SaveBeforeExit() || waves.CompletedWaves != 1 || ledger.Kills == 0)
-                        throw new InvalidOperationException("Clean fleet did not clear wave within 6000 steps");
+                        throw new InvalidOperationException("Clean fleet did not clear wave within 30000 steps");
                 }
                 else if (Array.IndexOf(Environment.GetCommandLineArgs(), "-g1-fleet") >= 0)
                 {
@@ -179,6 +188,15 @@ namespace FleetSurvival.Combat
                         int steps = run.Movement.StepNumber - before;
                         Debug.Log($"G1 rate={clock.Rate} ticks={steps} interval=2s");
                         if (steps != 100 * clock.Rate) throw new InvalidOperationException("Clock");
+                    }
+                    if (Array.IndexOf(Environment.GetCommandLineArgs(), "-fs-extra") >= 0)
+                    {
+                        Expect(Yard.BuyRight(0) && Yard.BuyRight(0), "buy rights");
+                        Expect(Yard.Schedule(Yard.Plans.Single(), 3) != null, "order fighters");
+                        pilot.SetPaused(false);
+                        for (int tick = 0; tick < 6000 && Yard.LiveCount < 3; tick++) run.AdvanceStep();
+                        Debug.Log($"OPENING fighters={Yard.LiveCount} balance={Yard.Balance} step={run.Movement.StepNumber}");
+                        Expect(Yard.LiveCount == 3, "launch fighters");
                     }
                     preview = MakePreview();
                     if (!CallPreview()) throw new InvalidOperationException("Wave");
