@@ -29,6 +29,7 @@ namespace FleetSurvival.Combat
         private sealed class Snapshot
         {
             [DataMember] internal string ProfileId, RunId;
+            [DataMember(EmitDefaultValue = false)] internal string Revision;
             [DataMember] internal uint Generator;
             [DataMember] internal int Seed, Difficulty, Completed, Extra, Phase, Profile, Released;
             [DataMember] internal bool Endless, Final;
@@ -41,6 +42,9 @@ namespace FleetSurvival.Combat
 
         internal sealed record Loaded(string Id, int Seed, int Difficulty, P3Workshop Yard, P3WaveRun Run, string LiveBattle);
 
+        private string slotRevision;
+        private bool loadedFromSlot;
+
         internal Task SaveRun(string path, P3Progress profile, string id, int seed, int difficulty, uint generator,
             string liveBattle = null)
         {
@@ -50,7 +54,7 @@ namespace FleetSurvival.Combat
                 throw new InvalidOperationException("Run is not open");
             var data = new Snapshot
             {
-                ProfileId = profile.ProfileId, RunId = guid.ToString("N"), Seed = seed, Difficulty = difficulty,
+                Revision = Guid.NewGuid().ToString("N"), ProfileId = profile.ProfileId, RunId = guid.ToString("N"), Seed = seed, Difficulty = difficulty,
                 Generator = generator, Completed = CompletedWaves, Extra = EndlessWaves, Phase = (int)Phase,
                 Destroyed = DestroyedBr, Endless = Endless, Yard = workshop.CaptureYard(), LiveBattle = liveBattle
             };
@@ -70,12 +74,16 @@ namespace FleetSurvival.Combat
                     Boss = e.Design.Boss, Modules = e.Design.Modules?.ToArray()
                 }).ToArray();
             }
-            return P3SaveFile.Write(path, "run", P3SaveFile.Encode(data), beforePublish: () =>
+            string expected = slotRevision;
+            return P3SaveFile.Write(path, "run", P3SaveFile.Encode(data),
+                checkpoint: stage => { if (stage == 1) slotRevision = data.Revision; }, beforePublish: () =>
             {
                 var old = P3SaveFile.Read(path, "run", P3SaveFile.Decode<Snapshot>);
                 if (old != null && (old.RunId != data.RunId || old.ProfileId != data.ProfileId ||
                     old.Generator != generator || old.Seed != seed || old.Difficulty != difficulty))
                     throw new NotSupportedException("Incompatible run slot");
+                if (old?.Revision != expected || old != null && expected == null && !loadedFromSlot)
+                    throw new System.IO.IOException("—лот изменЄн в другой сессии");
             });
         }
 
@@ -103,6 +111,7 @@ namespace FleetSurvival.Combat
             var yard = new P3Workshop(data.Yard, data.Completed);
             var run = new P3WaveRun(yard)
             {
+                loadedFromSlot = true, slotRevision = data.Revision,
                 CompletedWaves = data.Completed, DestroyedBr = data.Destroyed, EndlessWaves = data.Extra,
                 Endless = data.Endless, Won = data.Endless || data.Phase == (int)P3RunPhase.VictoryChoice
             };
