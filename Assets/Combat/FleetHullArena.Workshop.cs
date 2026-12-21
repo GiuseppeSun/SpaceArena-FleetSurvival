@@ -33,7 +33,8 @@ namespace FleetSurvival.Combat
             run.StepCompleted += AdvanceWorkshop;
         }
 
-        private void AdvanceWorkshop() => Yard.Advance(.02, 12, DurationRatio, LaunchWorkshopShip);
+        private const int WorkshopCapacity = 12;
+        private void AdvanceWorkshop() => Yard.Advance(.02, WorkshopCapacity, DurationRatio, LaunchWorkshopShip);
 
         private void VerifyWorkshop()
         {
@@ -107,8 +108,15 @@ namespace FleetSurvival.Combat
         private long LaunchWorkshopShip(Plan plan)
         {
             var hull = SurvivalCatalog.Stock.FleetHulls.Ships[plan.Hull];
-            var pose = new ShipKinematics(new Vector3(0, 0, 600 - ships.Count * 1200),
-                Quaternion.identity, Vector3.zero, Vector3.zero);
+            // Reuse existing launch berths. A blocked order stays ready.
+            int berth = 1;
+            Vector3 position;
+            do
+            {
+                if (berth > WorkshopCapacity) return 0;
+                position = new Vector3(0, 0, 600 - berth++ * 1200);
+            } while (!run.Movement.IsSpawnFree(position, Quaternion.identity, hull.Configuration.Hull.Motion, waveObstacles));
+            var pose = new ShipKinematics(position, Quaternion.identity, Vector3.zero, Vector3.zero);
             var entry = SpawnDiagnosticHull(hull, pose, ShipSide.Player);
             long id = entry.Motor.Snapshot.Id.Value;
             if (!outfitting.EquipNew(id, plan)) throw new System.InvalidOperationException("Invalid shipyard loadout");
