@@ -252,6 +252,7 @@ namespace FleetSurvival.Combat
 
         private void FinishWaveDemo()
         {
+            if (demoLive) return;
             if (waves.Phase != P3RunPhase.Finished) waves.CloseStep();
             foreach (var plan in Yard.Plans)
                 progress.Remember(P3Template.Capture(T("detail.11", plan.Hull, plan.Id), plan, Yard, "", false));
@@ -276,6 +277,7 @@ namespace FleetSurvival.Combat
 
         private void SaveProfile()
         {
+            if (demoLive) return;
             try
             {
                 progress.Save(profilePath);
@@ -303,6 +305,7 @@ namespace FleetSurvival.Combat
 
         private void SaveSnapshot()
         {
+            if (demoLive) return;
             CompleteSnapshot();
             try
             {
@@ -361,7 +364,7 @@ namespace FleetSurvival.Combat
             }
             else if (waves.Phase == P3RunPhase.VictoryChoice && GUILayout.Button(T("ui50")))
                 Result(waves.ContinueEndless());
-            if (progress.Active && GUILayout.Button(T("ui51"))) FinishWaveDemo();
+            if (!demoLive && progress.Active && GUILayout.Button(T("ui51"))) FinishWaveDemo();
         }
 
         private void DrawProfile()
