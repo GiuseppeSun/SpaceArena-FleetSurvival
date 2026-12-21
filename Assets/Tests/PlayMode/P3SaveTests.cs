@@ -9,6 +9,56 @@ namespace FleetSurvival.PlayMode.Tests
 {
     public sealed class P3SaveTests
     {
+        [Test]
+        public void StaleSlotCannotReplaceCommittedRun() => InFolder(path =>
+        {
+            var p = new P3Progress();
+            p.Begin(1);
+            var id = Guid.NewGuid().ToString("N");
+            var yard = new P3Workshop("gun", 1);
+            var run = new P3WaveRun(yard);
+            void Store(P3WaveRun r) => r.SaveRun(path, p, id, 41, 1, 4).GetAwaiter().GetResult();
+            Store(run);
+            var stale = P3WaveRun.ReadRun(path, p, 4);
+            Assert.True(yard.BuyRight(0));
+            Store(run);
+            File.Copy(path, path + ".commit");
+            Assert.Throws<IOException>(() => Store(stale.Run));
+            foreach (var suffix in new[] { "", ".bak", ".commit" })
+                Assert.AreEqual(2, P3WaveRun.ReadRun(path + suffix, p, 4).Yard.Rights(0));
+        });
+
+        [Test]
+        public void RejectForeignStock()
+        {
+            var yard = new P3Workshop("gun", 1);
+            yard.Register(new Recipe("drive", true, 1, 1));
+            yard.Reward(1, "drive", false);
+            var data = yard.CaptureYard();
+            int index = Array.FindIndex(data.Items, i => i.Module);
+            data.Items[index] = data.Items[index] with { Model = "invalid" };
+            Assert.Throws<SerializationException>(() => new P3Workshop(data, 0));
+        }
+
+        [Test]
+        public void BlockedLeaderDoesNotHideFreeEntry() => InFolder(path =>
+        {
+            var p = new P3Progress();
+            p.Begin(1);
+            var run = new P3WaveRun(new P3Workshop("gun", 1));
+            var design = new P3EnemyDesign("a", 0, 1, new FrozenRating("D1", "fixture", 100));
+            Assert.True(run.Call(new P3WavePlan(1, P3WaveProfile.Patrol, 200, 0, false,
+                new[] { new P3WaveEntry(1, design, 0), new P3WaveEntry(2, design, 1) })));
+            Assert.AreEqual(1, run.Release(1, 0, false, e => e.Id == 2));
+            run.SaveRun(path, p, Guid.NewGuid().ToString("N"), 41, 1, 4).GetAwaiter().GetResult();
+            run = P3WaveRun.ReadRun(path, p, 4).Run;
+            Assert.True(run.Kill(2));
+            Assert.AreEqual(1, run.Release(1, 0, false, e => e.Id == 1));
+            Assert.True(run.Kill(1));
+            Assert.True(run.CloseStep());
+            Assert.AreEqual(200, run.DestroyedBr);
+        });
+
         private static void InFolder(Action<string> test)
         {
             string root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
