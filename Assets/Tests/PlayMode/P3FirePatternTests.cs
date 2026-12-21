@@ -529,5 +529,70 @@ namespace FleetSurvival.PlayMode.Tests
                 Assert.That(grid[i].HullLostHP, Is.EqualTo(brute[i].HullLostHP));
             }
         }
+
+        [TestCase(1)]
+        [TestCase(2)]
+        [TestCase(3)]
+        public void PausedBeamInspectionIsReadOnlyAndMatchesEachBarrel(int barrels)
+        {
+            using var battle=new Battle("beam.continuous",barrels:barrels,spread:.02f);
+            var victim=battle.Target();
+            battle.Fire();
+            battle.Combat.Movement.Paused=true;
+            var state=victim.Snapshot.Resources;
+            var spread=battle.Weapons.SpreadState;
+            var energy=battle.Energy;
+            Assert.AreEqual(barrels,battle.Beams.Count);
+            for(int repeat=0;repeat<3;repeat++)
+            for(int j=0;j<barrels;j++)
+            {
+                var ray=battle.Weapons.InspectBeam(battle.Mount,battle.Shooter.Snapshot,j);
+                var actual=battle.Beams.Single(x=>x.Barrel==ray.Barrel);
+                Assert.That(math.distance(ray.Start,actual.Start),Is.LessThan(1e-6));
+                Assert.That(math.distance(ray.End,actual.End),Is.LessThan(1e-6));
+                Assert.AreEqual(actual.Target,ray.Target);
+            }
+            Assert.AreEqual(barrels,battle.Beams.Count);
+            Assert.AreEqual(spread,battle.Weapons.SpreadState);
+            Assert.AreEqual(energy,battle.Energy);
+            Assert.AreEqual(state.Shield,victim.Snapshot.Resources.Shield);
+            Assert.AreEqual(state.Hull,victim.Snapshot.Resources.Hull);
+        }
+
+        [Test]
+        public void FlightThrustReportsAccelerationAndBrakingWithoutContactVelocity()
+        {
+            using var battle=new Battle("ballistic");
+            var motor=battle.Shooter;
+            Assert.AreEqual(Vector3.zero,motor.FlightThrust);
+            motor.Command=new MovementCommand(Vector3.forward,Vector3.zero);
+            battle.Advance(3);
+            Assert.Positive(motor.FlightThrust.z);
+            motor.Command=new MovementCommand(Vector3.zero,Vector3.zero,true);
+            battle.Advance(1);
+            Assert.Negative(motor.FlightThrust.z);
+            battle.Advance(10);
+            Assert.That(motor.FlightThrust.magnitude,Is.LessThan(.001f));
+        }
+
+        [Test]
+        public void ExchangingGunKeepsPivotAndBarrelCoordinates()
+        {
+            using var battle=new Battle("beam.pulse",barrels:3);
+            var pose=battle.Shooter.Snapshot.Kinematics;
+            var mount=battle.Mount;
+            var before=Enumerable.Range(0,3).Select(i=>mount.Barrel(pose,i)).ToArray();
+            mount.Geometry(pose,out var pivot,out var frame);
+            var gun=SurvivalCatalog.Stock.P3Weapons.Models.Single(x=>x.Id.Value=="weapon.b8.test.ballistic");
+            Assert.True(battle.Weapons.EquipVolley(mount,gun,gun.BaseStats,3));
+            mount.Geometry(pose,out var next,out var rotation);
+            Assert.AreEqual(pivot,next);
+            Assert.AreEqual(frame,rotation);
+            for(int j=0;j<3;j++)
+            {
+                Assert.AreEqual(before[j],mount.Barrel(pose,j));
+                Assert.AreNotEqual(before[j].Muzzle,before[(j+1)%3].Muzzle);
+            }
+        }
     }
 }

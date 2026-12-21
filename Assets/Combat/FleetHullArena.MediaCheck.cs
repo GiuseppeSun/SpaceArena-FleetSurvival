@@ -85,6 +85,7 @@ namespace FleetSurvival.Combat
             }
             File.WriteAllText(Path.Combine(folder,"combat.txt"),trace.ToString());
             valid &= waves.CompletedWaves==1 && ledger.Kills==2;
+            if(drawing) valid &= show!=null && show.Covered;
             if (drawing && show != null)
             {
                 if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-g56-tiny")>=0)
@@ -92,7 +93,7 @@ namespace FleetSurvival.Combat
                     valid &= show.SaturationCheck();
                     yield return null;
                 }
-                Debug.Log(show.Metrics+" "+show.Mix);
+                Debug.Log(show.Metrics+" "+show.Mix+" "+show.Coverage);
                 void Report(string key,System.Collections.Generic.List<double> list)
                 {
                     list.Sort();

@@ -17,6 +17,8 @@ namespace FleetSurvival.Movement
         internal bool HasPhysicalContactDamage => motion.Flight == null;
         public ShipSnapshot Snapshot => state.Read();
         public Vector3 Acceleration { get; private set; }
+        // Local acceleration from the last applied flight impulse, excluding contacts.
+        internal Vector3 FlightThrust { get; private set; }
         private MovementCommand command;
         internal ShipState State => state;
         public MovementCommand Command
@@ -77,6 +79,7 @@ namespace FleetSurvival.Movement
 
         public void ApplyForces(float seconds)
         {
+            FlightThrust=Vector3.zero;
             if (Stationary)
                 return;
             if (motion.Flight is HullFlightProfile flight)
@@ -131,6 +134,7 @@ namespace FleetSurvival.Movement
             if (Command.Brake)
             {
                 var impulse = Vector3.ClampMagnitude(-velocity, flight.ForwardAcceleration * flight.BrakeRatio * seconds);
+                FlightThrust=Quaternion.Inverse(Body.rotation)*impulse/seconds;
                 Body.AddForce(impulse * (Body.mass / seconds), ForceMode.Force);
                 return;
             }
@@ -143,7 +147,9 @@ namespace FleetSurvival.Movement
             float lateralStep = flight.ForwardAcceleration * flight.LateralRatio * seconds;
             float longitudinalStep = flight.ForwardAcceleration * seconds * (delta.z < 0f ? flight.ReverseRatio : 1f);
             var normalizedDelta = new Vector3(delta.x / lateralStep, delta.y / lateralStep, delta.z / longitudinalStep);
-            Body.AddForce(rotation * (delta / Mathf.Max(1f, normalizedDelta.magnitude)) *
+            var applied=delta / Mathf.Max(1f, normalizedDelta.magnitude);
+            FlightThrust=applied/seconds;
+            Body.AddForce(rotation * applied *
                 (Body.mass / seconds), ForceMode.Force);
         }
 

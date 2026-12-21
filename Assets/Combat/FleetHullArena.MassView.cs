@@ -17,7 +17,7 @@ namespace FleetSurvival.Combat
             run.StepCompleted -= ResolveWaveStep;
             run.Destroyed -= RecordWaveLoss;
             hidden = true;
-            options.quality=2;
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-g56-low")<0) options.quality=2;
             options.fov=65;
             ApplyOptions();
             tempo.Index=1;
@@ -74,7 +74,7 @@ namespace FleetSurvival.Combat
                 if(s.Resources.LifeStatus!=ShipLifeStatus.Alive) continue;
                 if(s.Side==ShipSide.Player) a++; else b++;
             }
-            Debug.Log($"MASS tick={tick} live={a}/{b} salvos={salvos} inFlight={weaponRun.Flights.Count} {show?.Metrics} {show?.Coverage}");
+            Debug.Log($"MASS tick={tick} live={a}/{b} salvos={salvos} inFlight={weaponRun.Flights.Count} {show?.Metrics} {show?.Mix} {show?.Coverage}");
             if(batches<12 && (a<14 || b<14))
             {
                 batches++;

@@ -16,6 +16,17 @@ namespace FleetSurvival.Combat
 
         public int[] limits, tails, tones;
         public int voices;
+        public float[] scale, marker, lod;
+        public int[] layers, duration;
+
+        internal static Vector2 Heading(Vector2 start,Vector2 end,Vector2 previous) =>
+            (end-start).sqrMagnitude>.04f ? (end-start).normalized : previous;
+
+        internal static int Detail(float pixels, int previous, float far, float near)
+        {
+            if (pixels < far * (previous == 0 ? 1.15f : .85f)) return 0;
+            return pixels > near * (previous == 2 ? .85f : 1.15f) ? 2 : 1;
+        }
         public float[] widths;
         public string[] colors, clips;
         public Style[] models;
@@ -31,6 +42,13 @@ namespace FleetSurvival.Combat
                 if (m.voices < 6 || m.voices > 64 || m.limits.Length != 3 || m.colors.Length != 5 ||
                     m.widths.Length != 5 || m.tails.Length != 5 || m.tones.Length != 13 || m.clips.Length != 17)
                     throw new InvalidDataException("FleetMedia dimensions");
+                if (m.scale?.Length != 4 || m.marker?.Length != 4 || m.layers?.Length != 4 ||
+                    m.duration?.Length != 4 || m.lod?.Length != 2 || !(m.lod[0]>0 && m.lod[1]>2*m.lod[0] && m.lod[1]<100))
+                    throw new InvalidDataException("FleetMedia calibre profiles");
+                for (int i=0;i<4;i++)
+                    if (!(m.scale[i]>0 && m.scale[i]<=12 && m.marker[i]>=3 && m.marker[i]<=16 &&
+                        m.layers[i]>=1 && m.layers[i]<=24 && m.duration[i]>=4 && m.duration[i]<=150))
+                        throw new InvalidDataException("FleetMedia calibre "+i);
                 for (int i = 0; i < 5; i++)
                     if (!ColorUtility.TryParseHtmlString(m.colors[i], out m.Tint[i]) ||
                         !(m.widths[i] > 0 && m.widths[i] <= 8) || m.tails[i] < 1 || m.tails[i] > 50)
@@ -50,7 +68,7 @@ namespace FleetSurvival.Combat
                 {
                     foreach (string key in m.clips)
                         if (!string.IsNullOrEmpty(key) && !Resources.Load<AudioClip>(key)) throw new InvalidDataException(key);
-                    foreach (string shader in new[] { "FleetMetal", "FleetGlow" })
+                    foreach (string shader in new[] { "FleetMetal", "FleetGlow", "FleetWarp", "FleetInk" })
                         if (!Resources.Load<Shader>(shader)) throw new InvalidDataException(shader);
                 }
                 return m;
