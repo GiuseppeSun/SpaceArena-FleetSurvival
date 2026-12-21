@@ -34,6 +34,12 @@ namespace FleetSurvival.Combat
             {
                 foreach (var m in stock.EquipmentModules.Models.Where(m => m.Functional != null && restored.RecipeFor(m.Id.Value) != null))
                     modules.Add(m.Id.Value, m);
+                foreach (var item in restored.Inventory)
+                    if (!(item.Module ? modules.ContainsKey(item.Model) : guns.ContainsKey(item.Model)))
+                        throw new System.Runtime.Serialization.SerializationException("Неизвестный предмет");
+                foreach (var plan in restored.Plans)
+                    if (Preview(plan) == null)
+                        throw new System.Runtime.Serialization.SerializationException("Недопустимая компоновка");
                 return;
             }
             Workshop.Register(new Recipe(starter, false, 100, 100));

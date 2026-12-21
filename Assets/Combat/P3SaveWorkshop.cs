@@ -91,6 +91,11 @@ namespace FleetSurvival.Combat
                 Check(i != null && i.Id > 0 && i.Id <= sequence && !items.ContainsKey(i.Id) &&
                     !string.IsNullOrWhiteSpace(i.Model) && i.Cost >= 0 && i.Invested >= 0 &&
                     (uint)i.Rarity <= 4 && i.Level >= 0);
+                if (i.Id == 1)
+                    Check(!i.Module && known.Contains(i.Model) && i.Cost == 0);
+                else
+                    Check(recipes.TryGetValue(i.Model, out var recipe) && recipe.Module == i.Module);
+                Check(i.Module || i.Rarity == 0 && i.Level == 0 && i.Invested == 0);
                 items.Add(i.Id, i);
             }
             var equipped = new HashSet<long>();
