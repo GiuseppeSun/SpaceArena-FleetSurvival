@@ -288,6 +288,8 @@ namespace FleetSurvival.Combat
                 !string.Equals(Path.GetFullPath(path), profilePath + "." + loaded.Id + ".run", StringComparison.OrdinalIgnoreCase))
                 throw new SerializationException(T("ui66"));
             var saved = JsonUtility.FromJson<BattleSave>(loaded.LiveBattle);
+            if (saved != null && saved.Version > 1)
+                throw new NotSupportedException("Более новая версия боя");
             if (saved == null || saved.Version != 1 || saved.Ships == null || saved.Flights == null ||
                 saved.FlightTick < 0 || saved.FlightTick > saved.Step || !float.IsFinite(saved.CameraSize) ||
                 saved.CameraSize <= 0)

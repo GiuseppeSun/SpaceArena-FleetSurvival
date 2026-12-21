@@ -132,7 +132,20 @@ namespace FleetSurvival.Combat
                 if (!File.Exists(Path.Combine(Path.GetDirectoryName(profilePath), "G1-test-only")))
                     throw new InvalidOperationException("G1 requires a dedicated test profile");
                 pilot.SetFocus(true);
-                if (Array.IndexOf(Environment.GetCommandLineArgs(), "-g1-fleet") >= 0)
+                if (Array.IndexOf(Environment.GetCommandLineArgs(), "-fs-clean-wave") >= 0)
+                {
+                    if (resumePath != null || File.Exists(profilePath) || ships.Count != 1 || Yard.Balance != 1000)
+                        throw new InvalidOperationException("Expected clean start");
+                    preview = MakePreview();
+                    if (!CallPreview()) throw new InvalidOperationException("Wave call failed");
+                    pilot.SetPaused(false);
+                    for (int tick = 0; tick < 6000 && waves.Phase == P3RunPhase.Battle; tick++)
+                        run.AdvanceStep();
+                    Debug.Log($"CLEAN-WAVE step={run.Movement.StepNumber} kills={ledger.Kills} completed={waves.CompletedWaves} active={waves.Active} pending={waves.Pending} balance={Yard.Balance}");
+                    if (!SaveBeforeExit() || waves.CompletedWaves != 1 || ledger.Kills == 0)
+                        throw new InvalidOperationException("Clean fleet did not clear wave within 6000 steps");
+                }
+                else if (Array.IndexOf(Environment.GetCommandLineArgs(), "-g1-fleet") >= 0)
                 {
                     if (resumePath != null || File.Exists(profilePath))
                         throw new InvalidOperationException("Fixture needs an empty test slot");
@@ -142,6 +155,8 @@ namespace FleetSurvival.Combat
                 }
                 else if (resumePath != null)
                 {
+                    if (progress.HasOpenSlot && (progress.Reset() || progress.BuyIndustry() || progress.BuyEconomy()))
+                        throw new InvalidOperationException("Open slot permitted a meta transaction");
                     LoadLiveBattle(resumePath);
                     if (!pilot.Paused || pilot.InputActive || pilot.Trigger || pilot.VirtualStick != Vector2.zero)
                         throw new InvalidOperationException("Resume input");
