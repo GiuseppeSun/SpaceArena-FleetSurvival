@@ -257,7 +257,11 @@ namespace FleetSurvival.Combat
             feedback = T("command.43", accepted, chosen.Count);
         }
 
-        private void Reply(bool ok) => feedback = ok ? T("command.44") : T("command.45");
+        private void Reply(bool ok)
+        {
+            show?.Sound?.Signal(ok);
+            feedback = ok ? T("command.44") : T("command.45");
+        }
 
         private void SendOrder(P3OrderKind kind)
         {

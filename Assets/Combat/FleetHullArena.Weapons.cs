@@ -25,6 +25,8 @@ namespace FleetSurvival.Combat
 
         private void DisposeWeapons()
         {
+            show?.Dispose();
+            show = null;
             if (weaponTrails != null)
             {
                 weaponRun.FlightsAdvanced -= weaponTrails.Capture;

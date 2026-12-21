@@ -54,6 +54,7 @@ namespace FleetSurvival.Combat
 
         private void BindLedger()
         {
+            BindShow();
             appliedPlans.Clear();
             firedBy.Clear();
             expiredShots.Clear();
@@ -157,6 +158,7 @@ namespace FleetSurvival.Combat
             if (key == "built" && options.muteProduction || key == "kill" && options.muteCombat) return;
             if (Time.unscaledTime < untilNotice && criticalNotice && key is "kill" or "built") return;
             criticalNotice = key is "lost" or "finished";
+            if (criticalNotice) show?.Sound?.Alert();
             notification = T(key) + "   ×" + ledger.History.Last().Count;
             untilNotice = Time.unscaledTime + 4;
         }

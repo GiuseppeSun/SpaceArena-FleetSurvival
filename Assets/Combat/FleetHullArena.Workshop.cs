@@ -88,7 +88,11 @@ namespace FleetSurvival.Combat
             draft = plan?.Parts.ToList();
         }
 
-        private void Result(bool ok) => workshopMessage = ok ? T("ui1") : T("ui2");
+        private void Result(bool ok)
+        {
+            show?.Sound?.Signal(ok);
+            workshopMessage = ok ? T("ui1") : T("ui2");
+        }
 
         private double DurationRatio(Plan plan)
         {

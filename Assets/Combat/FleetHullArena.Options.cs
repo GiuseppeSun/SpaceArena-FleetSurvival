@@ -49,6 +49,11 @@ namespace FleetSurvival.Combat
             if (GUILayout.Button(T("palette", options.palette + 1))) { options.palette = (options.palette + 1) % 3; dirty = true; }
             if (GUILayout.Button(T("groups", options.groupColor + 1))) { options.groupColor = (options.groupColor + 1) % 3; dirty = true; }
             GUILayout.EndHorizontal();
+            GUILayout.Label(T("media"), titleStyle);
+            options.quality = GUILayout.Toolbar(options.quality,new[] { T("low"), T("medium"), T("high") });
+            Slider("combatVol",ref options.battleVolume,0,1);
+            Slider("musicVol",ref options.musicVolume,0,1);
+            Slider("uiVol",ref options.uiVolume,0,1);
             GUILayout.Label(T("keys"), titleStyle);
             for (int i = 0; i < options.keys.Length; i++)
             {

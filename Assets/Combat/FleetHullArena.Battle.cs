@@ -32,6 +32,11 @@ namespace FleetSurvival.Combat
             Debug.Log($"G1 READY {options.language} scale={options.scale} pause={options[Helm.Pause]}");
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-fleet-g1-verify") >= 0)
                 StartCoroutine(VerifyHud());
+            else if (resumePath != null && Array.IndexOf(Environment.GetCommandLineArgs(), "-g56-review") >= 0)
+                pendingLoad = resumePath;
+            else if (resumePath != null && Array.IndexOf(Environment.GetCommandLineArgs(), "-g56-check") >= 0 &&
+                     File.Exists(Path.Combine(Path.GetDirectoryName(profilePath),"G1-test-only")))
+                StartCoroutine(CheckPresentation());
         }
 
         private void ApplyOptions()
@@ -211,6 +216,7 @@ namespace FleetSurvival.Combat
 
         private void UpdateBattle()
         {
+            if (checkingMedia) return;
             ReadBattleInput();
             int steps = tempo.Budget(Time.unscaledDeltaTime, pilot.Paused);
             int start = run.Movement.StepNumber;
@@ -240,12 +246,14 @@ namespace FleetSurvival.Combat
             {
                 if (!entry.View.isActiveAndEnabled) continue;
                 float depth = Vector3.Dot(entry.View.Center - view.transform.position, view.transform.forward);
-                bool marker = !hidden && MarkerAt(options.layer, entry.View.Radius * focal / Mathf.Max(1, depth), entry.Marker);
+                bool marker = !range && !hidden && MarkerAt(options.layer, entry.View.Radius * focal / Mathf.Max(1, depth), entry.Marker);
+                marker |= pilot != null && pilot.Mode == P3CameraMode.ManualFirstPerson && entry.Motor.Snapshot.Id == pilot.SelectedCarrier;
                 if (entry.Marker == marker) continue;
                 entry.Marker = marker;
                 entry.Models ??= entry.View.GetComponentsInChildren<Renderer>();
                 foreach (var model in entry.Models) model.forceRenderingOff = marker;
             }
+            show?.Frame();
         }
     }
 }

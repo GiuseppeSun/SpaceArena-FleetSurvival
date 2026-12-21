@@ -20,6 +20,7 @@ namespace FleetSurvival.Editor
         public static void ValidateCatalogs()
         {
             SurvivalCatalog.LoadResources();
+            FleetMedia.Read(true);
             Debug.Log("Fleet Survival catalogs validated.");
         }
 

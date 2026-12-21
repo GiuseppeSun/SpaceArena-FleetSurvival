@@ -78,7 +78,9 @@ namespace FleetSurvival.Combat
             if (P3ManeuverBenchmark.TryStart(this, args))
                 return;
             int d1 = Array.IndexOf(args, "-fleet-d1-demo");
-            if (Array.IndexOf(args, "-fleet-d-demo") >= 0 || Array.IndexOf(args, "-fleet-e-demo") >= 0)
+            if (Array.IndexOf(args, "-fleet-range") >= 0)
+                StartRange();
+            else if (Array.IndexOf(args, "-fleet-d-demo") >= 0 || Array.IndexOf(args, "-fleet-e-demo") >= 0)
             {
                 ResetFleet(workshopDemo: true);
                 StartWorkshop();
@@ -226,6 +228,7 @@ namespace FleetSurvival.Combat
             var entry = CreateHull(run, hull, pose, side, initialStats);
             InitializeWeapons(entry);
             ships.Add(entry);
+            if (show != null) FinishHull(entry);
             return entry;
         }
 
@@ -329,6 +332,7 @@ namespace FleetSurvival.Combat
 
         private void Update()
         {
+            if (range) { UpdateRange(); return; }
             if (snapshotWrite?.IsCompleted == true) CompleteSnapshot();
             if (pendingLoad != null) LoadRequestedBattle();
             if (outfitting != null)
@@ -385,6 +389,7 @@ namespace FleetSurvival.Combat
 
         private void OnGUI()
         {
+            if (range) { DrawRange(); return; }
             if (exitBlocked) { DrawExitFailure(); return; }
             if (outfitting != null)
             {
@@ -749,7 +754,11 @@ namespace FleetSurvival.Combat
                 _ => 0.46f
             };
             bool broadside = hullClass is FleetHullClass.O or FleetHullClass.A;
-            float shoulder = broadside ? 0.33f : 0.36f;
+            float shoulder = hullClass switch
+            {
+                FleetHullClass.F => -.09f, FleetHullClass.D => .19f, FleetHullClass.C => .4f,
+                FleetHullClass.U => .07f, FleetHullClass.O => .23f, FleetHullClass.E => .44f, _ => .34f
+            };
             float aftShoulder = broadside ? -0.33f : -0.25f;
             var outline = new Vector2[]
             {

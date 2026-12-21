@@ -26,7 +26,7 @@ namespace FleetSurvival.Combat
             float y = (Screen.height - point.y) / UiScale;
             if (FleetOpen) return y < 112 || point.x / UiScale < Deck.xMax;
             return Modal || y < 110 || y > Height - 150 ||
-                diagnostics && point.x / UiScale > Width - 315 && y < 250 ||
+                diagnostics && point.x / UiScale > Width - 315 && y < 350 ||
                 !progress.Active && resumePath != null && y < 120 && point.x / UiScale < 370;
         }
 
@@ -103,6 +103,9 @@ namespace FleetSurvival.Combat
                         Label(16, 150, Width - 32, workshopMessage, Amber);
                     DrawShipCard();
                 }
+                if (pilot.PilotedCarrier.IsValid && run.TryGetLivingP3Target(pilot.PilotedCarrier,out var own) &&
+                    own.Kinematics.Position.magnitude > weaponRun.Flights.ArenaRadius * .94)
+                    Label(Width*.5f-115,117,250,T("sectorEdge"),Amber,true);
                 if (diagnostics && !Modal) DrawTech();
             }
             finally { GUI.matrix = matrix; }
@@ -112,7 +115,12 @@ namespace FleetSurvival.Combat
         {
             float x = Width - 310;
             GUI.BeginGroup(new Rect(0, 38, Width, Height - 38));
-            Fill(x, 76, 294, 186, Ink);
+            Fill(x, 76, 294, 232, Ink);
+            if (show != null)
+            {
+                Label(x + 13, 244, 280, show.Metrics, Aqua);
+                Label(x + 13, 270, 280, show.Mix, Aqua);
+            }
             Label(x + 13, 84, 265, T("tech", run.Movement.StepNumber), Aqua, true);
             Label(x + 13, 112, 265, T("actual", tempo.Fps, tempo.Actual), Color.white);
             Label(x + 13, 138, 265, T("tick", tempo.TickMs), Color.white);
