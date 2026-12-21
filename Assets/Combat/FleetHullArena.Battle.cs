@@ -30,7 +30,9 @@ namespace FleetSurvival.Combat
             ApplyOptions();
             pilot.SetPaused(true);
             Debug.Log($"G1 READY {options.language} scale={options.scale} pause={options[Helm.Pause]}");
-            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-fleet-g1-verify") >= 0)
+            if (resumePath != null && Array.IndexOf(Environment.GetCommandLineArgs(), "-mass-view") >= 0)
+                MassView();
+            else if (Array.IndexOf(Environment.GetCommandLineArgs(), "-fleet-g1-verify") >= 0)
                 StartCoroutine(VerifyHud());
             else if (resumePath != null && Array.IndexOf(Environment.GetCommandLineArgs(), "-g56-review") >= 0)
                 pendingLoad = resumePath;
@@ -217,6 +219,7 @@ namespace FleetSurvival.Combat
         private void UpdateBattle()
         {
             if (checkingMedia) return;
+            if (demoLive) CheckMass();
             ReadBattleInput();
             int steps = tempo.Budget(Time.unscaledDeltaTime, pilot.Paused);
             int start = run.Movement.StepNumber;

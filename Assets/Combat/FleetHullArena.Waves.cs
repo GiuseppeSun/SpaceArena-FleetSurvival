@@ -31,6 +31,12 @@ namespace FleetSurvival.Combat
             bool verify = Array.IndexOf(args, "-fleet-e-verify") >= 0;
             bool verifyResume = Array.IndexOf(args, "-fleet-f3-verify") >= 0;
             int profile = Array.IndexOf(args, "-fleet-profile-dir");
+            if (Array.IndexOf(args, "-mass-view") >= 0 && (profile < 0 || profile + 1 >= args.Length))
+            {
+                Debug.LogError("Mass view requires -fleet-profile-dir with a separate review slot.");
+                Application.Quit(1);
+                return;
+            }
             profilePath = verify || verifyResume ? Path.Combine(Application.temporaryCachePath, Guid.NewGuid().ToString("N") + ".json")
                 : Path.Combine(Application.persistentDataPath, "fs-p3-e-profile.json");
             try

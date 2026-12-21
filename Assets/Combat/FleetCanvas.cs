@@ -82,6 +82,12 @@ namespace FleetSurvival.Combat
             Quad(a-axis,a+axis,b+axis,b-axis,tint,0,fade);
         }
 
+        // Shared edge between consecutive sections eliminates seams on curved paths.
+        internal void Ribbon(Vector3 p, Vector3 q, Vector3 a, Vector3 b, Color tint, float fade)
+        {
+            Quad(p-a,p+a,q+b,q-b,tint,0,fade);
+        }
+
         internal void Box(Vector3 p, Quaternion q, Vector3 size, Color tint)
         {
             Vector3 x = q * Vector3.right * (.5f * size.x), y = q * Vector3.up * (.5f * size.y),

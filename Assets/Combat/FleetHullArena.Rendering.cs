@@ -114,6 +114,68 @@ namespace FleetSurvival.Combat
                 }
             }
 
+            private void DrawLive()
+            {
+                var flights=weapons.Flights;
+                drawn=0;
+                for (int i=0;i<flights.Count;i++)
+                {
+                    var shot=flights.At(i);
+                    if (!tracks.TryGetValue(shot.Id.Value,out var path))
+                    {
+                        missing++;
+                        Flight(shot,true);
+                        if (!tracks.TryGetValue(shot.Id.Value,out path)) continue;
+                    }
+                    var head=V(shot.Position);
+                    var tint=path.tint;
+                    var px=light.Pixel(head);
+                    float w=Mathf.Max(path.width,px*(opt.quality==0 ? 3.5f : 4.7f));
+                    int count=path.length-1;
+                    bool guided=path.family==2 || path.family==3;
+                    int sections=guided ? Mathf.Min(6,count) : Mathf.Min(2,count);
+                    Vector3 axis=V(shot.Velocity).normalized;
+                    Vector3 right=Vector3.Cross(axis,Eye-head).normalized;
+                    Vector3 next=head, edge=right*w;
+                    float intensity=1;
+                    for (int j=1;j<=sections;j++)
+                    {
+                        int back=(count*j+sections-1)/sections;
+                        Vector3 point=path.Back(back);
+                        float remaining=1f-(float)back/path.tail;
+                        Vector3 side=Vector3.Cross(next-point,Eye-point).normalized;
+                        if(Vector3.Dot(side,edge)<0) side=-side;
+                        var startEdge=side*w*(.12f+.88f*remaining);
+                        var color=tint;
+                        color.a*=intensity;
+                        light.Ribbon(point,next,startEdge,edge,color,remaining/intensity);
+                        if(opt.quality>0)
+                        {
+                            color.a*=.13f;
+                            light.Ribbon(point,next,startEdge*2.7f,edge*2.7f,color,remaining/intensity);
+                        }
+                        intensity=remaining;
+                        next=point; edge=startEdge;
+                    }
+                    light.Flare(head,w*2.3f,tint);
+                    light.Flare(head,w*.87f,Color.white);
+                    if(guided && axis.sqrMagnitude>.5f)
+                    {
+                        var body=path.width;
+                        metal.Box(head,Quaternion.LookRotation(axis),new Vector3(body*.42f,body*.42f,body*2),Steel*2);
+                        if(path.family==3 && count>0)
+                        {
+                            var twin=right*w*.48f;
+                            for(int j=-1;j<=1;j+=2)
+                                light.Line(head+twin*j,head-axis*body*8+twin*j*1.6f,w*.34f,tint,1.3f);
+                        }
+                    }
+                    drawn++;
+                }
+                peak=Mathf.Max(peak,drawn);
+                if(drawn!=flights.Count) Debug.LogWarning($"Projectile coverage {drawn}/{flights.Count}");
+            }
+
             private void Draw(Fx e,int tick)
             {
                 float t = Mathf.Clamp01((tick-e.tick)/(float)e.life);
@@ -126,39 +188,6 @@ namespace FleetSurvival.Combat
                 float min=opt.quality==0 ? 3.6f : opt.quality==1 ? 5.4f : 6.4f;
                 switch(e.kind)
                 {
-                    case Kind.Trail:
-                        bool guided=e.family==2 || e.family==3;
-                        float falloff=Mathf.Sqrt(remaining)*(guided ? .96f : 1.12f);
-                        light.Line(e.from,p,w*falloff,tint,min*falloff,.94f);
-                        if (pressure==0 && opt.quality>0)
-                        {
-                            var halo = tint;
-                            halo.a*=.16f;
-                            light.Line(e.from,p,w*3*falloff,halo,min*3*falloff);
-                        }
-                        if (positions.TryGetValue(e.owner,out var head) && head==p)
-                        {
-                            light.Flare(p,w*(guided?4:3),e.color,min*2.35f);
-                            light.Flare(p,w*1.1f,Color.white,min*.81f);
-                            if (guided)
-                            {
-                                var axis=(p-e.from).normalized;
-                                if (axis.sqrMagnitude>.5f)
-                                {
-                                    var rot=Quaternion.LookRotation(axis);
-                                    if (e.family==3)
-                                    {
-                                        var twin=Vector3.Cross(axis,Eye-p).normalized*Mathf.Max(w*.65f,light.Pixel(p)*2);
-                                        for (int j=-1;j<=1;j+=2)
-                                            light.Line(p+twin*j,p-axis*w*8+twin*j*1.6f,w*.4f,tint,2);
-                                    }
-                                    metal.Box(p,rot,new Vector3(w*.42f,w*.42f,w*2),Steel*2);
-                                    light.Line(p,p-axis*w*2,w,tint,min);
-                                }
-                            }
-                            else if (e.family==0) light.Flare(p,w*4,new Color(.1f,.41f,1,.34f),min*3);
-                        }
-                        break;
                     case Kind.Beam:
                     case Kind.Intercept:
                     case Kind.Repair:
@@ -271,6 +300,7 @@ namespace FleetSurvival.Combat
                         }
                         Ship(e,tick);
                     }
+                    DrawLive();
                     foreach (var e in pool) Draw(e,tick);
                     light.End(); metal.End();
                 }
