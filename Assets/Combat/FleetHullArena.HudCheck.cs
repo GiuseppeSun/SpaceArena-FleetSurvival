@@ -136,23 +136,30 @@ namespace FleetSurvival.Combat
                 {
                     if (resumePath != null || File.Exists(profilePath) || ships.Count != 1 || Yard.Balance != 1000)
                         throw new InvalidOperationException("Expected clean start");
-                    if (Array.IndexOf(Environment.GetCommandLineArgs(), "-fs-extra") >= 0)
-                    {
-                        Expect(Yard.BuyRight(0) && Yard.BuyRight(0), "buy rights");
-                        Expect(Yard.Schedule(Yard.Plans.Single(), 3) != null, "order fighters");
-                        pilot.SetPaused(false);
-                        for (int tick = 0; tick < 6000 && Yard.LiveCount < 3; tick++) run.AdvanceStep();
-                        Debug.Log($"OPENING fighters={Yard.LiveCount} balance={Yard.Balance} step={run.Movement.StepNumber}");
-                        Expect(Yard.LiveCount == 3, "launch fighters");
-                    }
-                    preview = MakePreview();
-                    if (!CallPreview()) throw new InvalidOperationException("Wave call failed");
+                    var args = Environment.GetCommandLineArgs();
+                    string model = "weapon.b8.test." + args[Array.IndexOf(args, "-fs-clean-wave")+1];
+                    Expect(Yard.Research(model), "research");
+                    var item = Yard.Make(model);
+                    var plan = Yard.Plans.Single();
+                    var approved = Yard.Confirm(plan, new[] {outfitting.Positions(plan, item).First()}, p => outfitting.Preview(p) != null);
+                    long id = ships.Single().Motor.Snapshot.Id.Value;
+                    Expect(approved != null && Yard.Refit(id, approved, outfitting.Apply), "refit");
+                    TrackPlan(id, approved, false);
+                    Expect(Yard.BuyRight(0) && Yard.Schedule(approved, 2) != null, "order fighters");
                     pilot.SetPaused(false);
-                    for (int tick = 0; tick < 30000 && waves.Phase == P3RunPhase.Battle; tick++)
-                        run.AdvanceStep();
-                    Debug.Log($"CLEAN-WAVE step={run.Movement.StepNumber} kills={ledger.Kills} completed={waves.CompletedWaves} active={waves.Active} pending={waves.Pending} balance={Yard.Balance}");
-                    if (!SaveBeforeExit() || waves.CompletedWaves != 1 || ledger.Kills == 0)
-                        throw new InvalidOperationException("Clean fleet did not clear wave within 30000 steps");
+                    for (int tick = 0; tick < 6000 && Yard.LiveCount < 2; tick++) run.AdvanceStep();
+                    Debug.Log($"OPENING model={model} fighters={Yard.LiveCount} balance={Yard.Balance} step={run.Movement.StepNumber}");
+                    for (int wave = 1; wave <= WaveRules.FinalWave; wave++)
+                    {
+                        preview = MakePreview();
+                        if (!CallPreview()) throw new InvalidOperationException("Wave call failed");
+                        pilot.SetPaused(false);
+                        for (int tick = 0; tick < 18000 && waves.Phase == P3RunPhase.Battle; tick++)
+                            run.AdvanceStep();
+                        Debug.Log($"CLEAN-WAVE step={run.Movement.StepNumber} kills={ledger.Kills} completed={waves.CompletedWaves} active={waves.Active} pending={waves.Pending} balance={Yard.Balance}");
+                        if (!SaveBeforeExit() || waves.CompletedWaves != wave)
+                            throw new InvalidOperationException("Wave incomplete after 18000 steps");
+                    }
                 }
                 else if (Array.IndexOf(Environment.GetCommandLineArgs(), "-g1-fleet") >= 0)
                 {
