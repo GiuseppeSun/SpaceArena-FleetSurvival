@@ -66,7 +66,9 @@ namespace FleetSurvival.Combat
                 data.Unspent = Plan.Unspent;
                 data.Released = Plan.Entries.Count - waiting.Count;
                 data.Active = active.Keys.ToArray();
-                data.Entries = Plan.Entries.Select(e => new Enemy
+                // Keep the legacy released prefix even if a blocked ship was bypassed.
+                var pendingIds = new HashSet<int>(waiting.Select(e => e.Id));
+                data.Entries = Plan.Entries.Where(e => !pendingIds.Contains(e.Id)).Concat(waiting).Select(e => new Enemy
                 {
                     Id = e.Id, Direction = e.Direction, Key = e.Design.Key, Hull = e.Design.Hull,
                     FirstWave = e.Design.FirstWave, Version = e.Design.Rating.Version,
@@ -83,7 +85,7 @@ namespace FleetSurvival.Combat
                     old.Generator != generator || old.Seed != seed || old.Difficulty != difficulty))
                     throw new NotSupportedException("Incompatible run slot");
                 if (old?.Revision != expected || old != null && expected == null && !loadedFromSlot)
-                    throw new System.IO.IOException("Слот изменён в другой сессии");
+                    throw new System.IO.IOException("РЎР»РѕС‚ РёР·РјРµРЅС‘РЅ РІ РґСЂСѓРіРѕР№ СЃРµСЃСЃРёРё");
             });
         }
 

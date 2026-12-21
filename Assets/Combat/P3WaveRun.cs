@@ -52,10 +52,15 @@ namespace FleetSurvival.Combat
             if (Phase != P3RunPhase.Battle || workshop.Ended || paused ||
                 limit <= 0 || (Active > 0 && Active > threshold)) return 0;
             int launched = 0;
-            while (waiting.Count > 0 && Active < limit)
+            int attempts = waiting.Count;
+            while (attempts-- > 0 && Active < limit)
             {
                 var e = waiting.Peek();
-                if (!spawn(e)) break;
+                if (!spawn(e))
+                {
+                    waiting.Enqueue(waiting.Dequeue());
+                    continue;
+                }
                 active.Add(e.Id, e);
                 waiting.Dequeue();
                 launched++;

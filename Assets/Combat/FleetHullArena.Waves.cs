@@ -184,11 +184,23 @@ namespace FleetSurvival.Combat
         {
             var hull = SurvivalCatalog.Stock.FleetHulls.Ships[row.Design.Hull];
             var direction = Quaternion.Euler(0, row.Direction * 90, 0) * Vector3.forward;
-            var pos = direction * (2000 + row.Id * 55);
-            var pose = new ShipKinematics(pos, Quaternion.LookRotation(-direction), Vector3.zero, Vector3.zero);
             var input = enemyInputs[row.Design.Key];
-            if (!run.Movement.IsSpawnFree(pos, pose.Orientation, input.Ship.Motion, waveObstacles))
-                return false;
+            var rotation = Quaternion.LookRotation(-direction);
+            var pos = direction * (2000 + row.Id * 55);
+            if (!run.Movement.IsSpawnFree(pos, rotation, input.Ship.Motion, waveObstacles))
+            {
+                bool found = false;
+                foreach (var other in waves.Plan.Entries)
+                {
+                    if (other.Id == row.Id) continue;
+                    pos = direction * (2000 + other.Id * 55);
+                    if (!run.Movement.IsSpawnFree(pos, rotation, input.Ship.Motion, waveObstacles)) continue;
+                    found = true;
+                    break;
+                }
+                if (!found) return false;
+            }
+            var pose = new ShipKinematics(pos, rotation, Vector3.zero, Vector3.zero);
             var entry = SpawnDiagnosticHull(hull, pose, ShipSide.Enemy, input.Ship);
             var id = entry.Motor.Snapshot.Id;
             for (int i = 0; i < input.Guns.Count; i++)
