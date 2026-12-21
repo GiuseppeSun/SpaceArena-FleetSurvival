@@ -42,11 +42,14 @@ namespace FleetSurvival.Combat
             private Vector3 Eye => camera.transform.position;
             private static Vector3 V(double3 p) => (Vector3)(float3)p;
             private static readonly Color Fire = new(1,.26f,.038f), Shield = new(.04f,.6f,1);
-            private enum Kind { Beam, Flash, Shield, Spark, Blast, Wreck, Intercept, Repair }
+            private enum Kind { Scar, Afterglow, Field, Beam, Flash, Shield, Spark, Blast, Wreck, Intercept, Repair }
             private struct Fx
             {
                 internal Kind kind;
-                internal Vector3 from,to;
+                internal int calibre;
+                internal bool local;
+                internal Vector3 from,to,size;
+                internal Quaternion orientation;
                 internal Color color;
                 internal float width;
                 internal int tick,life,priority,family,frame;
@@ -58,7 +61,8 @@ namespace FleetSurvival.Combat
             private sealed class Trace
             {
                 internal readonly Vector3[] samples = new Vector3[51];
-                internal int latest, length, family, tail;
+                internal int latest, length, family, tail, calibre, detail;
+                internal Vector2 heading;
                 internal Color tint;
                 internal float width;
                 internal void Append(Vector3 p)
@@ -78,8 +82,10 @@ namespace FleetSurvival.Combat
                 if (tracks.Remove(id,out var trace)) spare.Push(trace);
             }
 
-            internal string Coverage => $"heads={drawn} peak={peak} missing={missing}";
-            private readonly Dictionary<long, int> beamSound = new();
+            internal string Coverage => $"heads={drawn} peak={peak} missing={missing} visible={submitted}/{visible} behind={behind} clipped={outside} " +
+                $"markers={markers}/{expectedMarkers} beams={rayCount}/{rayVisible} beamClipped={rayClipped} beamExpected={rayExpected} missingBeams={rayMissing}";
+            internal bool Covered => missing==0 && rayMissing==0 && visible==submitted && markers==expectedMarkers && rayCount+rayClipped==rayExpected;
+
             private int demand, rejected, replaced, pressure, high, low, added;
             private int Limit => data.limits[opt.quality] >> pressure;
             private int lastTick, cursor;
@@ -93,7 +99,8 @@ namespace FleetSurvival.Combat
                 Sound.Alert();
                 return Sound.Stolen>0 && Sound.HasHeavyVoice;
             }
-            internal string Metrics => $"FX {pool.Count}/{Limit} +{demand} -{rejected} ↺{replaced}";
+            internal string Metrics => $"FX {pool.Count}/{Limit} +{demand} -{rejected} ↺{replaced} " +
+                $"tracks={tracks.Count} lights={activeLamps} vertices={vertexCount} pressure={pressure}";
             internal string Mix => Sound == null ? "Audio —" :
                 $"♫ {Sound.Active}/{Sound.Limit} ↑{Sound.Peak} +{Sound.Merged} -{Sound.Dropped} ↺{Sound.Stolen}";
 
@@ -102,7 +109,7 @@ namespace FleetSurvival.Combat
                 arena = a; camera = a.view; data = m; opt = a.options; weapons = a.weaponRun;
                 lastTick = Tick;
                 var args=Environment.GetCommandLineArgs();
-                if (Array.IndexOf(args,"-g56-check")>=0)
+                if (Array.IndexOf(args,"-g56-check")>=0 || a.range || Array.IndexOf(args,"-mass-view")>=0)
                 {
                     if (Array.IndexOf(args,"-g56-tiny")>=0) data.limits=new[] { 24,24,24 };
                     if (Array.IndexOf(args,"-g56-low")>=0) { opt.quality=0; m.voices=16; }
@@ -111,12 +118,13 @@ namespace FleetSurvival.Combat
                 camera.farClipPlane = Mathf.Max(camera.farClipPlane,(float)weapons.Flights.ArenaRadius * 2.4f);
                 var glow = Resources.Load<Shader>("FleetGlow");
                 var steel = Resources.Load<Shader>("FleetMetal");
-                if (glow && steel && SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null)
+                if (glow && steel && Resources.Load<Shader>("FleetInk") && SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null)
                 {
                     light = new FleetCanvas(camera,a.transform,glow);
                     metal = new FleetCanvas(camera,a.transform,steel);
                     grid = new ArenaBoundaryView(a.transform,a.material,(float)weapons.Flights.ArenaRadius);
                     Stars();
+                    SetupOptics();
                 }
                 if (AudioSettings.outputSampleRate > 0 && !Application.isBatchMode)
                     Sound = new FleetSound(a.transform,camera,opt,m,m.voices);
@@ -127,6 +135,8 @@ namespace FleetSurvival.Combat
                     // Restore a stationary head on the pause frame without a launch sound.
                     Flight(shot,true);
                 }
+                SampleShields(true);
+                SyncRays(true);
                 weapons.FlightsAdvanced += Capture;
                 a.run.StepCompleted += CaptureLaunches;
                 weapons.FlightFinished += Hit;
@@ -151,19 +161,28 @@ namespace FleetSurvival.Combat
                 weapons.Modules.Interception -= Intercept;
                 weapons.Modules.RepairApplied -= Repair;
                 arena.run.Destroyed -= Death;
+                ReleaseOptics();
                 Sound?.Dispose(); grid?.Dispose(); light?.Dispose(); metal?.Dispose();
             }
 
             private void Add(Kind kind, Vector3 from, Vector3 to, Color color, float width, int life,
-                int calibre, int family = 0, long owner = 0)
+                int calibre, int family = 0, long owner = 0, Vector3 size=default, Quaternion orientation=default)
             {
                 demand++;
-                int priority = FleetMedia.Score(calibre,Vector3.Distance(Eye,to),kind == Kind.Wreck && calibre >= 2);
-                if (kind == Kind.Beam) priority += 90;
+                int priority = FleetMedia.Score(calibre,Vector3.Distance(Eye,kind==Kind.Wreck?from:to),kind == Kind.Wreck && calibre >= 2);
+                if (kind == Kind.Beam || kind==Kind.Blast) priority += 90;
                 if (kind == Kind.Flash || kind == Kind.Repair) priority -= 30;
                 if (added >= Limit && priority < 300) { rejected++; return; }
-                var e = new Fx { kind=kind, from=from, to=to, color=color, width=width, life=life,
+                var e = new Fx { kind=kind, size=size, orientation=orientation, calibre=calibre, from=from, to=to, color=color, width=width, life=life,
                     tick=Tick, priority=priority, family=family, frame=Time.frameCount, owner=owner };
+                if ((kind==Kind.Shield || kind==Kind.Spark) && targets.TryGetValue(owner,out var target))
+                {
+                    var pose=target.Motor.Snapshot.Kinematics;
+                    var inv=Quaternion.Inverse(pose.Orientation);
+                    e.local=true;
+                    e.to=inv*(to-pose.Position);
+                    e.from=e.to.sqrMagnitude>.0001f ? e.to.normalized : Vector3.up;
+                }
                 if (pool.Count < Limit) pool.Add(e);
                 else
                 {
@@ -188,7 +207,7 @@ namespace FleetSurvival.Combat
             private void Audio(int key, Vector3 p, int cal, long carrier = 0)
             {
                 if (Sound == null) return;
-                int score = FleetMedia.Score(cal,Vector3.Distance(Eye,p),key == 8);
+                int score = FleetMedia.Score(cal,Vector3.Distance(Eye,p),key==8 || key==19 || key==21);
                 if (arena.pilot?.InputActive == true && arena.pilot.SelectedCarrier.Value == carrier) score += 240;
                 Sound.Emit(key,p,score,cal);
             }
@@ -203,6 +222,8 @@ namespace FleetSurvival.Combat
             // Batteries launch after FlightsAdvanced. Capture their initial state before drawing.
             private void CaptureLaunches()
             {
+                SampleShields(false);
+                SyncRays(false);
                 var f=weapons.Flights;
                 for(int i=0;i<f.Count;i++)
                     if (!tracks.ContainsKey(f.At(i).Id.Value)) Flight(f.At(i));
@@ -238,7 +259,7 @@ namespace FleetSurvival.Combat
                 }
                 else return;
                 var color = data.Tint[family];
-                float width = data.widths[family]*(2+cal*1.6f);
+                float width = data.widths[family]*data.scale[cal];
                 int tail = data.tails[family];
                 if (data.Overrides.TryGetValue(model,out var style))
                 {
@@ -247,72 +268,76 @@ namespace FleetSurvival.Combat
                 }
                 var track = spare.Count==0 ? new Trace() : spare.Pop();
                 track.latest=track.length=0;
+                track.calibre=cal; track.detail=1; track.heading=Vector2.up;
                 track.tail=tail; track.family=family; track.width=width; track.tint=color;
                 tracks.Add(id,track);
                 if (!restored)
                 {
                     if ((start-p).sqrMagnitude>1e-8f) track.Append(start);
-                    Add(Kind.Flash,start,start,color,width*5,4,cal);
+                    var dir=shot.IsGuided ? V(shot.Guided.Launch.Direction) : V(shot.Ordinary.Launch.Direction);
+                    if (family==1) recoil[shot.Ordinary.Launch.WeaponInstance.Value]=Tick;
+                    Add(Kind.Flash,dir,start,color,width*3,4+cal*2,cal,family);
                     Audio(family,start,cal,shot.Source.Value);
                 }
                 track.Append(p);
-            }
-
-            private void Beam(P3BeamEvent b)
-            {
-                var p = V(b.Start); var q = V(b.End);
-                int c = (int)b.Calibre;
-                bool sustain = b.Mode == P3FireMode.Continuous;
-                var col = data.Tint[4];
-                float width = (sustain ? 3+2*c : 6+3*c)*data.widths[4];
-                if (!sustain) col=Color.Lerp(col,Color.white,.36f);
-                if (data.Overrides.TryGetValue(b.Model.Value,out var style))
-                {
-                    ColorUtility.TryParseHtmlString(style.color,out col);
-                    col.a=style.gain; width*=style.width;
-                }
-                Add(Kind.Beam,p,q,col,width,sustain ? 1 : 5,c,4,b.Barrel.Value);
-                if (!sustain || !beamSound.TryGetValue(b.Barrel.Value,out var last) || Tick-last >= 10)
-                {
-                    Audio(4,p,c,b.Source.Value);
-                    beamSound[b.Barrel.Value]=Tick;
-                }
-                if (b.HullLostHP > 0 && c >= 2)
-                    Add(Kind.Beam,q,q+Vector3.Cross(V(b.Normal),camera.transform.up).normalized*15,Fire,3,14,c);
-                Impact(q,b.ShieldLostF,b.HullLostHP,c,4,b.Target.Value);
             }
 
             private void Hit(P3FlightResult hit)
             {
                 var shot = hit.Flight.Shot;
                 Retire(shot.Id.Value);
+                if(shot.Style==ProjectileStyle.Cannon && hit.Flight.Reason==EndReason.Hit)
+                {
+                    int c=shot.Ordinary?.Launch.Calibre ?? 0;
+                    Add(Kind.Blast,Vector3.zero,V(shot.Position),Fire,14*data.scale[c],data.duration[c],c,1);
+                    Audio(7,V(shot.Position),c);
+                }
                 Impact(V(shot.Position),hit.ShieldLostF,hit.HullLostHP,shot.Ordinary?.Launch.Calibre ?? 0,
                     shot.Style == ProjectileStyle.Laser ? 0 : 1,hit.Flight.Target.Value);
             }
 
-            private void End(FlightEnd end) => Retire(end.Shot.Id.Value);
+            private void End(FlightEnd end)
+            {
+                long id=end.Shot.Id.Value;
+                if(tracks.TryGetValue(id,out var path))
+                {
+                    var next=V(end.Shot.Position);
+                    int n=path.length-1;
+                    for(int j=1;j<=Mathf.Min(n,6);j++)
+                    {
+                        var point=path.Back(n*j/Mathf.Min(n,6));
+                        Add(Kind.Afterglow,point,next,path.tint,path.width,18-j*2,path.calibre);
+                        next=point;
+                    }
+                }
+                Retire(id);
+            }
             private void Explosion(GuidedExplosion e)
             {
                 int cal = e.Ordnance.Launch.Calibre;
                 var p = V(e.Position);
-                Add(Kind.Blast,p,p,Fire,Mathf.Clamp(e.Radius,20,180),16+cal*4,cal);
-                Audio(7,p,cal);
+                blastFamily=e.Ordnance.Launch.Parameters.Family==GuidedFamily.Torpedo ? 3 : 2;
+                blastCal=cal;
+                Add(Kind.Blast,p,p,blastFamily==3?Shield:Fire,e.Radius,data.duration[cal]*2,cal,blastFamily);
+                Audio(blastFamily==3?19:7,p,cal);
             }
 
+            // B publishes the explosion immediately before its contiguous impact list.
+            private int blastFamily,blastCal;
             private void Splash(GuidedImpact hit) =>
-                Impact(V(hit.ClosestPoint),hit.ShieldLostF,hit.HullLostHP,1,2,hit.Target.Value);
+                Impact(V(hit.ClosestPoint),hit.ShieldLostF,hit.HullLostHP,blastCal,blastFamily,hit.Target.Value);
 
             private void Impact(Vector3 p, float shield, float hull, int cal, int family, long target)
             {
                 if (shield > 0)
                 {
-                    Add(Kind.Shield,p,p,Shield,12+Mathf.Min(80,Mathf.Sqrt(shield)),8,cal,family);
+                    Add(Kind.Shield,Vector3.up,p,Shield,10*data.scale[cal],data.duration[cal],cal,family,target);
                     Audio(5,p,cal,target);
                 }
-                if (hull > 0 || family==0 && cal>=2 && shield>0)
+                if (hull > 0)
                 {
-                    Add(Kind.Spark,p,p,family==0 ? data.Tint[0] : Fire,
-                        10+cal*7+Mathf.Min(65,Mathf.Sqrt(hull)),10,cal,family);
+                    Add(Kind.Spark,Vector3.up,p,family==0 ? data.Tint[0] : Fire,
+                        8*data.scale[cal],data.duration[cal]*(cal>=2?2:1),cal,family,target);
                     if (hull>0) Audio(6,p,cal,target);
                 }
             }
@@ -340,8 +365,8 @@ namespace FleetSurvival.Combat
                     var pose=d.After.Kinematics;
                     int c=(int)e.Hull.Class;
                     int size = c < 2 ? 0 : c < 4 ? 1 : c < 6 ? 2 : 3;
-                    Add(Kind.Wreck,pose.Position,pose.LinearVelocity,Fire,e.Hull.Flight.Size.magnitude*.55f,15+size*19,size,size);
-                    Audio(size >= 2 ? 8 : 7,pose.Position,size);
+                    Add(Kind.Wreck,pose.Position,pose.LinearVelocity,Fire,e.Hull.Flight.Size.magnitude*.55f,20+c*c*5,size,c,0,e.Hull.Flight.Size,pose.Orientation);
+                    Audio(size>=2?21:7,pose.Position,size);
                     break;
                 }
             }

@@ -8,10 +8,10 @@ namespace FleetSurvival.Combat
     {
         private readonly GameObject root;
         private readonly AudioSource[] channels;
-        private readonly AudioClip[] clips = new AudioClip[17];
-        private readonly bool[] generated = new bool[17];
+        private readonly AudioClip[] clips = new AudioClip[22];
+        private readonly bool[] generated = new bool[22];
         private readonly int[] rank, key, since;
-        private readonly float[] gain;
+        private readonly float[] gain, pitchBase;
         private readonly G1Options opt;
         private readonly Camera view;
         private int current = -1, song = -1;
@@ -36,7 +36,7 @@ namespace FleetSurvival.Combat
             if (!camera.GetComponent<AudioListener>() && !Object.FindFirstObjectByType<AudioListener>())
                 camera.gameObject.AddComponent<AudioListener>();
             channels = new AudioSource[count];
-            rank = new int[count]; key = new int[count]; since = new int[count]; gain = new float[count];
+            rank = new int[count]; key = new int[count]; since = new int[count]; gain = new float[count]; pitchBase=new float[count];
             for (int i = 0; i < count; i++)
             {
                 var node = new GameObject("Voice " + i);
@@ -50,7 +50,7 @@ namespace FleetSurvival.Combat
             }
             for (int i = 0; i < clips.Length; i++)
             {
-                string name = data.clips[i];
+                string name = i<data.clips.Length ? data.clips[i] : null;
                 if (!string.IsNullOrEmpty(name))
                 {
                     clips[i] = Resources.Load<AudioClip>(name);
@@ -65,9 +65,17 @@ namespace FleetSurvival.Combat
         // Original oscillator patches. Four looping progressions share no game RNG.
         private static AudioClip Synthesize(int id, int hz)
         {
+            var samples=Samples(id,hz);
+            var clip=AudioClip.Create("FS "+id,samples.Length,1,22050,false);
+            clip.SetData(samples,0);
+            return clip;
+        }
+
+        internal static float[] Samples(int id,int hz)
+        {
             const int rate = 22050;
-            bool music = id >= 13;
-            float seconds = music ? 8 : id switch { 8 => 1.65f, 7 => .9f, 12 => 1, 2 or 3 => .52f, _ => .24f };
+            bool music = id >= 13 && id<=16;
+            float seconds = music ? 8 : id switch { 19=>2.1f, 20=>1, 21=>1.9f, 17 or 18=>.57f, 1=>.51f, 0=>.38f, 8 => 1.65f, 7 => .9f, 12 => 1, 2 or 3 => .52f, _ => .24f };
             float[] samples = new float[(int)(rate * seconds)];
             var noise = new System.Random(87 + id);
             float low = 0;
@@ -90,24 +98,32 @@ namespace FleetSurvival.Combat
                     samples[i] = .34f * (pad + note + (id == 14 ? .6f*Wave(60*beat)*Mathf.Exp(-16*beat) : 0));
                     continue;
                 }
-                low += ((float)noise.NextDouble()*2-1-low) * (id >= 7 ? .09f : .42f);
+                float white=(float)noise.NextDouble()*2-1;
+                low+=(white-low)*(id>=7?.09f:.42f);
                 float body = Wave(hz*t*(1.4f-.58f*f));
                 float v = id switch
                 {
-                    0 or 4 => body*.7f + .2f*Wave(2*hz*t),
-                    1 or 6 => .45f*body + low,
-                    2 or 3 => .34f*Wave(hz*t*(1+f)) + low,
+                    0 => Wave(380*t+580*t*t)*Mathf.Min(1,f*7)+low*.44f,
+                    1 => .57f*body+low+Wave(1480*t)*Mathf.Exp(-75*Mathf.Abs(t-.094f)),
+                    2 => 1.55f*low+.34f*Wave(166*t+80*t*t),
+                    3 => .7f*body+.48f*Wave(48*t)+white*Mathf.Exp(-34*t),
+                    4 => .68f*Wave(hz*t*(2-.8f*f))+.24f*Wave(3*hz*t),
+                    6 => .45f*body+low,
+                    17 => .55f*Wave(510*t-400*t*t)+low,
+                    18 => .56f*Wave(340*t+790*t*t)+.21f*Wave(1370*t),
+                    19 => .66f*Wave(66*t-11*t*t)+low*1.6f+white*(Mathf.Exp(-40*t)+
+                        .48f*Mathf.Pow(Mathf.Abs(Wave(7*t)),30)),
+                    20 => .4f*Wave(780*t+.12f*Wave(9*t))+.23f*Wave(1562*t),
+                    21 => .43f*Wave(42*t+24*t*t)+low*(.44f+Mathf.Pow(Mathf.Abs(Wave(4*t)),12)) ,
                     5 => .5f*body + .32f*Wave(1.51f*hz*t),
                     7 or 8 => .55f*body + low*2,
                     12 => .6f*Wave(hz*t)+.18f*Wave(2*hz*t),
                     _ => .65f*Wave(hz*t)+.3f*Wave(1.5f*hz*t)
                 };
-                samples[i] = Mathf.Clamp(v,-1,1) * (id == 12 ? 1 :
+                samples[i] = Mathf.Clamp(v,-1,1) * (id==12 || id==20 ? 1 : id==21 ? Mathf.Sin(f*2.7f)*Mathf.Min(1,(1-f)*30) :
                     Mathf.Min(1,t*500) * Mathf.Exp(-5*f) * Mathf.Min(1,(1-f)*30));
             }
-            var clip = AudioClip.Create("FS " + id, samples.Length, 1, rate, false);
-            clip.SetData(samples,0);
-            return clip;
+            return samples;
             static float Wave(float cycles) => Mathf.Sin(2*Mathf.PI*cycles);
         }
 
@@ -117,8 +133,8 @@ namespace FleetSurvival.Combat
         private void Play(int i, int id, Vector3 pos, float level, float pitch)
         {
             var a = channels[i];
-            a.Stop(); a.clip = clips[id]; a.loop = i < 2 || id == 12;
-            a.pitch = pitch;
+            a.Stop(); a.clip = clips[id]; a.loop = i < 2 || id == 12 || id==20;
+            a.pitch = pitchBase[i] = pitch;
             a.transform.position = pos;
             gain[i] = level;
             a.volume = i < 2 ? 0 : level * (i < 4 ? opt.uiVolume : opt.battleVolume);
@@ -128,7 +144,7 @@ namespace FleetSurvival.Combat
 
         internal void Emit(int id, Vector3 pos, int score, int calibre = 0)
         {
-            if (opt.battleVolume <= 0) return;
+            if (opt.battleVolume <= 0 || held) return;
             int best = -1, lowest = int.MaxValue;
             for (int i = 4; i < Limit; i++)
             {
@@ -146,11 +162,12 @@ namespace FleetSurvival.Combat
             if (lowest >= 0) Stolen++;
             rank[best] = score;
             channels[best].priority = Mathf.Clamp(200-score/6,10,220);
-            Play(best,id,pos,Mathf.Min(.115f, (.065f+.018f*calibre)*Mathf.Sqrt(28f/(Limit-4))),1.12f-.115f*calibre);
+            Play(best,id,pos,Mathf.Min(.115f, (.065f+.018f*calibre)*Mathf.Sqrt(28f/(Limit-4))),1.12f-.115f*calibre+.012f*((Time.frameCount+best)%5-2));
         }
 
-        internal void Frame(bool pause, P3RunPhase phase, bool lost, Vector3? engine, float power, int size)
+        internal void Frame(bool pause, P3RunPhase phase, bool lost, Vector3? engine, float power, int size,Vector3? beam,float rate)
         {
+            if(phase==P3RunPhase.Finished) { engine=null; beam=null; }
             int theme = phase switch
             {
                 P3RunPhase.Battle => 14, P3RunPhase.VictoryChoice => 15,
@@ -177,7 +194,8 @@ namespace FleetSurvival.Combat
                 held = pause;
             }
             Active = 0;
-            int motor = -1;
+            int motor = -1,laser=-1;
+            float bus=0;
             for (int i = 0; i < Limit; i++)
             {
                 var a = channels[i];
@@ -187,15 +205,28 @@ namespace FleetSurvival.Combat
                     if (engine.HasValue)
                     {
                         a.transform.position = engine.Value;
-                        a.pitch = 1.2f - .09f * size + .48f * power;
+                        pitchBase[i] = 1.2f - .09f * size + .48f * power;
                         gain[i] = .028f + power * .028f;
                     }
                     else { a.Stop(); a.clip = null; }
                 }
-                if (i >= 4) a.volume = gain[i]*opt.battleVolume;
+                if(i>=4 && key[i]==20 && a.clip)
+                {
+                    laser=i;
+                    if(beam.HasValue) a.transform.position=beam.Value;
+                    else { a.Stop(); a.clip=null; }
+                }
+                if(i>=4 && a.isPlaying)
+                {
+                    a.pitch=pitchBase[i]*Mathf.Pow(rate,.23f);
+                    bus+=gain[i];
+                }
                 if (a.isPlaying) Active++;
             }
-            if (!pause && motor < 0 && engine.HasValue) Emit(12,engine.Value,1);
+            float mix=opt.battleVolume*Mathf.Min(1,.60f/Mathf.Max(.001f,bus));
+            for(int i=4;i<Limit;i++) channels[i].volume=gain[i]*mix;
+            if(!pause && motor<0 && engine.HasValue) Emit(12,engine.Value,160);
+            if(!pause && laser<0 && beam.HasValue) Emit(20,beam.Value,210);
             Peak = Mathf.Max(Peak,Active);
         }
 

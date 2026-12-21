@@ -620,7 +620,7 @@ namespace FleetSurvival.Ballistics
         internal (InstanceId Target, double3 End, double3 Normal, bool Blocked) TraceDirectRay(
             Body[] bodies, int count, InstanceId source, ShipSide side, ShotOrigin origin,
             double3 start, double3 direction, double range, Predicate<InstanceId> living,
-            ref long candidateCount, ref long exactCount)
+            ref long candidateCount, ref long exactCount, bool snapshotScan = false)
         {
             var end = start + direction * range;
             double distance = double.PositiveInfinity;
@@ -628,12 +628,13 @@ namespace FleetSurvival.Ballistics
             bool blocked = false;
             long raw = 0;
             // Very long segments use the bounded index scan to avoid crossing unoccupied space cell by cell.
-            int candidates = !useGrid ? count : range <= 128 * 4096
+            bool indexed = useGrid && !snapshotScan;
+            int candidates = !indexed ? count : range <= 128 * 4096
                 ? grid.Query(start, end, ref raw) : grid.QueryBounds(math.min(start, end), math.max(start, end), ref raw);
             candidateCount += candidates;
             for (int i = 0; i < candidates; i++)
             {
-                int index = useGrid ? grid.Candidates[i] : i;
+                int index = indexed ? grid.Candidates[i] : i;
                 ref readonly var body = ref bodies[index];
                 if (!body.IsOrientedBox || body.Id == source || !living(body.Id) ||
                     SkipsAlly(side, origin, body, ContactPolicy.Ordinary))

@@ -740,7 +740,7 @@ namespace FleetSurvival.Combat
             }
         }
 
-        private Mesh Silhouette(Vector3 size, FleetHullClass hullClass)
+        private static Vector2[] HullOutline(FleetHullClass hullClass)
         {
             // Different bow tapers retain the same X, Y and Z extents as the physical box.
             float bow = hullClass switch
@@ -760,11 +760,16 @@ namespace FleetSurvival.Combat
                 FleetHullClass.U => .07f, FleetHullClass.O => .23f, FleetHullClass.E => .44f, _ => .34f
             };
             float aftShoulder = broadside ? -0.33f : -0.25f;
-            var outline = new Vector2[]
+            return new Vector2[]
             {
                 new(-0.4f, -0.5f), new(-0.5f, aftShoulder), new(-0.5f, shoulder), new(-bow * 0.5f, 0.5f),
                 new(bow * 0.5f, 0.5f), new(0.5f, shoulder), new(0.5f, aftShoulder), new(0.4f, -0.5f)
             };
+        }
+
+        private Mesh Silhouette(Vector3 size, FleetHullClass hullClass)
+        {
+            var outline=HullOutline(hullClass);
             var vertices = new Vector3[16];
             var triangles = new List<int>();
             for (int i = 0; i < 8; i++)

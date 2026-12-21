@@ -186,6 +186,25 @@ namespace FleetSurvival.Combat
             nextBarrel = row.NextBarrel;
         }
 
+        internal P3InstalledWeapon ActiveBarrel(int slot) => FiringSlots[slot];
+        internal double ActionAt => nextActionStep;
+        internal ShotOrigin ActiveOrigin => actionOrigin;
+        internal P3BeamRay CurrentRay(in ShipKinematics pose,int slot)
+        {
+            var b=Barrel(pose,slot);
+            var gun=FiringSlots[slot];
+            var direction=b.Direction;
+            if(gun.Stats.SpreadDegrees!=0 && beamOffsets!=null)
+            {
+                Geometry(pose,out _,out var frame);
+                direction=BarrelFrame(frame)*(Vector3)(float3)beamOffsets[slot];
+            }
+            return new P3BeamRay(gun,(float3)b.Muzzle,math.normalize((double3)(float3)direction));
+        }
+
+        internal double FireAt => nextFireStep;
+        internal int ActionStart => startedStep;
+        internal int NextSlot => nextBarrel;
         internal bool HasAction => action != P3MountPhase.Ready;
         internal bool UsesPattern => representative?.Stats.Pattern.HasValue == true;
         internal bool IsBeamMount => representative?.Stats.Pattern?.IsBeam == true;

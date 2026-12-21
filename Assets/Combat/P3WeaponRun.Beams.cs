@@ -88,6 +88,19 @@ namespace FleetSurvival.Combat
             return (step, SpreadState, mounts.AsReadOnly());
         }
 
+        // A paused restore has no populated broad phase. Scan a private snapshot with B's ray query.
+        internal P3BeamEvent InspectBeam(P3Mount mount,in ShipSnapshot source,int slot)
+        {
+            var copy=Array.Empty<Body>();
+            int count=combat.WriteOrdinaryBodies(ref copy);
+            var ray=mount.CurrentRay(source.Kinematics,slot);
+            long candidates=0,exact=0;
+            var hit=Flights.TraceDirectRay(copy,count,source.Id,source.Side,mount.ActiveOrigin,
+                ray.Start,ray.Direction,ray.Weapon.Stats.RangeMetres,Living,ref candidates,ref exact,true);
+            return new P3BeamEvent(ray,source,mount.Definition.Id,mount.ActiveOrigin,P3FireMode.Continuous,
+                combat.Movement.StepNumber,0,0,0,0,hit,null);
+        }
+
         private bool HasBeamMount()
         {
             foreach (var battery in batteries)

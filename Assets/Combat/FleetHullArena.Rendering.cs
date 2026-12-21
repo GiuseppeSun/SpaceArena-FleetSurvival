@@ -61,10 +61,12 @@ namespace FleetSurvival.Combat
                 Vector3 Point(float x,float y,float z) => p+q*Vector3.Scale(size,new Vector3(x,y,z));
                 void Panel(float x,float y,float z,float w,float h,float l,Color tint) =>
                     metal.Box(Point(x,y,z),q,Vector3.Scale(size,new Vector3(w,h,l)),tint);
-                float thrust = entry.Motor.Command.Translation.magnitude;
+                var thrust=entry.Motor.FlightThrust/entry.Hull.Flight.ForwardAcceleration;
                 float unit = size.y;
                 float pixels = size.magnitude/Mathf.Max(.001f,light.Pixel(p));
                 if (pixels < 5) return;
+                if(ship.Resources.Shield>0 && ship.Stats.MaxShield>0 && pixels>16)
+                    Field(entry,1,.022f*ship.Resources.Shield/ship.Stats.MaxShield);
                 var armour = Color.Lerp(Steel,Colours[cls],.17f);
                 Panel(0,.52f,-.04f,.28f,.22f,.76f,armour);
                 Panel(0,.68f,-.18f,.18f,.14f,.22f,Steel*.6f);
@@ -73,9 +75,11 @@ namespace FleetSurvival.Combat
                 {
                     float x = i * .29f;
                     var nozzle=Point(x,0,-.52f);
-                    var exhaust=nozzle-q*Vector3.forward*unit*(.26f+thrust*1.45f);
-                    light.Flare(nozzle,unit*.4f,side,2);
-                    light.Line(nozzle,exhaust,unit*.21f,side,1);
+                    Jet(nozzle,q*Vector3.back,unit,Mathf.Clamp01(thrust.z),cls,tick);
+                    Jet(Point(x,0,.51f),q*Vector3.forward,unit*.67f,Mathf.Clamp01(-thrust.z),cls,tick);
+                    Jet(Point(.51f*i,0,0),q*Vector3.right*i,unit*.56f,Mathf.Clamp01(-thrust.x*i),cls,tick);
+                    Jet(Point(x,-Mathf.Sign(thrust.y)*.52f,0),q*Vector3.down*Mathf.Sign(thrust.y),
+                        unit*.56f,Mathf.Clamp01(Mathf.Abs(thrust.y)),cls,tick);
                     Panel(x,0,-.44f,.21f,.65f,.15f,Steel*.68f);
                     switch (entry.Hull.Class)
                     {
@@ -91,17 +95,8 @@ namespace FleetSurvival.Combat
                 }
                 if (pixels > 24)
                 {
-                    foreach (var m in entry.Battery.Mounts)
-                    for (int j=0;j<m.Definition.Barrels;j++)
-                    {
-                        var gun=m.At(j);
-                        if (gun == null) continue;
-                        var b=m.Barrel(pose,j);
-                        var width=Mathf.Max(.5f,unit*.029f)*(1+(int)gun.Model.Calibre*.38f);
-                        metal.Box((b.Breech+b.Muzzle)*.5f,Quaternion.LookRotation(b.Direction),
-                            new Vector3(width,width,(b.Muzzle-b.Breech).magnitude),Steel*.5f);
-                        light.Flare(b.Muzzle,width*.87f,data.Tint[(int)gun.Model.Family]);
-                    }
+                    var mounts=entry.Battery.Mounts;
+                    for(int i=0;i<mounts.Count;i++) Turret(entry,mounts[i],tick);
                 }
                 int level=FleetMedia.Damage(ship.Resources.Hull/ship.Stats.P3Resources.MaxHullHP);
                 for (int i=0;i<level;i++)
@@ -112,68 +107,6 @@ namespace FleetSurvival.Combat
                     if (level==3 && pressure==0 && opt.quality>0)
                         light.Flare(hot+Vector3.up*unit*(tick%35)/22,unit,new Color(.2f,.21f,.23f,.12f));
                 }
-            }
-
-            private void DrawLive()
-            {
-                var flights=weapons.Flights;
-                drawn=0;
-                for (int i=0;i<flights.Count;i++)
-                {
-                    var shot=flights.At(i);
-                    if (!tracks.TryGetValue(shot.Id.Value,out var path))
-                    {
-                        missing++;
-                        Flight(shot,true);
-                        if (!tracks.TryGetValue(shot.Id.Value,out path)) continue;
-                    }
-                    var head=V(shot.Position);
-                    var tint=path.tint;
-                    var px=light.Pixel(head);
-                    float w=Mathf.Max(path.width,px*(opt.quality==0 ? 3.5f : 4.7f));
-                    int count=path.length-1;
-                    bool guided=path.family==2 || path.family==3;
-                    int sections=guided ? Mathf.Min(6,count) : Mathf.Min(2,count);
-                    Vector3 axis=V(shot.Velocity).normalized;
-                    Vector3 right=Vector3.Cross(axis,Eye-head).normalized;
-                    Vector3 next=head, edge=right*w;
-                    float intensity=1;
-                    for (int j=1;j<=sections;j++)
-                    {
-                        int back=(count*j+sections-1)/sections;
-                        Vector3 point=path.Back(back);
-                        float remaining=1f-(float)back/path.tail;
-                        Vector3 side=Vector3.Cross(next-point,Eye-point).normalized;
-                        if(Vector3.Dot(side,edge)<0) side=-side;
-                        var startEdge=side*w*(.12f+.88f*remaining);
-                        var color=tint;
-                        color.a*=intensity;
-                        light.Ribbon(point,next,startEdge,edge,color,remaining/intensity);
-                        if(opt.quality>0)
-                        {
-                            color.a*=.13f;
-                            light.Ribbon(point,next,startEdge*2.7f,edge*2.7f,color,remaining/intensity);
-                        }
-                        intensity=remaining;
-                        next=point; edge=startEdge;
-                    }
-                    light.Flare(head,w*2.3f,tint);
-                    light.Flare(head,w*.87f,Color.white);
-                    if(guided && axis.sqrMagnitude>.5f)
-                    {
-                        var body=path.width;
-                        metal.Box(head,Quaternion.LookRotation(axis),new Vector3(body*.42f,body*.42f,body*2),Steel*2);
-                        if(path.family==3 && count>0)
-                        {
-                            var twin=right*w*.48f;
-                            for(int j=-1;j<=1;j+=2)
-                                light.Line(head+twin*j,head-axis*body*8+twin*j*1.6f,w*.34f,tint,1.3f);
-                        }
-                    }
-                    drawn++;
-                }
-                peak=Mathf.Max(peak,drawn);
-                if(drawn!=flights.Count) Debug.LogWarning($"Projectile coverage {drawn}/{flights.Count}");
             }
 
             private void Draw(Fx e,int tick)
@@ -189,6 +122,7 @@ namespace FleetSurvival.Combat
                 switch(e.kind)
                 {
                     case Kind.Beam:
+                        w*=e.calibre>=2 ? remaining : 1; min*=remaining; goto case Kind.Intercept;
                     case Kind.Intercept:
                     case Kind.Repair:
                         light.Line(e.from,p,w*(1+.17f*Mathf.Sin(tick*1.7f)),tint,min);
@@ -197,57 +131,31 @@ namespace FleetSurvival.Combat
                             var haze=tint;
                             haze.a*=.25f;
                             light.Line(e.from,p,w*4,haze,min*4);
-                            light.Line(e.from,p,w*.25f,Color.white,min*.25f);
+                            light.Line(e.from,p,w*.25f,Color.white*remaining,min*.25f);
                         }
                         light.Flare(e.from,w*5,tint,min*2);
                         light.Flare(p,w*3,tint,min);
                         break;
-                    case Kind.Flash:
-                        light.Flare(p,w,tint,12);
-                        light.Line(p-camera.transform.right*w,p+camera.transform.right*w,w*.055f,tint,1);
+                    case Kind.Scar:
+                        if(targets.TryGetValue(e.owner,out var victim))
+                        {
+                            var pose=victim.Motor.Snapshot.Kinematics;
+                            light.Line(pose.Position+pose.Orientation*e.from,pose.Position+pose.Orientation*p,
+                                w*remaining,tint,remaining);
+                        }
                         break;
+                    case Kind.Afterglow:
+                        light.Line(e.from,p,w*remaining,tint,0,.4f);
+                        break;
+                    case Kind.Field:
+                        if(targets.TryGetValue(e.owner,out var entry))
+                            Field(entry,e.family==0?1+t*.55f:1,remaining*(e.family==0?.12f:.32f));
+                        break;
+                    case Kind.Flash: Muzzle(e,t); break;
                     case Kind.Shield:
-                        light.Flare(p,w,tint,12);
-                        int n=opt.quality==0 ? 8 : 18;
-                        Vector3 ring = p+camera.transform.right*w*(.25f+t);
-                        for (int i=1;i<=n;i++)
-                        {
-                            float a=i*2*Mathf.PI/n;
-                            var next=p+(camera.transform.right*Mathf.Cos(a)+camera.transform.up*Mathf.Sin(a))*w*(.25f+t);
-                            light.Line(ring,next,w*.081f,tint,1);
-                            ring=next;
-                        }
-                        break;
-                    case Kind.Spark:
-                        light.Flare(p,w,tint,6);
-                        if (pressure>0) break;
-                        for (int i=0;i<4+opt.quality*3;i++)
-                        {
-                            var v=stars[(e.tick+i)%stars.Length]*w;
-                            light.Line(p+v*t,p+v*(t+.25f),w*.053f,tint,1);
-                        }
-                        break;
-                    case Kind.Wreck:
-                    case Kind.Blast:
-                        if (e.kind==Kind.Wreck) p=e.from+e.to*(tick-e.tick)*.02f;
-                        light.Flare(p,w*(.5f+2*t),tint,12);
-                        for(int i=0;i<=e.family*2;i++)
-                        {
-                            float age=t-i*.095f;
-                            if (age<0 || age>.46f) continue;
-                            var q=p+stars[(e.tick+i)%stars.Length]*w*.6f;
-                            light.Flare(q,w*(.2f+age*2),new Color(1,.64f,.16f,1-age*2),7);
-                        }
-                        if (pressure>0 || opt.quality==0) break;
-                        for(int i=0;i<8+e.family*4;i++)
-                        {
-                            var dir=stars[(e.tick+23+i)%stars.Length];
-                            var q=p+dir*w*t*2;
-                            light.Line(q-dir*w*.19f,q,w*.054f,tint,1);
-                            if(e.kind==Kind.Wreck && e.family>=2)
-                                metal.Box(q,Quaternion.Euler(t*240,i*20,t*110),new Vector3(1,.6f,2)*w*.05f*remaining,Steel);
-                        }
-                        break;
+                    case Kind.Spark: Contact(e,t); break;
+                    case Kind.Blast: Detonation(e,t); break;
+                    case Kind.Wreck: Wreck(e,t); break;
                 }
             }
 
@@ -257,6 +165,7 @@ namespace FleetSurvival.Combat
                 bool paused=arena.run.Movement.Paused;
                 if (arena.waves?.Phase==P3RunPhase.Finished)
                 {
+                    paused=false;
                     clock+=Time.unscaledDeltaTime*50;
                     tick+=(int)clock;
                 }
@@ -270,6 +179,8 @@ namespace FleetSurvival.Combat
                     for (int i=pool.Count-1;i>=0;i--)
                     {
                         var e=pool[i];
+                        if(e.kind==Kind.Wreck && e.calibre>=2 && lastTick<e.tick+e.life/2 && tick>=e.tick+e.life/2)
+                            Audio(8,e.from+e.to*(e.life*.01f),e.calibre);
                         if (tick-e.tick < e.life || e.frame==Time.frameCount && !paused) continue;
                         pool[i]=pool[pool.Count-1]; pool.RemoveAt(pool.Count-1);
                     }
@@ -285,26 +196,40 @@ namespace FleetSurvival.Combat
                 Vector3? engine=null;
                 float power=0;
                 int cls=0;
+                float nearest=float.MaxValue;
                 if (light!=null)
                 {
-                    light.Begin(); metal.Begin();
+                    light.Begin(); metal.Begin(); BeginOptics();
                     Sky();
                     foreach (var e in arena.ships)
                     {
-                        if (!e.View.isActiveAndEnabled || e.Marker) continue;
+                        if (!e.View.isActiveAndEnabled) continue;
                         bool selected=arena.pilot!=null && e.Motor.Snapshot.Id==arena.pilot.PilotedCarrier;
-                        if (selected && arena.pilot.Mode!=P3CameraMode.TacticalObserver)
+                        float level=Mathf.Clamp01(e.Motor.FlightThrust.magnitude/e.Hull.Flight.ForwardAcceleration);
+                        float d=selected?0:(Eye-e.View.Center).sqrMagnitude;
+                        if(level>.002f && d<nearest)
                         {
-                            engine=e.View.Center; power=e.Motor.Command.Translation.magnitude; cls=(int)e.Hull.Class;
-                            if (arena.pilot.Mode==P3CameraMode.ManualFirstPerson) continue;
+                            nearest=d;
+                            engine=e.View.Center; power=level; cls=(int)e.Hull.Class;
                         }
+                        if(e.Marker || selected && arena.pilot.Mode==P3CameraMode.ManualFirstPerson) continue;
                         Ship(e,tick);
                     }
-                    DrawLive();
+                    DrawLive(); DrawRays(tick);
                     foreach (var e in pool) Draw(e,tick);
-                    light.End(); metal.End();
+                    vertexCount=light.VertexCount+metal.VertexCount+ink.VertexCount+(warp?.VertexCount??0);
+                    light.End(); metal.End(); ink.End(); warp?.End();
                 }
-                Sound?.Frame(paused,arena.waves?.Phase ?? P3RunPhase.Battle,arena.waves?.Defeated ?? false,engine,power,cls);
+                Vector3? beam=null;
+                float distance=float.MaxValue;
+                foreach(var ray in rays.Values)
+                {
+                    float d=(ray.a-Eye).sqrMagnitude;
+                    if(!ray.continuous || d>=distance) continue;
+                    beam=ray.a;
+                    distance=d;
+                }
+                Sound?.Frame(paused,arena.waves?.Phase ?? P3RunPhase.Battle,arena.waves?.Defeated ?? false,engine,power,cls,beam,(float)arena.tempo.Rate);
             }
         }
     }

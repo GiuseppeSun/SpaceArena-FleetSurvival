@@ -17,7 +17,7 @@ namespace FleetSurvival.Combat
         private readonly List<Vector2> uv = new();
         private readonly List<int> indices = new();
         private readonly Camera camera;
-        private Vector3 eye, right, up;
+        private Vector3 eye, right, up, forward;
         private float pixel;
 
         internal FleetCanvas(Camera view, Transform parent, Shader shader)
@@ -38,6 +38,7 @@ namespace FleetSurvival.Combat
         {
             vertices.Clear(); colors.Clear(); uv.Clear(); indices.Clear();
             eye = camera.transform.position;
+            forward = camera.transform.forward;
             right = camera.transform.right;
             up = camera.transform.up;
             pixel = 2 * Mathf.Tan(camera.fieldOfView * Mathf.Deg2Rad * .5f) / Mathf.Max(1, camera.pixelHeight);
@@ -60,13 +61,14 @@ namespace FleetSurvival.Combat
             var first = tint;
             first.a *= fade;
             colors.Add(first); colors.Add(first); colors.Add(tint); colors.Add(tint);
-            uv.Add(new Vector2(-1,-end)); uv.Add(new Vector2(1,-end));
+            float start=end==2 ? 2 : -end;
+            uv.Add(new Vector2(-1,start)); uv.Add(new Vector2(1,start));
             uv.Add(new Vector2(1,end)); uv.Add(new Vector2(-1,end));
             indices.Add(n); indices.Add(n+1); indices.Add(n+2);
             indices.Add(n); indices.Add(n+2); indices.Add(n+3);
         }
 
-        internal float Pixel(Vector3 point) => (eye - point).magnitude * pixel;
+        internal float Pixel(Vector3 point) => camera.orthographic ? camera.orthographicSize * 2 / Mathf.Max(1,camera.pixelHeight) : Mathf.Max(camera.nearClipPlane,Vector3.Dot(point-eye,forward))*pixel;
 
         internal void Flare(Vector3 p, float radius, Color tint, float min = 0)
         {
@@ -78,7 +80,13 @@ namespace FleetSurvival.Combat
 
         internal void Line(Vector3 a, Vector3 b, float width, Color tint, float min = 0, float fade = 1)
         {
-            var axis = Vector3.Cross(b-a, eye-a).normalized * Mathf.Max(width, Pixel(b)*min);
+            var side=Vector3.Cross(b-a,camera.orthographic ? -forward : eye-a).normalized;
+            if(side.sqrMagnitude<.5f)
+            {
+                Flare(a,width,tint,min);
+                return;
+            }
+            var axis = side * Mathf.Max(width, Pixel(b)*min);
             Quad(a-axis,a+axis,b+axis,b-axis,tint,0,fade);
         }
 
@@ -86,6 +94,57 @@ namespace FleetSurvival.Combat
         internal void Ribbon(Vector3 p, Vector3 q, Vector3 a, Vector3 b, Color tint, float fade)
         {
             Quad(p-a,p+a,q+b,q-b,tint,0,fade);
+        }
+
+        internal void Face(Vector3 a, Vector3 b, Vector3 c, Color tint) => Quad(a,b,c,c,tint);
+
+        private static readonly Vector3[] Circle = MakeCircle();
+        private static Vector3[] MakeCircle()
+        {
+            var points = new Vector3[13];
+            for (int i=0;i<=12;i++)
+                points[i]=Quaternion.AngleAxis(i*30,Vector3.forward)*Vector3.right;
+            return points;
+        }
+
+        // Two parallel cross sections. Equal radii form a tube, zero closes a cap.
+        internal void Tube(Vector3 a, Vector3 b, Quaternion q, float r, float end, Color tint, int stride=1)
+        {
+            var u=q*Circle[0];
+            for (int i=stride;i<=12;i+=stride)
+            {
+                var v=q*Circle[i];
+                Quad(a+r*u,a+r*v,b+end*v,b+end*u,tint);
+                u=v;
+            }
+        }
+
+        internal void Shell(Vector3 p,Quaternion q,Vector3 radii,Color tint,int stride=1)
+        {
+            var x=q*Vector3.right*radii.x;
+            var y=q*Vector3.up*radii.y;
+            var z=q*Vector3.forward*radii.z;
+            Vector3 Point(int i,int j) => p+z*Circle[i].x+
+                (x*Circle[j].x+y*Circle[j].y)*Circle[i].y;
+            for(int i=0;i<6;i+=stride)
+            for(int j=0;j<12;j+=stride)
+                Quad(Point(i,j),Point(i,j+stride),Point(i+stride,j+stride),Point(i+stride,j),tint,2);
+        }
+
+        internal int VertexCount => vertices.Count;
+
+        internal void Hull(Vector3 p,Quaternion q,Vector3 size,Vector2[] outline,Color col)
+        {
+            var y=q*Vector3.up*(size.y*.5f);
+            Vector3 Point(Vector2 v) => p+q*new Vector3(v.x*size.x,0,v.y*size.z);
+            for(int i=0;i<outline.Length;i++)
+            {
+                var a=Point(outline[i]);
+                var b=Point(outline[(i+1)%outline.Length]);
+                Face(a+y,b+y,p+y,col);
+                Face(a-y,b-y,p-y,col*.68f);
+                Quad(a-y,b-y,b+y,a+y,col*.87f);
+            }
         }
 
         internal void Box(Vector3 p, Quaternion q, Vector3 size, Color tint)
