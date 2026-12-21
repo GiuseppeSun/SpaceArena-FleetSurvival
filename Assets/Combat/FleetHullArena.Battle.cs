@@ -216,17 +216,45 @@ namespace FleetSurvival.Combat
             SaveOptions();
         }
 
+        private readonly double[] sampledTicks = new double[1200];
+        private readonly bool sampleMass = Array.IndexOf(Environment.GetCommandLineArgs(), "-sample-mass") >= 0;
+        private int sampleIndex, sampledFrames, gcBase;
+        private long allocBase;
+        private double sampleStart;
+        private void SampleFrame()
+        {
+            if (sampledFrames++ == 0)
+            {
+                Application.runInBackground = true;
+                sampleStart = Time.realtimeSinceStartupAsDouble;
+                gcBase = GC.CollectionCount(0);
+                allocBase = GC.GetAllocatedBytesForCurrentThread();
+            }
+            pilot.SetFocus(true);
+            pilot.SetPaused(false);
+            double elapsed = Time.realtimeSinceStartupAsDouble - sampleStart;
+            if (elapsed < 24 && sampleIndex < sampledTicks.Length - 10) return;
+            var bytes = GC.GetAllocatedBytesForCurrentThread() - allocBase;
+            Debug.Log(FormattableString.Invariant($"MASS-SAMPLE seconds={elapsed:F3} fps={(sampledFrames-1)/elapsed:F3} tempo={sampleIndex*.02/elapsed:F3} frames={sampledFrames-1} ticks={sampleIndex} bytesThread={bytes} gc={GC.CollectionCount(0)-gcBase} ships={ships.Count} heap={GC.GetTotalMemory(false)}"));
+            File.WriteAllLines(Path.Combine(Path.GetDirectoryName(profilePath),"ticks.txt"),
+                System.Array.ConvertAll(sampledTicks,x=>x.ToString("R",System.Globalization.CultureInfo.InvariantCulture)));
+            Application.Quit(0);
+        }
+
         private void UpdateBattle()
         {
             if (checkingMedia) return;
-            if (demoLive) CheckMass();
+            if (demoLive) { CheckMass(); if (sampleMass) SampleFrame(); }
             ReadBattleInput();
             int steps = tempo.Budget(Time.unscaledDeltaTime, pilot.Paused);
             int start = run.Movement.StepNumber;
             tickTimer.Restart();
             for (int i = 0; i < steps && !pilot.Paused; i++)
             {
+                long stamp = sampleMass ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 run.AdvanceStep();
+                if (demoLive && sampleMass && sampleIndex < sampledTicks.Length)
+                    sampledTicks[sampleIndex++] = (System.Diagnostics.Stopwatch.GetTimestamp() - stamp) * 1000d / System.Diagnostics.Stopwatch.Frequency;
                 if (tickTimer.Elapsed.TotalMilliseconds >= 16 && i + 1 < steps)
                 {
                     tempo.Throttle();
