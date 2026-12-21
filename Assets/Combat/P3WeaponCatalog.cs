@@ -104,6 +104,7 @@ namespace FleetSurvival.Combat
         internal P3WeaponStats BaseStats { get; }
         internal P3WeaponFamily Family { get; }
         internal bool Diagnostic { get; }
+        internal bool SaveWhenActive { get; }
         internal P3WeaponMechanism Mechanism => BaseStats.Pattern?.IsBeam == true ? P3WeaponMechanism.Beam :
             BaseStats.Guided.HasValue ? P3WeaponMechanism.Guided : P3WeaponMechanism.Ordinary;
         internal P3TargetClasses Preferences => BaseStats.Guided?.Family switch
@@ -123,7 +124,7 @@ namespace FleetSurvival.Combat
         };
 
         internal P3WeaponModel(DefinitionId id, string name, InstallationCalibre calibre, P3WeaponStats stats,
-            P3WeaponFamily? family = null, bool diagnostic = true)
+            P3WeaponFamily? family = null, bool diagnostic = true, bool saveWhenActive = true)
         {
             if (!id.IsValid || string.IsNullOrWhiteSpace(name) || !KnownCalibre(calibre) || !stats.IsValid)
                 throw new ArgumentException("Invalid P3 weapon model.");
@@ -138,6 +139,7 @@ namespace FleetSurvival.Combat
                 _ => stats.Pattern?.IsBeam == true ? P3WeaponFamily.Beam : P3WeaponFamily.Energy
             });
             Diagnostic = diagnostic;
+            SaveWhenActive = stats.Guided.HasValue || saveWhenActive;
             if (!(Family switch
             {
                 P3WeaponFamily.Energy or P3WeaponFamily.Ballistic => Mechanism == P3WeaponMechanism.Ordinary,
@@ -165,7 +167,7 @@ namespace FleetSurvival.Combat
         [Serializable] private sealed class Model
         {
             public string id, name, calibre;
-            public bool diagnostic;
+            public bool diagnostic, saveWhenActive;
             public double shotCostMJ, roundsPerMinute;
             public float rangeMetres, speedMetresPerSecond, shieldDamageF, hullDamageHP, spreadDegrees;
         }
@@ -189,7 +191,7 @@ namespace FleetSurvival.Combat
                 Require(ResourceName, row.id, "stats", stats.IsValid && row.shieldDamageF > 0 && row.hullDamageHP > 0,
                     "expected strictly positive diagnostic stats in P3 units");
                 Require(ResourceName, row.id, "calibre", models[(int)calibre] == null, "duplicate calibre");
-                models[(int)calibre] = new P3WeaponModel(id, row.name, calibre, stats);
+                models[(int)calibre] = new P3WeaponModel(id, row.name, calibre, stats, saveWhenActive: row.saveWhenActive);
             }
             Require(ResourceName, "weapons", "calibre", Array.TrueForAll(models, model => model != null),
                 "expected one model per physical calibre");

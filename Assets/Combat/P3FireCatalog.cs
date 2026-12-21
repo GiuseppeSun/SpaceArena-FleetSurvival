@@ -16,7 +16,7 @@ namespace FleetSurvival.Combat
         [Serializable] private sealed class Model
         {
             public string id, name, family, calibre, mechanism, mode;
-            public bool diagnostic;
+            public bool diagnostic, saveWhenActive;
             public double costMJ, cooldownSeconds;
             public float rangeMetres, shieldDamageF, hullDamageHP, spreadDegrees;
             public Ordinary ordinary;
@@ -73,7 +73,7 @@ namespace FleetSurvival.Combat
                 var stats = new P3WeaponStats(row.costMJ, 0, row.rangeMetres, row.ordinary?.speedMps ?? 0,
                     row.shieldDamageF, row.hullDamageHP, row.spreadDegrees, pattern: pattern);
                 Field("stats", stats.IsValid, "invalid cost, range, speed, damage or spread");
-                var model = new P3WeaponModel(id, row.name, calibre, stats, family, row.diagnostic);
+                var model = new P3WeaponModel(id, row.name, calibre, stats, family, row.diagnostic, row.saveWhenActive);
                 Add(model);
                 additions.Add(model);
             }

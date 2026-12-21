@@ -180,6 +180,14 @@ namespace FleetSurvival.Combat
         private static bool SameNumber(double actual, double expected) =>
             Math.Abs(actual - expected) <= 1e-13 * Math.Max(1, Math.Abs(expected));
 
+        private static bool KeepFlight(ProjectileRun.SavedFlight flight)
+        {
+            if (flight.Guided) return true;
+            foreach (var model in SurvivalCatalog.Stock.P3Weapons.Models)
+                if (model.Id.Value == flight.Model) return model.SaveWhenActive;
+            return true; // Legacy and diagnostic launches.
+        }
+
         private string CaptureLiveBattle()
         {
             var active = ships.Where(s => s.Motor.Snapshot.Resources.LifeStatus == ShipLifeStatus.Alive);
@@ -192,7 +200,8 @@ namespace FleetSurvival.Combat
                 Setpoint = pilot?.Setpoint ?? 0, Tempo = tempo.Index,
                 Selected = selected < ships.Count ? ships[selected].Motor.Snapshot.Id.Value : 0,
                 CameraPosition = view.transform.position, CameraRotation = view.transform.rotation,
-                CameraSize = view.orthographicSize, Flights = weaponRun.Flights.CaptureActive(),
+                CameraSize = view.orthographicSize,
+                Flights = weaponRun.Flights.CaptureActive().Where(KeepFlight).ToArray(),
                 Stats = CaptureLedger(),
                 Formation = weaponRun.Ai.FleetGroups?.SaveLayout(),
                 Ships = active.Select(CaptureShip).ToArray()
