@@ -36,10 +36,10 @@ namespace FleetSurvival.Combat
                     modules.Add(m.Id.Value, m);
                 foreach (var item in restored.Inventory)
                     if (!(item.Module ? modules.ContainsKey(item.Model) : guns.ContainsKey(item.Model)))
-                        throw new System.Runtime.Serialization.SerializationException("Неизвестный предмет");
+                        throw new System.Runtime.Serialization.SerializationException("РќРµРёР·РІРµСЃС‚РЅС‹Р№ РїСЂРµРґРјРµС‚");
                 foreach (var plan in restored.Plans)
                     if (Preview(plan) == null)
-                        throw new System.Runtime.Serialization.SerializationException("Недопустимая компоновка");
+                        throw new System.Runtime.Serialization.SerializationException("РќРµРґРѕРїСѓСЃС‚РёРјР°СЏ РєРѕРјРїРѕРЅРѕРІРєР°");
                 return;
             }
             Workshop.Register(new Recipe(starter, false, 100, 100));

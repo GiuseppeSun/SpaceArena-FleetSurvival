@@ -256,7 +256,23 @@ namespace FleetSurvival.Combat
         private void LoadLiveBattle(string path)
         {
             if (progress.Active) throw new InvalidOperationException(T("ui64"));
-            var loaded = P3WaveRun.ReadRun(path, progress, WaveRules.Version);
+            bool publishing = false;
+            try
+            {
+                var loaded = P3WaveRun.ReadRun(path, progress, WaveRules.Version);
+                StageBattle(path, loaded, ref publishing);
+            }
+            catch (Exception ex) when (!publishing && (ex is SerializationException or FormatException or ArgumentException)
+                && File.Exists(path + ".bak"))
+            {
+                var backup = P3WaveRun.ReadRun(path + ".bak", progress, WaveRules.Version);
+                StageBattle(path, backup, ref publishing);
+                Debug.LogWarning("Восстановлен резервный снимок боя");
+            }
+        }
+
+        private void StageBattle(string path, P3WaveRun.Loaded loaded, ref bool publishing)
+        {
             if (string.IsNullOrEmpty(loaded?.LiveBattle))
                 throw new SerializationException(T("ui65"));
             if (loaded.Seed != WaveSeed ||
@@ -371,6 +387,7 @@ namespace FleetSurvival.Combat
                 throw;
             }
 
+            publishing = true;
             DisposePilot();
             DisposeWeapons();
             run.Dispose();
