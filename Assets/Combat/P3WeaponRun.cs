@@ -354,6 +354,7 @@ namespace FleetSurvival.Combat
         internal IReadOnlyList<P3Mount> Mounts { get; }
         internal long LoadoutRevision { get; private set; }
         internal InstanceId Source => motor.Snapshot.Id;
+        internal bool Destroyed => motor.Snapshot.Resources.LifeStatus == ShipLifeStatus.Destroyed;
         internal event Action<P3Volley> VolleyFired;
 
         internal P3Battery(ShipMotor motor, FleetHullClass? hullClass, IReadOnlyList<HullInstallation> definitions)
@@ -499,6 +500,7 @@ namespace FleetSurvival.Combat
             combat.Equipment = Equipment;
             combat.StepStarting += combat.CaptureOrdinaryStart;
             combat.OrdinaryFlightPhase += Advance;
+            combat.Destroyed += MarkLoss;
             combat.StepCompleted += PublishFinished;
         }
 
@@ -675,6 +677,9 @@ namespace FleetSurvival.Combat
             metrics.BlastTime += Clock.GetTimestamp() - start;
         }
 
+        private bool hasLosses;
+        private void MarkLoss(CombatDamage _) => hasLosses = true;
+
         private void PublishFinished()
         {
             foreach (var result in finished)
@@ -695,12 +700,18 @@ namespace FleetSurvival.Combat
             impacts.Clear();
             Modules.Publish();
             PublishWeaponEvents();
+            if (hasLosses)
+            {
+                batteries.RemoveAll(b => b.Destroyed);
+                hasLosses = false;
+            }
         }
 
         public void Dispose()
         {
             combat.StepStarting -= combat.CaptureOrdinaryStart;
             combat.OrdinaryFlightPhase -= Advance;
+            combat.Destroyed -= MarkLoss;
             combat.StepCompleted -= PublishFinished;
             Modules.Dispose();
             Equipment.Dispose();
