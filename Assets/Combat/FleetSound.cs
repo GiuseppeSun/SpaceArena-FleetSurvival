@@ -14,6 +14,15 @@ namespace FleetSurvival.Combat
         private readonly float[] gain, pitchBase;
         private readonly G1Options opt;
         private readonly Camera view;
+        private readonly AudioClip heavyGun, heavyPlasma;
+        private int variation;
+        private float Category(int id) => id switch
+        {
+            0 or 1 or 2 or 3 or 4 or 20 => opt.gunsVolume,
+            5 or 17 or 18 => opt.shieldVolume,
+            12 => opt.driveVolume,
+            _ => opt.impactVolume
+        };
         private int current = -1, song = -1;
         private bool held;
         internal int Peak, Active, Merged, Dropped, Stolen;
@@ -35,6 +44,8 @@ namespace FleetSurvival.Combat
             root.transform.SetParent(parent, false);
             if (!camera.GetComponent<AudioListener>() && !Object.FindFirstObjectByType<AudioListener>())
                 camera.gameObject.AddComponent<AudioListener>();
+            heavyGun = Resources.Load<AudioClip>("AlphaAudio/1XL");
+            heavyPlasma = Resources.Load<AudioClip>("AlphaAudio/0XL");
             channels = new AudioSource[count];
             rank = new int[count]; key = new int[count]; since = new int[count]; gain = new float[count]; pitchBase=new float[count];
             for (int i = 0; i < count; i++)
@@ -50,7 +61,7 @@ namespace FleetSurvival.Combat
             }
             for (int i = 0; i < clips.Length; i++)
             {
-                string name = i<data.clips.Length ? data.clips[i] : null;
+                string name = i is >= 13 and <= 16 ? data.clips[i] : "AlphaAudio/" + i;
                 if (!string.IsNullOrEmpty(name))
                 {
                     clips[i] = Resources.Load<AudioClip>(name);
@@ -130,21 +141,23 @@ namespace FleetSurvival.Combat
         internal void Signal(bool ok) => Play(ok ? 2 : 3, ok ? 10 : 11, Vector3.zero,.13f,1);
         internal void Alert() => Play(3,9,Vector3.zero,.17f,1);
 
-        private void Play(int i, int id, Vector3 pos, float level, float pitch)
+        private void Play(int i, int id, Vector3 pos, float level, float pitch, bool heavy = false)
         {
             var a = channels[i];
-            a.Stop(); a.clip = clips[id]; a.loop = i < 2 || id == 12 || id==20;
+            a.Stop();
+            a.clip = heavy && id==1 && heavyGun ? heavyGun : heavy && id==0 && heavyPlasma ? heavyPlasma : clips[id];
+            a.loop = i < 2 || id == 12 || id==20;
             a.pitch = pitchBase[i] = pitch;
             a.transform.position = pos;
             gain[i] = level;
-            a.volume = i < 2 ? 0 : level * (i < 4 ? opt.uiVolume : opt.battleVolume);
+            a.volume = i is 2 or 3 ? level * opt.uiVolume : 0;
             key[i] = id; since[i] = Time.frameCount;
             a.Play();
         }
 
         internal void Emit(int id, Vector3 pos, int score, int calibre = 0)
         {
-            if (opt.battleVolume <= 0 || held) return;
+            if (opt.battleVolume * Category(id) <= 0 || held) return;
             int best = -1, lowest = int.MaxValue;
             for (int i = 4; i < Limit; i++)
             {
@@ -162,7 +175,8 @@ namespace FleetSurvival.Combat
             if (lowest >= 0) Stolen++;
             rank[best] = score;
             channels[best].priority = Mathf.Clamp(200-score/6,10,220);
-            Play(best,id,pos,Mathf.Min(.115f, (.065f+.018f*calibre)*Mathf.Sqrt(28f/(Limit-4))),1.12f-.115f*calibre+.012f*((Time.frameCount+best)%5-2));
+            Play(best,id,pos,Mathf.Min(.115f, (.065f+.018f*calibre)*Mathf.Sqrt(28f/(Limit-4))),1.08f-.105f*calibre+.014f*((++variation*3)%7-3), calibre >= 3);
+
         }
 
         internal void Frame(bool pause, P3RunPhase phase, bool lost, Vector3? engine, float power, int size,Vector3? beam,float rate)
@@ -219,12 +233,12 @@ namespace FleetSurvival.Combat
                 if(i>=4 && a.isPlaying)
                 {
                     a.pitch=pitchBase[i]*Mathf.Pow(rate,.23f);
-                    bus+=gain[i];
+                    bus+=gain[i]*Category(key[i]);
                 }
                 if (a.isPlaying) Active++;
             }
-            float mix=opt.battleVolume*Mathf.Min(1,.60f/Mathf.Max(.001f,bus));
-            for(int i=4;i<Limit;i++) channels[i].volume=gain[i]*mix;
+            float mix=opt.battleVolume*Mathf.Min(1,.54f/Mathf.Max(.001f,bus));
+            for(int i=4;i<Limit;i++) channels[i].volume=gain[i]*mix*Category(key[i]);
             if(!pause && motor<0 && engine.HasValue) Emit(12,engine.Value,160);
             if(!pause && laser<0 && beam.HasValue) Emit(20,beam.Value,210);
             Peak = Mathf.Max(Peak,Active);

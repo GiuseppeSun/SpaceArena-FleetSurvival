@@ -26,11 +26,15 @@ namespace FleetSurvival.Combat
         private void StartRange()
         {
             range=true;
-            options=new G1Options { quality=2 };
+            var args = Environment.GetCommandLineArgs();
+            int profile = Array.IndexOf(args,"-fleet-profile-dir");
+            string folder = profile>=0 && profile+1<args.Length ? args[profile+1] : Application.persistentDataPath;
+            options=G1Options.Read(Path.Combine(folder,"hud.json"));
             catalog=new G1Catalog(Path.Combine(Application.streamingAssetsPath,"Languages"));
             rangeLabels=Enumerable.Range(0,7).Select(i=>T("range"+i)).ToArray();
             rangeTest=Array.IndexOf(Environment.GetCommandLineArgs(),"-range-check")>=0;
             RangePage(0);
+            StartReview(args);
         }
 
         private void RangePage(int page)
@@ -76,7 +80,7 @@ namespace FleetSurvival.Combat
             view.fieldOfView=46;
             FrameRange();
             run.Movement.Paused=page==Guns.Length;
-            Debug.Log("Range " + page+" "+fireMessage);
+            Debug.Log($"Range {page} paused={run.Movement.Paused}");
         }
 
         private void FrameRange()
@@ -91,17 +95,30 @@ namespace FleetSurvival.Combat
             view.transform.SetPositionAndRotation(target+direction*distance*rangeZoom,Quaternion.LookRotation(-direction));
         }
 
+        private void ComparePlasma()
+        {
+            bool heavy = ships[fireSource].Battery.Mounts[fireMount].At(0)?.Model.Calibre==InstallationCalibre.XL;
+            var variants = SurvivalCatalog.Stock.P3Weapons.Models.Where(m=>m.Family==P3WeaponFamily.Energy && m.Id.Value!=Guns[0]).ToArray();
+            rangeVariant = heavy ? 0 : Array.FindIndex(variants,m=>m.Calibre==InstallationCalibre.XL)+1;
+            RangePage(0);
+        }
+
         private void UpdateRange()
         {
             var key=Keyboard.current;
             if (key!=null)
             {
+                if(key.escapeKey.wasPressedThisFrame && launchMode==1) { RestartScene(0,false); return; }
                 if(key.spaceKey.wasPressedThisFrame) run.Movement.Paused=!run.Movement.Paused;
                 if(key.f2Key.wasPressedThisFrame) hidden=!hidden;
                 if(key.rKey.wasPressedThisFrame) RangePage(rangePage);
                 if(key.tabKey.wasPressedThisFrame) { rangeModel=(rangeModel+1)%7; RangePage(6); }
                 if(!rangeTest && rangePage<6)
                 {
+                    if(key.xKey.wasPressedThisFrame)
+                    {
+                        ComparePlasma();
+                    }
                     if(key.cKey.wasPressedThisFrame) { rangeVariant++; RangePage(rangePage); }
                     if(key.hKey.wasPressedThisFrame) { bareHull=!bareHull; RangePage(rangePage); }
                     if(key.fKey.wasPressedThisFrame) rangeFocus=(rangeFocus+1)%4;
@@ -189,14 +206,22 @@ namespace FleetSurvival.Combat
         private void DrawRange()
         {
             if (hidden) return;
-            float w=Mathf.Min(Screen.width-24,900);
-            int next=GUI.Toolbar(new Rect((Screen.width-w)/2,20,w,35),rangePage,rangeLabels);
+            Theme();
+            float scale = Mathf.Min(options.scale,Screen.width/1060f,Screen.height/460f);
+            var prior = GUI.matrix;
+            GUI.matrix = Matrix4x4.Scale(new Vector3(scale,scale,1));
+            const float w=1000;
+            float left=(Screen.width/scale-w)/2, bottom=Screen.height/scale;
+            if (launchMode==1 && GUI.Button(new Rect(12,65,136,32),"В меню   Esc")) RestartScene(0);
+            int next=GUI.Toolbar(new Rect(left,20,w,35),rangePage,rangeLabels);
             if(next!=rangePage) { rangeVariant=0; RangePage(next); }
             var label=rangePage==6 ? ships[rangeModel].Hull.Class.ToString() : rangeLabels[rangePage];
-            string tools=rangePage==6 ? "D · ☄     T · ⇆" :
-                $"C · {ships[fireSource].Battery.Mounts[fireMount].At(0)?.Model.Name}     H · {(bareHull?"HP":"F")}     F · {rangeFocus}";
-            GUI.Box(new Rect((Screen.width-w)/2,Screen.height-86,w,30),tools);
-            GUI.Box(new Rect((Screen.width-w)/2,Screen.height-53,w,32),label+"     ·     "+T("rangeHelp"));
+            string tools=rangePage==6 ? "D   Разрушение      T   Двигатель" :
+                $"C   Вариант    /    {EquipmentName(ships[fireSource].Battery.Mounts[fireMount].At(0).Model.Id.Value)}     ·     X   Плазма S / XL     ·     H   {(bareHull?"Корпус":"Щит")}     ·     F   Камера {rangeFocus+1}";
+            Fill(left,bottom-89,w,72,Ink);
+            Label(left+18,bottom-81,w-36,tools,Aqua,true);
+            Label(left+18,bottom-51,w-36,label+"     ·     "+T("rangeHelp"),Pale);
+            GUI.matrix = prior;
         }
     }
 }

@@ -12,6 +12,7 @@ namespace FleetSurvival.Combat
         private const int WaveSeed = 41;
         private static readonly P3WaveRules WaveRules = new(6, 3, 32, 200, 125, 150, .15m, 1.6m, 1.25m, 1.1m, 1.2m, 4);
         private P3WaveRun waves;
+        private P3Station station;
         private P3Progress progress;
         private string profilePath, runId;
         private bool savePending, snapshotPending, exitBlocked, discardOnExit;
@@ -55,6 +56,7 @@ namespace FleetSurvival.Combat
                 return;
             }
             waves = new P3WaveRun(Yard);
+            station = new P3Station(run, weaponRun, Yard);
             weaponRun.EnableAi(weaponRun.Ratings);
             weaponRun.EnableManeuvers(WaveSeed);
             foreach (var entry in ships) ConfigureWaveAi(entry);
@@ -62,7 +64,8 @@ namespace FleetSurvival.Combat
             Overview();
             runId = Guid.NewGuid().ToString("N");
             BindWaveRun();
-            if (verifyResume) StartCoroutine(VerifyLiveBattle());
+            if (Array.IndexOf(args, "-alpha-trial") >= 0 && profile >= 0) RunTrial(args);
+            else if (verifyResume) StartCoroutine(VerifyLiveBattle());
             else if (verify) StartCoroutine(VerifyWaves());
             else
             {
@@ -74,6 +77,10 @@ namespace FleetSurvival.Combat
         private void BindWaveRun()
         {
             run.Destroyed += RecordWaveLoss;
+            run.StepStarting += step =>
+            {
+                if ((step+1) % WeaponBattery.UpdateTicks == 0) station.Track(waveShips.Keys);
+            };
             run.StepCompleted += ResolveWaveStep;
         }
 
@@ -198,6 +205,23 @@ namespace FleetSurvival.Combat
                     found = true;
                     break;
                 }
+                // Keep the manifest direction. Probe a deterministic vertical stack outside
+                // the main lane, even for a single-entry wave with its only berth occupied.
+                for (int ring = 1; !found && ring <= 16; ring++)
+                {
+                    float lift = (ring + 1) / 2 * (hull.Flight.Size.y + 160);
+                    pos = direction * (2000 + row.Id * 55) + Vector3.up * (ring % 2 == 0 ? -lift : lift);
+                    found = run.Movement.IsSpawnFree(pos, rotation, input.Ship.Motion, waveObstacles);
+                }
+                // 16 candidates for at most 12 player hulls and two active enemies.
+                // With a 2.2 km maximum hull diagonal, a single blocker cannot
+                // obstruct two of these 4.6 km spaced entry points.
+                Vector3 side = Vector3.Cross(Vector3.up,direction);
+                for (int i=0; !found && i<16; i++)
+                {
+                    pos = 7600*direction + 4600*((i%4-1.5f)*side+(i/4-1.5f)*Vector3.up);
+                    found = run.Movement.IsSpawnFree(pos,rotation,input.Ship.Motion,waveObstacles);
+                }
                 if (!found) return false;
             }
             var pose = new ShipKinematics(pos, rotation, Vector3.zero, Vector3.zero);
@@ -247,6 +271,13 @@ namespace FleetSurvival.Combat
                 {
                     progress.RecordVictory(difficulty);
                     SaveProfile();
+                    if (options != null)
+                    {
+                        pilot.SetPaused(true);
+                        OpenPanel(false);
+                        page = 4;
+                        panelScroll = default;
+                    }
                 }
                 SaveSnapshot();
             }
@@ -395,13 +426,13 @@ namespace FleetSurvival.Combat
             if (waves.Defeated) GUILayout.Label(T("ui57"));
             if (!progress.Active && !progress.HasOpenSlot)
             {
-                if (GUILayout.Button(T("ui58", progress.EconomyLevel)))
+                if (ActionButton(T("ui58", progress.EconomyLevel)+"   /   5 очков",progress.EconomyLevel>=5 ? "Достигнут предел" : progress.Balance<5 ? "Нужно 5 очков" : null))
                 {
                     bool ok = progress.BuyEconomy();
                     Result(ok);
                     if (ok) SaveProfile();
                 }
-                if (GUILayout.Button(T("ui59", progress.IndustryLevel)))
+                if (ActionButton(T("ui59", progress.IndustryLevel),progress.IndustryLevel>=5 ? "Достигнут предел" : progress.Balance<8 ? "Нужно 8 очков" : null))
                 {
                     bool ok = progress.BuyIndustry();
                     Result(ok);

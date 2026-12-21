@@ -28,6 +28,8 @@ namespace FleetSurvival.Combat
             return true;
         }
 
+        internal decimal SpeedPrice => Price(10000, 2, SpeedLevel);
+        internal decimal LinePrice(int hull) => Price(Offers[hull].SecondLine, 1.5m, lines.Count(l => l.Hull == hull) - 1);
         internal bool Accelerate()
         {
             if (!Pay(Price(10000, 2, SpeedLevel))) return false;

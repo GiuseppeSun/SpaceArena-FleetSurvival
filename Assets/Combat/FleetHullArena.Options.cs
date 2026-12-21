@@ -7,7 +7,7 @@ namespace FleetSurvival.Combat
     {
         private void DrawSettings()
         {
-            var area = new Rect((Width - 670) / 2, 78, 670, Height - 92);
+            var area = new Rect((Width - 754) / 2, 42, 754, Mathf.Min(Height - 84,settingsSection==1?380:630));
             Fill(area.x, area.y, area.width, area.height, Ink);
             GUILayout.BeginArea(area, GUI.skin.box);
             GUILayout.BeginHorizontal();
@@ -27,9 +27,13 @@ namespace FleetSurvival.Combat
                 if (GUILayout.Button(T("cancel"), GUILayout.Width(120))) binding = conflict = -1;
                 GUILayout.EndHorizontal();
             }
+            int previousSection = settingsSection;
+            settingsSection = GUILayout.Toolbar(settingsSection,new[]{"Интерфейс и камера","Звук и графика","Клавиши"});
+            if (settingsSection != previousSection) { settingsScroll=default; binding=conflict=-1; }
             settingsScroll = GUILayout.BeginScrollView(settingsScroll);
             bool before = GUI.changed;
             GUI.changed = false;
+            if (settingsSection == 0) {
             GUILayout.Label(T("language"));
             var languages = catalog.Languages.OrderBy(s => s).ToArray();
             int index = System.Array.IndexOf(languages, options.language);
@@ -49,12 +53,20 @@ namespace FleetSurvival.Combat
             if (GUILayout.Button(T("palette", options.palette + 1))) { options.palette = (options.palette + 1) % 3; dirty = true; }
             if (GUILayout.Button(T("groups", options.groupColor + 1))) { options.groupColor = (options.groupColor + 1) % 3; dirty = true; }
             GUILayout.EndHorizontal();
-            GUILayout.Label(T("media"), titleStyle);
+            }
+            if (settingsSection == 1) {
+            Section(T("media"));
             options.quality = GUILayout.Toolbar(options.quality,new[] { T("low"), T("medium"), T("high") });
             Slider("combatVol",ref options.battleVolume,0,1);
+            Slider("gunsVol",ref options.gunsVolume,0,1);
+            Slider("impactVol",ref options.impactVolume,0,1);
+            Slider("shieldVol",ref options.shieldVolume,0,1);
+            Slider("driveVol",ref options.driveVolume,0,1);
             Slider("musicVol",ref options.musicVolume,0,1);
             Slider("uiVol",ref options.uiVolume,0,1);
-            GUILayout.Label(T("keys"), titleStyle);
+            }
+            if (settingsSection == 2) {
+            Section(T("keys"));
             for (int i = 0; i < options.keys.Length; i++)
             {
                 if (i % 2 == 0) GUILayout.BeginHorizontal();
@@ -65,6 +77,7 @@ namespace FleetSurvival.Combat
                     conflict = -1;
                 }
                 if (i % 2 == 1 || i == options.keys.Length - 1) GUILayout.EndHorizontal();
+            }
             }
             dirty |= GUI.changed;
             GUI.changed |= before;

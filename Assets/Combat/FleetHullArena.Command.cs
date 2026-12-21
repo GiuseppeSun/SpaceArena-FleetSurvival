@@ -26,7 +26,7 @@ namespace FleetSurvival.Combat
         private Entry Living(long id) => ships.Find(e => Number(e) == id &&
             e.Motor.Snapshot.Resources.LifeStatus == ShipLifeStatus.Alive);
         private bool FleetOpen => yardOpen && page == 1;
-        private Rect Deck => new(10, 112, page == 1 ? 410 : Mathf.Min(970, Width - 20), Height - 124);
+        private Rect Deck => new(page==1 ? 12 : (Width-1000)/2,112,page==1 ? 438 : 1000,Mathf.Min(Height-124,page switch {0 => 425, 3 => 480, 6 => 550, 7 => 610, 8 => 450, _ => 840}));
         private bool ShiftHeld => Keyboard.current?.shiftKey.isPressed == true;
         private bool CtrlHeld => Keyboard.current?.ctrlKey.isPressed == true;
 
@@ -34,6 +34,9 @@ namespace FleetSurvival.Combat
         {
             if (yardOpen && page == next) { ClosePanels(); return; }
             OpenPanel(false);
+            feedback = workshopMessage = "";
+            confirmEnd = false;
+            transaction = null;
             page = next;
             panelScroll = default;
             if (page == 1 && !division.IsValid && pilot.SelectedCarrier.IsValid)
@@ -43,37 +46,53 @@ namespace FleetSurvival.Combat
                 chosen.Add(pilot.SelectedCarrier.Value);
         }
 
+        private static readonly string[] Pages = { "Верфь","Флот","Мастерская","Склад","Сводка","Справка","База","Исследования","Профиль" };
         private void DrawNavigation()
         {
             if (settings || pilot.InputActive) return;
-            string[] tabs = { T("yard"), T("fleet"), T("presets"), T("stock"), T("stats"), T("codex") };
-            for (int i = 0; i < tabs.Length; i++)
-                if (Chip(10 + 126 * i, 73, 122, tabs[i], yardOpen && page == i)) SwitchDeck(i);
+            Fill(0,64,Width,43,Ink);
+            int[] order = {6,0,2,3,7,1,4,8,5};
+            float x=12;
+            foreach (int i in order)
+            {
+                if (demoLive && i != 1 && i != 5) continue;
+                float width = i==7 ? 129 : i==2 ? 110 : 84;
+                if (Chip(x,70,width,Pages[i],yardOpen && page==i)) SwitchDeck(i);
+                x+=width+3;
+            }
+            if (Chip(Width-204,70,100,"Настройки")) OpenPanel(true);
+            if (!demoLive && waves.Phase != P3RunPhase.Finished && Chip(Width-100,70,88,"В меню")) RestartScene(0);
         }
 
         private void DrawDeck()
         {
-            if (page == 0)
-            {
-                Fill(YardArea.x, YardArea.y, YardArea.width, YardArea.height, Ink);
-                DrawWorkshop();
-                return;
-            }
             if (page == 1) DrawTactics();
             Fill(Deck.x, Deck.y, Deck.width, Deck.height, Ink);
+            Fill(Deck.x,Deck.y,Deck.width,2,Aqua);
             GUILayout.BeginArea(Deck, GUI.skin.box);
             GUILayout.BeginHorizontal();
-            GUILayout.Label(feedback, GUILayout.ExpandWidth(true));
-            if (GUILayout.Button(T("command.1"), GUILayout.Width(86))) ClosePanels();
+            GUILayout.Label(Pages[page].ToUpperInvariant(),titleStyle,GUILayout.Width(page==1 ? 80:210),GUILayout.Height(30));
+            GUI.contentColor = Amber;
+            GUILayout.Label(string.IsNullOrEmpty(feedback) ? workshopMessage : feedback,GUILayout.ExpandWidth(true));
+            GUI.contentColor = Color.white;
+            if (GUILayout.Button("Закрыть",GUILayout.Width(90))) ClosePanels();
             GUILayout.EndHorizontal();
             panelScroll = GUILayout.BeginScrollView(panelScroll);
             switch (page)
             {
+                case 0: DrawYard(); break;
                 case 1: DrawRoster(); break;
                 case 2: DrawFitting(); break;
                 case 3: DrawInventory(); break;
                 case 4: DrawReport(); break;
                 case 5: DrawGuide(); break;
+                case 6: DrawBase(); break;
+                case 7: DrawCatalog(); break;
+                case 8:
+                    Section("Развитие между забегами");
+                    if (progress.Active || progress.HasOpenSlot) GUILayout.Label("Метаулучшения откроются после завершения забега.");
+                    DrawProfile();
+                    break;
             }
             GUILayout.EndScrollView();
             GUILayout.EndArea();
@@ -158,9 +177,9 @@ namespace FleetSurvival.Combat
             }
             GUILayout.BeginHorizontal();
             if (GUILayout.Button(T("command.26"))) SendOrder(P3OrderKind.AttackEnemies);
-            if (GUILayout.Button(T("command.27"))) SendOrder(P3OrderKind.AttackTarget);
-            if (GUILayout.Button(T("command.28"))) SendOrder(P3OrderKind.Follow);
-            if (GUILayout.Button(T("command.29"))) SendOrder(P3OrderKind.Protect);
+            if (ActionButton(T("command.27"),Living(targetId)?.Motor.Snapshot.Side != ShipSide.Enemy ? "Укажите противника на карте" : null)) SendOrder(P3OrderKind.AttackTarget);
+            if (ActionButton(T("command.28"),Living(targetId) == null ? "Укажите корабль на карте" : null)) SendOrder(P3OrderKind.Follow);
+            if (ActionButton(T("command.29"),Living(targetId)?.Motor.Snapshot.Side != ShipSide.Player ? "Укажите союзника на карте" : null)) SendOrder(P3OrderKind.Protect);
             GUILayout.EndHorizontal();
             GUILayout.BeginHorizontal();
             if (GUILayout.Button(T("command.30")))

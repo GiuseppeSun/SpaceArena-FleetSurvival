@@ -32,3 +32,8 @@ range5=Beam
 range6=Hulls
 rangeHelp=1–7 select    Tab hull    R replay    Space pause    Wheel zoom    F2 interface
 sectorEdge=Sector boundary
+
+gunsVol=Орудия и пуски   {0:P0}
+impactVol=Взрывы и попадания   {0:P0}
+shieldVol=Щиты   {0:P0}
+driveVol=Двигатели   {0:P0}

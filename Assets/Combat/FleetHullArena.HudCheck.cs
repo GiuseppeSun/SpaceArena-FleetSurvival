@@ -59,6 +59,11 @@ namespace FleetSurvival.Combat
                 Press(Key.F);
                 if (pilot.Mode != P3CameraMode.ShipFollow) throw new InvalidOperationException("Follow key");
                 Press(Key.Escape);
+                Press(Key.T);
+                if (!orbit || Vector3.Dot(view.transform.forward,-view.transform.position.normalized)<.9999f)
+                    throw new InvalidOperationException("Orbit key");
+                Press(Key.T);
+                if (orbit) throw new InvalidOperationException("Orbit exit");
                 Press(Key.F3);
                 Press(Key.F2);
                 Press(Key.M);
@@ -78,7 +83,7 @@ namespace FleetSurvival.Combat
                 Press(Key.P);
                 if (pilot.Paused || settings) throw new InvalidOperationException("Pause key");
                 Press(Key.P);
-                Debug.Log("G1 INPUT follow exit tech hide layer conflict capture rebind PASS");
+                Debug.Log("G1 INPUT follow exit orbit tech hide layer conflict capture rebind PASS");
             }
             finally { InputSystem.RemoveDevice(keyboard); }
         }
@@ -132,7 +137,64 @@ namespace FleetSurvival.Combat
                 if (!File.Exists(Path.Combine(Path.GetDirectoryName(profilePath), "G1-test-only")))
                     throw new InvalidOperationException("G1 requires a dedicated test profile");
                 pilot.SetFocus(true);
-                if (Array.IndexOf(Environment.GetCommandLineArgs(), "-fs-clean-wave") >= 0)
+                if (Array.IndexOf(Environment.GetCommandLineArgs(), "-alpha-restart") >= 0)
+                {
+                    if (resumePath == null)
+                    {
+                        var parts = editing.Parts.ToList();
+                        foreach (var key in new[]{"module.b9.test.reserve","module.b9.test.brace","module.b9.test.regenerator"})
+                        {
+                            if (!Yard.Research(key)) throw new InvalidOperationException(key);
+                            var item = Yard.Make(key);
+                            parts.Add(outfitting.Positions(editing,item).First(f => outfitting.Preview(editing with
+                                { Parts = parts.Append(f).ToArray() }) != null));
+                        }
+                        var equipped = Yard.Confirm(editing,parts,p=>outfitting.Preview(p)!=null);
+                        if (!Yard.Refit(Number(ships[0]),equipped,outfitting.Apply) ||
+                            !station.FitGun(1,Yard.Make("weapon.b8.test.beam.pulse").Id))
+                            throw new InvalidOperationException("Equip");
+                        preview = MakePreview();
+                        if (!CallPreview()) throw new InvalidOperationException("Call");
+                        pilot.SetPaused(false);
+                        run.QueueP3DiagnosticHit(ships[0].Motor.Snapshot.Id,6000,100);
+                        for (int i=0;i<10;i++) run.AdvanceStep();
+                        pilot.SetPaused(true);
+                    }
+                    else LoadLiveBattle(resumePath);
+                    var ship = ships[0].Motor.Snapshot;
+                    var state = weaponRun.Equipment.Read(ship.Id);
+                    if (ship.Resources.Hull>=1500 || ship.Resources.Shield>0 || ship.Stats.MaxShield<=3600 ||
+                        !state.Conditions.Values.Any(c=>c.Phase==P3ConditionPhase.Active) || station.StockIds[1]==0 ||
+                        Yard.Free(station.StockIds[1]) || station.Battery.Mounts[0].EquippedCount!=1 || !SaveBeforeExit())
+                        throw new InvalidOperationException("Damaged loadout");
+                    if (Array.IndexOf(Environment.GetCommandLineArgs(), "-alpha-backup") >= 0)
+                    {
+                        // Exercise the real slot publisher and two distinct revisions.
+                        var rejected = JsonUtility.FromJson<BattleSave>(CaptureLiveBattle());
+                        rejected.CameraSize = -1;
+                        waves.SaveRun(SnapshotPath,progress,runId,WaveSeed,difficulty,WaveRules.Version,
+                            JsonUtility.ToJson(rejected)).GetAwaiter().GetResult();
+                    }
+                    Debug.Log($"ALPHA-RESTORE hp={ship.Resources.Hull} shield={ship.Resources.Shield}/{ship.Stats.MaxShield} station={station.StockIds[1]} tick={run.Movement.StepNumber}");
+                }
+                else if (Array.IndexOf(Environment.GetCommandLineArgs(), "-alpha-blocked") >= 0)
+                {
+                    preview = MakePreview();
+                    foreach (var row in preview.Entries)
+                    {
+                        var dir = Quaternion.Euler(0,row.Direction*90,0)*Vector3.forward;
+                        run.Movement.AddObstacle(dir*(2000+row.Id*55),new Vector3(80,4000,80));
+                    }
+                    if (!CallPreview()) throw new InvalidOperationException("Blocked call");
+                    pilot.SetPaused(false);
+                    run.AdvanceStep();
+                    pilot.SetPaused(true);
+                    if (waves.Pending!=0 || waves.Active!=2 || ships.Count!=3 ||
+                        ships.Skip(1).Any(e=>e.Motor.Snapshot.Kinematics.Position.magnitude<7500))
+                        throw new InvalidOperationException("Blocked reinforcements");
+                    Debug.Log($"BLOCKED released={waves.Active} pending={waves.Pending}");
+                }
+                else if (Array.IndexOf(Environment.GetCommandLineArgs(), "-fs-clean-wave") >= 0)
                 {
                     if (resumePath != null || File.Exists(profilePath) || ships.Count != 1 || Yard.Balance != 1000)
                         throw new InvalidOperationException("Expected clean start");
@@ -160,6 +222,12 @@ namespace FleetSurvival.Combat
                     LoadLiveBattle(resumePath);
                     if (!pilot.Paused || pilot.InputActive || pilot.Trigger || pilot.VirtualStick != Vector2.zero)
                         throw new InvalidOperationException("Resume input");
+                    if (Array.IndexOf(Environment.GetCommandLineArgs(), "-alpha-migrate") >= 0)
+                    {
+                        if (ships.Count < 7 || !station.Id.IsValid || !SaveBeforeExit())
+                            throw new InvalidOperationException("Legacy save migration");
+                        Debug.Log($"MIGRATION ships={ships.Count} station={station.Id.Value}");
+                    }
                     Debug.Log($"G1 LOAD camera={pilot.Mode} tick={run.Movement.StepNumber}");
                     if (Array.IndexOf(Environment.GetCommandLineArgs(), "-check-restart") >= 0 &&
                         (pilot.Mode != P3CameraMode.ManualThirdPerson || options.language != "demo" ||

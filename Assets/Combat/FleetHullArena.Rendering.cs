@@ -34,7 +34,7 @@ namespace FleetSurvival.Combat
                         light.Flare(p,distance*.53f,new Color(.15f,.23f,.65f,.024f));
                 }
                 // The yard is represented by the existing strategic base at sector centre.
-                if (arena.outfitting == null) return;
+                if (arena.outfitting == null || arena.waves?.Defeated == true) return;
                 float damage = (float)(arena.Yard.Damage / arena.Yard.MaxHull);
                 metal.Box(Vector3.zero,Quaternion.identity,new Vector3(80,115,80),Steel);
                 for (int i=0;i<8;i++)
@@ -216,7 +216,7 @@ namespace FleetSurvival.Combat
                         Ship(e,tick);
                     }
                     DrawLive(); DrawRays(tick);
-                    foreach (var e in pool) Draw(e,tick);
+                    foreach (var e in pool) if (!arena.orbit || e.kind != Kind.Beam) Draw(e,tick);
                     vertexCount=light.VertexCount+metal.VertexCount+ink.VertexCount+(warp?.VertexCount??0);
                     light.End(); metal.End(); ink.End(); warp?.End();
                 }

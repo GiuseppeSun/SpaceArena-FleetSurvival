@@ -99,7 +99,7 @@ namespace FleetSurvival.Combat
         private readonly List<Probe> probes = new();
         private readonly Dictionary<int, FuseContacts> fuses = new();
         private readonly List<PathLeg> legs = new();
-        private readonly Dictionary<int, (int Start, int Count)> paths = new();
+        private readonly Dictionary<int, (int Start, int Count, Vector3 Min, Vector3 Max)> paths = new();
         private readonly Dictionary<InstanceId, int> active = new();
         private IReadOnlyList<P3NavigationHull> hulls;
         private IReadOnlyDictionary<InstanceId, int> hullIndices;
@@ -260,6 +260,8 @@ namespace FleetSurvival.Combat
             var direction = guided?.Direction ?? default;
             float tick = 0;
             int begin = legs.Count;
+            var lower = ToVector(shot.Position);
+            var upper = lower;
             bool steers = guided.HasValue && hullIndices.TryGetValue(guided.Value.Target, out _);
             var target = steers ? hulls[hullIndices[guided.Value.Target]].Pose : default;
             while (tick < Horizon && shot.Lifetime > 0)
@@ -282,12 +284,18 @@ namespace FleetSurvival.Combat
                 legs.Add(new PathLeg(shot, tick, length));
                 tick += length;
                 shot.Position += shot.Velocity * length;
+                var point = ToVector(shot.Position);
+                lower = Vector3.Min(lower,point);
+                upper = Vector3.Max(upper,point);
                 shot.Lifetime -= length;
                 path += speed * length;
                 if (length < interval || Horizon - tick < 1e-5f)
                     break;
             }
-            paths.Add(index, (begin, legs.Count - begin));
+            // Conservative bounds of the actual piecewise-linear prediction.
+            // Allow extra clearance for float rounding at the arena boundary.
+            var clearance = Vector3.one * .25f;
+            paths.Add(index, (begin, legs.Count - begin,lower-clearance,upper+clearance));
         }
 
         private float OtherFuse(int index, InstanceId own, ref P3ManeuverMetrics metrics)
@@ -309,11 +317,11 @@ namespace FleetSurvival.Combat
                 var pose = body.Pose;
                 var end = pose.Position + pose.LinearVelocity * Horizon;
                 float radius = body.Radius;
-                var pad = Vector3.one * radius;
+                var pad = Vector3.one * (radius + threat.Guided.Value.Launch.Parameters.ProximityRadius);
                 var min = Vector3.Min(pose.Position, end) - pad;
                 var max = Vector3.Max(pose.Position, end) + pad;
-                if (min.x > threat.Max.x || max.x < threat.Min.x || min.y > threat.Max.y || max.y < threat.Min.y ||
-                    min.z > threat.Max.z || max.z < threat.Min.z)
+                if (min.x > path.Max.x || max.x < path.Min.x || min.y > path.Max.y || max.y < path.Min.y ||
+                    min.z > path.Max.z || max.z < path.Min.z)
                     continue;
                 for (int i = path.Start; i < path.Start + path.Count; i++)
                 {
@@ -343,6 +351,9 @@ namespace FleetSurvival.Combat
             if (probes.Count == 0)
                 return primary;
             var plan = new P3ManeuverFlight.TravelPlan(own.Ship, intent);
+            plan.Bounds(Horizon,out var min,out var max);
+            min += own.Pose.Position;
+            max += own.Pose.Position;
             float radius = own.Radius;
             foreach (var probe in probes)
             {
@@ -351,6 +362,9 @@ namespace FleetSurvival.Combat
                 var parameters = hazard.Guided?.Launch.Parameters;
                 float direct = radius + (parameters?.ProximityRadius ?? 0f);
                 float splash = parameters.HasValue ? Mathf.Max(direct, radius + parameters.Value.BlastRadius) : direct;
+                if (min.x > path.Max.x + splash || max.x < path.Min.x - splash ||
+                    min.y > path.Max.y + splash || max.y < path.Min.y - splash ||
+                    min.z > path.Max.z + splash || max.z < path.Min.z - splash) continue;
                 for (int i = path.Start; i < path.Start + path.Count; i++)
                 {
                     var leg = legs[i];

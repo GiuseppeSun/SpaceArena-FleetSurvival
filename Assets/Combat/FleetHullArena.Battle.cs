@@ -15,7 +15,7 @@ namespace FleetSurvival.Combat
         private int binding = -1, conflict = -1;
         private string settingsFile;
         private readonly System.Diagnostics.Stopwatch tickTimer = new();
-        private bool Modal => settings || yardOpen || exitBlocked;
+        private bool Modal => menu || settings || yardOpen || exitBlocked;
         private string T(string key, params object[] args) =>
             (catalog ??= new G1Catalog(Path.Combine(Application.streamingAssetsPath, "Languages"))).Text(key, args);
 
@@ -30,7 +30,10 @@ namespace FleetSurvival.Combat
             ApplyOptions();
             pilot.SetPaused(true);
             Debug.Log($"G1 READY {options.language} scale={options.scale} pause={options[Helm.Pause]}");
-            if (resumePath != null && Array.IndexOf(Environment.GetCommandLineArgs(), "-mass-view") >= 0)
+            var args = Environment.GetCommandLineArgs();
+            if (launchMode == 2 || Array.IndexOf(args,"-alpha-mass") >= 0)
+                MassView(true);
+            else if (resumePath != null && Array.IndexOf(Environment.GetCommandLineArgs(), "-mass-view") >= 0)
                 MassView();
             else if (Array.IndexOf(Environment.GetCommandLineArgs(), "-fleet-g1-verify") >= 0)
                 StartCoroutine(VerifyHud());
@@ -39,6 +42,8 @@ namespace FleetSurvival.Combat
             else if (resumePath != null && Array.IndexOf(Environment.GetCommandLineArgs(), "-g56-check") >= 0 &&
                      File.Exists(Path.Combine(Path.GetDirectoryName(profilePath),"G1-test-only")))
                 StartCoroutine(CheckPresentation());
+            else ShowMenu();
+            StartReview(args);
         }
 
         private void ApplyOptions()
@@ -97,6 +102,8 @@ namespace FleetSurvival.Combat
 
         private void ClosePanels()
         {
+            bool home = returnMenu && settings;
+            returnMenu = false;
             if (settings)
             {
                 if (dirty) SaveOptions();
@@ -109,6 +116,7 @@ namespace FleetSurvival.Combat
             settings = yardOpen = false;
             waitingForRelease = true;
             GUIUtility.keyboardControl = 0;
+            if (home) ShowMenu();
         }
 
         private void OpenPanel(bool preferences)
@@ -149,7 +157,7 @@ namespace FleetSurvival.Combat
             {
                 if (Modal)
                 {
-                    if (page == 3 || page == 5) { pilot.SetInterfaceCapture(true); observer.enabled = false; return; }
+                    if (FleetOpen && keyboard.tKey.wasPressedThisFrame && Array.IndexOf(options.keys,Key.T)<0) ToggleOrbit();
                     if (FleetOpen && options.Press(Helm.Pause)) TogglePause();
                     if (options.Press(Helm.Overview) && planning) planning = false;
                     else if (options.Press(Helm.Overview) || options.Press(settings ? Helm.Options : Helm.Yard))
@@ -158,14 +166,14 @@ namespace FleetSurvival.Combat
                 else if (GUIUtility.keyboardControl == 0)
                 {
                     if (options.Press(Helm.Options)) OpenPanel(true);
-                    else if (options.Press(Helm.Yard)) OpenPanel(false);
+                    else if (!demoLive && options.Press(Helm.Yard)) OpenPanel(false);
                     else BattleKeys();
                 }
             }
             blocked |= Modal || waitingForRelease || GUIUtility.keyboardControl != 0;
             pilot.SetInterfaceCapture(blocked);
             SynchronizePilotInput();
-            observer.enabled = (!blocked || FleetOpen && pilot.Focused && !waitingForRelease) && !pilot.PilotedCarrier.IsValid;
+            observer.enabled = !orbit && (!blocked || FleetOpen && pilot.Focused && !waitingForRelease) && !pilot.PilotedCarrier.IsValid;
             if (blocked) return;
             if (pilot.InputActive)
             {
@@ -186,7 +194,12 @@ namespace FleetSurvival.Combat
             if (options.Press(Helm.Slower)) tempo.Index = Math.Max(0, tempo.Index - 1);
             if (options.Press(Helm.Faster)) tempo.Index = Math.Min(4, tempo.Index + 1);
             if (options.Press(Helm.Pause)) TogglePause();
-            if (options.Press(Helm.Overview)) ReturnToOverview();
+            if (options.Press(Helm.Overview))
+            {
+                if (orbit) ToggleOrbit();
+                else ReturnToOverview();
+            }
+            if (Keyboard.current.tKey.wasPressedThisFrame && Array.IndexOf(options.keys,Key.T)<0) ToggleOrbit();
             if (options.Press(Helm.View)) pilot.ToggleManualView();
             if (pilot.SelectedCarrier.IsValid && options.Press(Helm.Pilot))
                 TogglePilot(ships[selected]);
@@ -218,7 +231,7 @@ namespace FleetSurvival.Combat
 
         private void UpdateBattle()
         {
-            if (checkingMedia) return;
+            if (checkingMedia || menu) return;
             if (demoLive) CheckMass();
             ReadBattleInput();
             int steps = tempo.Budget(Time.unscaledDeltaTime, pilot.Paused);
@@ -226,7 +239,9 @@ namespace FleetSurvival.Combat
             tickTimer.Restart();
             for (int i = 0; i < steps && !pilot.Paused; i++)
             {
+                double startTick = sampling ? tickTimer.Elapsed.TotalMilliseconds : 0;
                 run.AdvanceStep();
+                if (sampling) samples.Add(tickTimer.Elapsed.TotalMilliseconds - startTick);
                 if (tickTimer.Elapsed.TotalMilliseconds >= 16 && i + 1 < steps)
                 {
                     tempo.Throttle();
@@ -244,6 +259,7 @@ namespace FleetSurvival.Combat
         private void LateUpdate()
         {
             if (options == null) return;
+            if (orbit) OrbitFrame();
             float focal = .5f * Screen.height / Mathf.Tan(view.fieldOfView * Mathf.Deg2Rad * .5f);
             foreach (var entry in ships)
             {

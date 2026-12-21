@@ -103,6 +103,9 @@ namespace FleetSurvival.Editor
         public static void BuildP3C4Memory() => BuildAt("FS-P3-C4-Memory", "Assets/Scenes/SurvivalArena.unity",
             "FS_P2_11_PLAYER", GetAcceptanceOutput(), BuildOptions.Development);
 
+        public static void BuildAlpha() => BuildAt("FS-ALPHA-01", "Assets/Scenes/SurvivalArena.unity",
+            "FS_ALPHA", GetAcceptanceOutput());
+
         public static void BuildP3C5() => BuildAt("FS-P3-C5", "Assets/Scenes/SurvivalArena.unity",
             "FS_P2_11_PLAYER", GetAcceptanceOutput());
 

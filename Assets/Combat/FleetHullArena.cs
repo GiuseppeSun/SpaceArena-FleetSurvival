@@ -78,13 +78,17 @@ namespace FleetSurvival.Combat
             if (P3ManeuverBenchmark.TryStart(this, args))
                 return;
             int d1 = Array.IndexOf(args, "-fleet-d1-demo");
-            if (Array.IndexOf(args, "-fleet-range") >= 0)
+            alphaGame = Array.IndexOf(args, "-fleet-e-demo") >= 0;
+#if FS_ALPHA
+            alphaGame |= Array.IndexOf(args, "-fleet-hulls") < 0;
+#endif
+            if (launchMode == 1 || Array.IndexOf(args, "-fleet-range") >= 0)
                 StartRange();
-            else if (Array.IndexOf(args, "-fleet-d-demo") >= 0 || Array.IndexOf(args, "-fleet-e-demo") >= 0)
+            else if (Array.IndexOf(args, "-fleet-d-demo") >= 0 || alphaGame)
             {
                 ResetFleet(workshopDemo: true);
                 StartWorkshop();
-                if (Array.IndexOf(args, "-fleet-e-demo") >= 0) StartWaveDemo();
+                if (alphaGame) StartWaveDemo();
                 if (Array.IndexOf(args, "-fleet-d-verify") >= 0) VerifyWorkshop();
             }
             else if (d1 >= 0)
@@ -833,6 +837,7 @@ namespace FleetSurvival.Combat
         private void OnDestroy()
         {
             Application.wantsToQuit -= SaveBeforeExit;
+            ReleaseTheme();
             CompleteSnapshot();
             DisposePilot();
             DisposeWeapons();

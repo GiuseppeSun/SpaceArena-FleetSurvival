@@ -14,6 +14,25 @@ namespace FleetSurvival.PlayMode.Tests
 {
     public sealed class P3FirePatternTests
     {
+        [Test]
+        public void AlphaRestoresPrepaidManualSalvoWithSamePilotAndNoSecondDebit()
+        {
+            using var original = new Battle("sequential",barrels:3,manual:true);
+            original.Fire();
+            var saved = original.Mount.CaptureForSave();
+            using var restored = new Battle("sequential",barrels:3,manual:true);
+            restored.Advance();
+            restored.Battery.Piloted = false;
+            restored.Mount.RestoreFromSave(saved,restored.Weapons.Equipment,
+                original.Combat.Movement.RunIds.LastReserved,new HashSet<long>(),_=>false,restored.Step);
+            restored.Battery.Piloted = true;
+            double before = restored.Energy;
+            restored.Advance(60);
+            Assert.AreEqual(2,restored.Volleys.Count);
+            Assert.IsTrue(restored.Volleys.All(v=>v.CostMJ==0 && v.Origin==ShotOrigin.Manual));
+            Assert.AreEqual(before,restored.Energy);
+        }
+
         private sealed class Battle : IDisposable
         {
             internal readonly CombatRun Combat = new();

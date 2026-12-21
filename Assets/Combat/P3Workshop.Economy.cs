@@ -17,11 +17,13 @@ namespace FleetSurvival.Combat
         internal decimal Damage { get; private set; }
         internal decimal Multiplier(int stat) => 1 + levels[stat] * Gains[stat];
 
+        internal decimal StationPrice(int stat) => Price(InitialCosts[stat], 1.5m, levels[stat]);
         internal bool Improve(int stat)
         {
             if ((uint)stat >= levels.Length || !Pay(Price(InitialCosts[stat], 1.5m, levels[stat]))) return false;
             if (stat == 0) Damage += BaseHull * Gains[0];
             levels[stat]++;
+            StationChanged?.Invoke();
             return true;
         }
 
@@ -38,6 +40,7 @@ namespace FleetSurvival.Combat
             decimal restored = Math.Min(Damage, hp);
             if (Active || restored <= 0 || !Pay(decimal.Ceiling(restored / 2000))) return false;
             Damage -= restored;
+            StationChanged?.Invoke();
             return true;
         }
 

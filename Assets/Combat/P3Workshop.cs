@@ -61,7 +61,9 @@ namespace FleetSurvival.Combat
         internal static decimal Refund(StockPart part) => decimal.Floor(part.Cost / 2) + decimal.Floor(part.Invested / 2);
         internal double LineSpeed => 1 + industryBonus + .5 * SpeedLevel;
         internal double RequiredWork(Plan plan, double ratio) => Math.Max(.02 * LineSpeed, Offers[plan.Hull].Seconds * ratio);
-        internal bool Free(long id) => !plans.Values.Any(p => p.Parts.Any(f => f.Item == id));
+        internal Action StationChanged;
+        internal long[] StationSlots = Array.Empty<long>();
+        internal bool Free(long id) => Array.IndexOf(StationSlots, id) < 0 && !plans.Values.Any(p => p.Parts.Any(f => f.Item == id));
 
         internal sealed class Line
         {

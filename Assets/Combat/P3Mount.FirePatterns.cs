@@ -176,7 +176,15 @@ namespace FleetSurvival.Combat
             actionSlots = (P3InstalledWeapon[])slots.Clone();
             actionCost = row.Cost;
             actionBarrelCount = row.BarrelCount;
-            cancellation = row.Origin == ShotOrigin.Manual ? P3ShotStatus.InvalidOrigin :
+            // A sequential salvo paid for all barrels on the first release. Resume its
+            // remaining barrels only, without restoring a trigger or debiting again.
+            bool paid = action == P3MountPhase.SequentialVolley;
+            if (paid && (representative.Stats.Pattern?.Sequence != P3BarrelSequence.Sequential ||
+                row.BarrelCount != EquippedCount || row.Performed < 1 || row.Performed >= EquippedCount ||
+                row.NextBarrel < 0 || slots[row.NextBarrel] == null ||
+                Array.FindAll(slots, x => x != null)[row.Performed] != slots[row.NextBarrel]))
+                throw new ArgumentException("Invalid prepaid salvo.");
+            cancellation = row.Origin == ShotOrigin.Manual && !paid ? P3ShotStatus.InvalidOrigin :
                 row.Cancellation < 0 ? null : (P3ShotStatus)row.Cancellation;
             beamSeconds = row.BeamSeconds;
             nextActionStep = row.ActionAt;

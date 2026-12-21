@@ -10,23 +10,27 @@ namespace FleetSurvival.Combat
     {
         private bool demoLive;
         private int salvos, batches, nextCheck;
-        private void MassView()
+        private void MassView(bool fresh = false)
         {
             discardOnExit = true;
-            LoadLiveBattle(resumePath);
+            if (!fresh) LoadLiveBattle(resumePath);
+            run.StepCompleted -= AdvanceWorkshop;
             run.StepCompleted -= ResolveWaveStep;
             run.Destroyed -= RecordWaveLoss;
-            hidden = true;
-            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-g56-low")<0) options.quality=2;
-            options.fov=65;
+            hidden = !fresh;
+            if (!fresh || Array.IndexOf(Environment.GetCommandLineArgs(),"-alpha-profile")>=0)
+            {
+                if(Array.IndexOf(Environment.GetCommandLineArgs(),"-g56-low")<0) options.quality=2;
+            }
+            if (!fresh) options.fov=65;
             ApplyOptions();
-            tempo.Index=1;
+            tempo.Index=fresh ? 2 : 1;
             var center=new Vector3(0,0,-440);
             var offset=new Vector3(450,3050,-2080);
             view.transform.SetPositionAndRotation(center+offset, Quaternion.LookRotation(-offset));
             observer.RebaseFollowPose();
-            AddSquad(23,ShipSide.Player);
-            AddSquad(28,ShipSide.Enemy);
+            AddSquad(30 - ships.Count(e => e.Motor.Snapshot.Side == ShipSide.Player),ShipSide.Player);
+            AddSquad(30 - ships.Count(e => e.Motor.Snapshot.Side == ShipSide.Enemy),ShipSide.Enemy);
             demoLive=true;
             pilot.SetFocus(true);
             pilot.SetPaused(false);

@@ -159,7 +159,8 @@ namespace FleetSurvival.Combat
             if (Time.unscaledTime < untilNotice && criticalNotice && key is "kill" or "built") return;
             criticalNotice = key is "lost" or "finished";
             if (criticalNotice) show?.Sound?.Alert();
-            notification = T(key) + "   ×" + ledger.History.Last().Count;
+            int repeat = ledger.History.Last().Count;
+            notification = repeat>1 ? T(key)+"   ×"+repeat : T(key);
             untilNotice = Time.unscaledTime + 4;
         }
 
@@ -173,7 +174,17 @@ namespace FleetSurvival.Combat
                 GUILayout.Label(progress.LastSummary);
                 return;
             }
+            Section(waves.Defeated ? "База уничтожена" : waves.Won ? "Победа" : "Результаты забега");
+            if (waves.Phase == P3RunPhase.VictoryChoice)
+                GUILayout.Label("Кампания пройдена. Завершите забег здесь или продолжите бой кнопкой в верхней панели.");
             GUILayout.Label(ReportText());
+            if (!demoLive && progress.Active &&
+                GUILayout.Button(confirmEnd ? "Подтвердить завершение забега" : "Завершить забег"))
+            {
+                if (confirmEnd) FinishWaveDemo();
+                else confirmEnd = true;
+            }
+            if (snapshotPending && GUILayout.Button(T("ui47"))) SaveSnapshot();
             if (savePending && GUILayout.Button(T("ui54"))) SaveProfile();
             GUILayout.Label(T("report.2"), titleStyle);
             bool combat = GUILayout.Toggle(!options.muteCombat, T("report.3"));
@@ -215,6 +226,9 @@ namespace FleetSurvival.Combat
 
         private void DrawGuide()
         {
+            Section("Тактический обзор");
+            GUILayout.Label("T — орбита базы. Вращение правой кнопкой мыши, масштаб колёсиком. Откройте «Флот», выделите союзников рамкой, укажите цель и отдайте приказ. Shift добавляет приказ в очередь.");
+            GUILayout.Label("Жёлтая точка — баллистика, зелёный крест — плазма, оранжевый треугольник — ракета, синий с точкой — торпеда, линия — лазер.");
             foreach (var topic in new[] { "flight", "commands", "plans", "industry", "rating", "campaign", "reward", "persistence" })
             {
                 GUILayout.Label(T("help." + topic), titleStyle);

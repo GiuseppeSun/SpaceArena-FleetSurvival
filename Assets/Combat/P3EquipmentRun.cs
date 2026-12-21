@@ -261,6 +261,29 @@ namespace FleetSurvival.Combat
                 ? P3EquipmentStats.Weapon(weapon.Model, mount.Definition.Kind, weapon.BaseStats, state.Grid.Permanent)
                 : weapon.BaseStats;
 
+        internal void RestoreTimers(InstanceId id, P3EquipmentPlacement part, int[] phases, long[] until)
+        {
+            var definitions = part.Model.Conditions;
+            if (phases?.Length != definitions.Count || until?.Length != definitions.Count ||
+                !combat.TryGetLivingP3Target(id, out var ship)) throw new ArgumentException("Condition snapshot");
+            var state = states[id];
+            var updated = state.Conditions.ToDictionary(p=>p.Key,p=>p.Value);
+            for (int i=0;i<definitions.Count;i++)
+            {
+                var def = definitions[i];
+                var phase = (P3ConditionPhase)phases[i];
+                if (!Enum.IsDefined(typeof(P3ConditionPhase),phase) || until[i] < 0 ||
+                    (phase == P3ConditionPhase.Ready ? until[i] != 0 :
+                    until[i] < WorkingTick || until[i] > WorkingTick +
+                        (phase == P3ConditionPhase.Active ? def.DurationTicks : def.CooldownTicks)))
+                    throw new ArgumentException("Condition time");
+                updated[(part.Id,def.Id)] = new P3ConditionState(phase,until[i]);
+            }
+            if (!TryPrepare(id,state.Hull,state.Version,state.Grid,state.Base,state.Permanent,updated,
+                    out var prepared,out var mounts,out var error)) throw new ArgumentException(error);
+            Commit(ship,prepared,mounts);
+        }
+
         internal void Tick()
         {
             foreach (long number in conditionalCarriers)
@@ -409,6 +432,7 @@ namespace FleetSurvival.Combat
         private void RemoveDestroyed(CombatDamage damage)
         {
             states.Remove(damage.After.Id);
+            weapons.Ratings.Invalidate(damage.After.Id);
             conditionalCarriers.Remove(damage.After.Id.Value);
         }
 

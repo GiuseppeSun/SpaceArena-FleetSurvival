@@ -74,6 +74,14 @@ namespace FleetSurvival.Combat
         internal event Action StepCompleted;
         internal event Action RunReset;
         internal int TrackedShipCount => ships.Count;
+
+        // Only the survival arena drops the per-ship record after publishing the kill.
+        // Flights carry their own immutable launch data, including the source ID.
+        internal void RetireLoss(InstanceId id)
+        {
+            if (ships.TryGetValue(id.Value, out var participant) && !participant.Alive &&
+                participant.UsesP3Resources && id != ProtectedBase) ships.Remove(id.Value);
+        }
         public event Action<CombatDamage> Damaged;
         public event Action<CombatDamage> Destroyed;
         public event Action<InstanceId, float, bool> EnergySpendResolved;

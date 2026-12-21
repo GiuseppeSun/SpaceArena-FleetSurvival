@@ -37,7 +37,7 @@ namespace FleetSurvival.Combat
             if (GUILayout.Button(T("fitting.5"))) Suggest(FitGoal.Motion);
             if (GUILayout.Button(T("fitting.6"))) Suggest(FitGoal.Balance);
             if (GUILayout.Button(T("fitting.7"))) EditPlan(editing);
-            if (GUILayout.Button(T("fitting.8")))
+            if (ActionButton(T("fitting.8"),Yard.Active ? "Примените черновик между волнами" : null))
             {
                 var saved = Yard.Confirm(editing, draft, p => outfitting.Preview(p) != null);
                 feedback = saved != null ? T("fitting.9") : T("fitting.10");
@@ -51,7 +51,7 @@ namespace FleetSurvival.Combat
             var part = ghost == null ? null : Yard.FindPart(ghost.Item);
             if (part != null)
             {
-                GUILayout.Label($"#{part.Id}   {part.Model}   R{part.Rarity} L{part.Level}");
+                GUILayout.Label($"#{part.Id}   {EquipmentName(part.Model)}   R{part.Rarity} L{part.Level}");
                 GUILayout.BeginHorizontal();
                 if (part.Module && GUILayout.Button(T("fitting.11", ghost.Rotation * 90)))
                     ghost = ghost with { Rotation = (ghost.Rotation + 1) % 4 };
@@ -110,10 +110,10 @@ namespace FleetSurvival.Combat
             }
             GUILayout.Label(T("fitting.17"));
             foreach (var f in draft)
-                if (GUILayout.Button($"#{f.Item}   {Yard.Part(f.Item).Model}")) ghost = f;
+                if (GUILayout.Button($"#{f.Item}   {EquipmentName(Yard.Part(f.Item).Model)}")) ghost = f;
             GUILayout.Label(T("fitting.18"));
             foreach (var item in Yard.Stock.Where(p => !draft.Any(f => f.Item == p.Id)))
-                if (GUILayout.Button($"#{item.Id}   {item.Model}   " + (item.Module ? "" : outfitting.Calibre(item).ToString())))
+                if (GUILayout.Button($"#{item.Id}   {EquipmentName(item.Model)}   " + (item.Module ? "" : outfitting.Calibre(item).ToString())))
                     ghost = new Fit(item.Id, item.Module ? -1 : 0);
             GUILayout.EndVertical();
             GUILayout.BeginVertical();
@@ -191,30 +191,86 @@ namespace FleetSurvival.Combat
                 if (GUILayout.Button(T("fitting.48"))) transaction = null;
                 GUILayout.EndHorizontal();
             }
-            foreach (var stack in Yard.Inventory.Where(p => Match(p.Model) || Match(p.Id.ToString()))
+            foreach (var stack in Yard.Inventory.Where(p => Match(p.Model) || Match(EquipmentName(p.Model)) || Match(p.Id.ToString()))
                 .GroupBy(p => (p.Model, p.Rarity, p.Level)).ToList())
             {
-                GUILayout.Label($"{stack.Key.Model}   R{stack.Key.Rarity} L{stack.Key.Level}   ×{stack.Count()}");
+                GUILayout.Label($"{EquipmentName(stack.Key.Model)}   R{stack.Key.Rarity} L{stack.Key.Level}   ×{stack.Count()}");
                 foreach (var p in stack)
                 {
                     bool marked = lots.Contains(p.Id);
                     bool toggle = GUILayout.Toggle(marked, T("detail.4", p.Id, p.Cost, p.Invested) +
-                        (Yard.Free(p.Id) ? T("fitting.49") : T("fitting.50")));
+                        (Yard.Free(p.Id) ? T("fitting.49") : station.StockIds.Contains(p.Id) ? "на базе" : T("fitting.50")));
                     if (toggle == marked) continue;
                     transaction = null;
                     if (toggle) lots.Add(p.Id); else lots.Remove(p.Id);
                 }
             }
-            GUILayout.Label(T("fitting.51"), titleStyle);
-            foreach (var model in outfitting.Catalog.Where(Match))
+            if (GUILayout.Button("Исследования и изготовление")) SwitchDeck(7);
+        }
+
+        private string EquipmentName(string model)
+        {
+            var module = SurvivalCatalog.Stock.EquipmentModules.Models.FirstOrDefault(x=>x.Id.Value==model);
+            if (module != null) return module.Name.Replace("B7 Test PD","ПРО").Replace("B7 Test Repair","Ремонтный комплекс");
+            return model switch
             {
-                var recipe = Yard.RecipeFor(model);
+                "weapon.b8.test.energy" => "Плазма",
+                "weapon.b8.test.ballistic" => "Корабельная пушка",
+                "weapon.b8.test.beam.pulse" => "Импульсный лазер",
+                "weapon.b8.test.beam.continuous" => "Непрерывный лазер",
+                "weapon.b8.test.beam.charged" => "Зарядный лазер",
+                "weapon.b8.test.burst" => "Орудие серийного огня",
+                "weapon.b8.test.sequential" => "Последовательный залп",
+                "weapon.b6.test.missile" => "Ракетная установка",
+                "weapon.b6.test.torpedo" => "Торпедный аппарат",
+                _ => model.Replace("weapon.b4.test.","Учебная установка ").ToUpperInvariant()
+            };
+        }
+
+        private void DrawCatalog()
+        {
+            catalogType = GUILayout.Toolbar(catalogType,new[]{"Оружие","Модули","ПРО и ремонт"});
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("Поиск", GUILayout.Width(90));
+            search = GUILayout.TextField(search,80);
+            if (GUILayout.Button("Сброс",GUILayout.Width(100))) search = "";
+            GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("Технология",titleStyle,GUILayout.Width(245),GUILayout.Height(32));
+            GUILayout.Label("Совместимость и характеристики",titleStyle,GUILayout.Height(32));
+            GUILayout.EndHorizontal();
+            foreach (var key in outfitting.Catalog)
+            {
+                var recipe = Yard.RecipeFor(key);
                 if (recipe == null) continue;
-                bool known = Yard.Known(model);
-                if (!GUILayout.Button(model + (known ? T("fitting.52", recipe.Cost) : T("fitting.53", recipe.Research)))) continue;
-                quote = model + (known ? T("fitting.54", recipe.Cost) : T("fitting.55", recipe.Research));
-                transaction = () => TradeResult(known ? Yard.Make(model) != null : Yard.Research(model));
-                panelScroll = default;
+                var module = SurvivalCatalog.Stock.EquipmentModules.Models.FirstOrDefault(m=>m.Id.Value==key);
+                if ((module == null ? 0 : module.Functional == null ? 1 : 2) != catalogType) continue;
+                string name = EquipmentName(key);
+                if ((name+" "+key).IndexOf(search,StringComparison.OrdinalIgnoreCase)<0) continue;
+                bool known = Yard.Known(key);
+                GUILayout.BeginHorizontal();
+                GUILayout.Label(name,GUILayout.Width(245));
+                if (module == null)
+                {
+                    var g = SurvivalCatalog.Stock.P3Weapons.Models.Single(m=>m.Id.Value==key);
+                    GUILayout.Label($"{g.Calibre}   /   Щит {g.BaseStats.ShieldDamageF:N0}   ·   Корпус {g.BaseStats.HullDamageHP:N0}   ·   {g.BaseStats.ShotCostMJ:0} МДж");
+                }
+                else
+                {
+                    string allowed = string.Join("  ",Enum.GetValues(typeof(FleetHullClass)).Cast<FleetHullClass>()
+                        .Where(c=>module.Allows((P3ModuleCarrier)c)));
+                    GUILayout.Label($"{module.Mask(0).Count} кл.    /    {allowed}");
+                }
+                decimal cost = known ? recipe.Cost : recipe.Research;
+                string reason = !known && recipe.Parent != null && !Yard.Known(recipe.Parent)
+                    ? "Сначала изучите "+EquipmentName(recipe.Parent) : CostReason(cost);
+                if (ActionButton((known ? "Изготовить" : "Изучить")+$"    {cost:N0} МЛ",reason,GUILayout.Width(195)))
+                {
+                    bool ok = known ? Yard.Make(key) != null : Yard.Research(key);
+                    feedback = ok ? (known ? "На складе  /  " : "Изучено  /  ") + name : T("ui2");
+                    show?.Sound?.Signal(ok);
+                }
+                GUILayout.EndHorizontal();
             }
         }
 
@@ -229,6 +285,12 @@ namespace FleetSurvival.Combat
                 action == 1 && (items.Length != 3 || !items[0].Module || items[0].Rarity >= 4 ||
                     items.Any(p => p.Model != items[0].Model || p.Rarity != items[0].Rarity)))
             { feedback = T("fitting.58"); return; }
+            if (action is 0 or 1 && !SurvivalCatalog.Stock.EquipmentModules.Models
+                .Single(m=>m.Id.Value==items[0].Model).Permanent.Any(e=>e.Value>0))
+            {
+                feedback="У модуля нет постоянных бонусов для усиления";
+                return;
+            }
             quote = string.Join(", ", items.Select(p => "#" + p.Id)) + "   " +
                 (action == 0 ? T("fitting.59", Yard.UpgradeQuote(items[0])) : action == 1 ?
                 T("fitting.60", items[0].Rarity + 1, items.Max(p => p.Level)) : T("fitting.61", items.Sum(P3Workshop.Refund)));

@@ -33,7 +33,7 @@ namespace FleetSurvival.Combat
                     float px=light.Pixel(p);
                     path.detail=FleetMedia.Detail(path.width/px,path.detail,data.lod[0],data.lod[1]);
                     int before=ink.VertexCount+light.VertexCount+metal.VertexCount;
-                    if(path.detail==0)
+                    if(arena.orbit)
                     {
                         if(inView)
                         {

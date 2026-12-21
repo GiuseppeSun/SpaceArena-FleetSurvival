@@ -86,6 +86,14 @@ namespace FleetSurvival.Combat
                 duration = coasting ? 0 : speedChange / acceleration;
             }
 
+            // Each displacement is a positive combination of initial and final
+            // velocity with weights summing to elapsed time, including braking.
+            internal void Bounds(float horizon, out Vector3 min, out Vector3 max)
+            {
+                min = Vector3.Min(Vector3.zero,Vector3.Min(velocity,goal)) * horizon;
+                max = Vector3.Max(Vector3.zero,Vector3.Max(velocity,goal)) * horizon;
+            }
+
             internal Vector3 At(float seconds)
             {
                 if (coasting)

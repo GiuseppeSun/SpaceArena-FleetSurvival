@@ -27,11 +27,13 @@ namespace FleetSurvival.Combat
             private void SyncRays(bool restoring)
             {
                 emitting.Clear();
-                foreach(var e in arena.ships)
+                foreach(var e in arena.ships) Scan(e.Motor.Snapshot,e.Battery);
+                if (arena.station != null) Scan(arena.station.Motor.Snapshot,arena.station.Battery);
+
+                void Scan(ShipSnapshot s,P3Battery battery)
                 {
-                    var s=e.Motor.Snapshot;
-                    if(e.Battery==null || s.Resources.LifeStatus!=ShipLifeStatus.Alive) continue;
-                    var mounts=e.Battery.Mounts;
+                    if(battery==null || s.Resources.LifeStatus!=ShipLifeStatus.Alive) return;
+                    var mounts=battery.Mounts;
                     for(int index=0;index<mounts.Count;index++)
                     {
                         var m=mounts[index];
@@ -125,7 +127,7 @@ namespace FleetSurvival.Combat
                     rayDetail.TryGetValue(pair.Key,out var last);
                     int detail=FleetMedia.Detail(r.width/light.Pixel((a+b)*.5f),last,data.lod[0],data.lod[1]);
                     rayDetail[pair.Key]=detail;
-                    bool far=detail==0;
+                    bool far=arena.orbit;
                     if(far) ink.Line(a,b,min*light.Pixel(b),new Color(1,.035f,.19f),min);
                     else
                     {

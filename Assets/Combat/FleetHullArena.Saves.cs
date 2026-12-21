@@ -25,6 +25,7 @@ namespace FleetSurvival.Combat
             public Quaternion CameraRotation;
             public float CameraSize;
             public SavedShip[] Ships;
+            public P3Station.Save Station;
             public P3FleetGroups.Layout Formation;
             public Ledger Stats;
             public ProjectileRun.SavedFlight[] Flights;
@@ -56,6 +57,8 @@ namespace FleetSurvival.Combat
             public int Rotation;
             public double Scale;
             public P3FunctionalModules.Timer Timer;
+            public int[] Phases;
+            public long[] Until;
         }
 
         private string resumePath, pendingLoad;
@@ -204,6 +207,7 @@ namespace FleetSurvival.Combat
                 Flights = weaponRun.Flights.CaptureActive().Where(KeepFlight).ToArray(),
                 Stats = CaptureLedger(),
                 Formation = weaponRun.Ai.FleetGroups?.SaveLayout(),
+                Station = station.Capture(),
                 Ships = active.Select(CaptureShip).ToArray()
             });
         }
@@ -213,6 +217,7 @@ namespace FleetSurvival.Combat
             var ship = entry.Motor.Snapshot;
             var pose = ship.Kinematics;
             var motion = weaponRun.Maneuvers.CaptureForSave(ship.Id);
+            var equipment = weaponRun.Equipment.Read(ship.Id);
             return new SavedShip
             {
                 AppliedRevision = outfitting.RevisionOf(ship.Id.Value), Id = ship.Id.Value, Hull = (int)entry.Hull.Class, Side = ship.Side,
@@ -220,9 +225,11 @@ namespace FleetSurvival.Combat
                 Position = pose.Position, Rotation = pose.Orientation, Velocity = pose.LinearVelocity,
                 AngularVelocity = pose.AngularVelocity, Resources = run.CaptureResources(ship.Id),
                 Mounts = entry.Battery.Mounts.Select(mount => mount.CaptureForSave()).ToArray(),
-                Modules = weaponRun.Equipment.Read(ship.Id).Grid.Placements.Select(p => new SavedModule
+                Modules = equipment.Grid.Placements.Select(p => new SavedModule
                 {
                     Timer = weaponRun.Modules.SaveTimer(p.Id),
+                    Phases = p.Model.Conditions.Select(c => (int)equipment.Conditions[(p.Id,c.Id)].Phase).ToArray(),
+                    Until = p.Model.Conditions.Select(c => equipment.Conditions[(p.Id,c.Id)].Until).ToArray(),
                     Id = p.Id.Value, Model = p.Model.Id.Value, Scale = p.Model.Scale, Anchor = p.Anchor, Rotation = p.Rotation
                 }).ToArray(),
                 AppliedFits = Convert.ToBase64String(P3SaveFile.Encode(outfitting.CaptureInstalledFits(ship.Id.Value))),
@@ -266,15 +273,20 @@ namespace FleetSurvival.Combat
         {
             if (progress.Active) throw new InvalidOperationException(T("ui64"));
             bool publishing = false;
+            P3WaveRun.Loaded loaded = null;
             try
             {
-                var loaded = P3WaveRun.ReadRun(path, progress, WaveRules.Version);
+                loaded = P3WaveRun.ReadRun(path, progress, WaveRules.Version);
                 StageBattle(path, loaded, ref publishing);
             }
             catch (Exception ex) when (!publishing && (ex is SerializationException or FormatException or ArgumentException)
                 && File.Exists(path + ".bak"))
             {
                 var backup = P3WaveRun.ReadRun(path + ".bak", progress, WaveRules.Version);
+                // Compare any future write with the exact head that failed scene validation.
+                // A concurrent replacement must still trip the normal revision check.
+                if (loaded != null && loaded.Id == backup?.Id && loaded.Seed == backup.Seed &&
+                    loaded.Difficulty == backup.Difficulty) backup.Run.RecoverRevision(loaded.Run);
                 StageBattle(path, backup, ref publishing);
                 Debug.LogWarning("Восстановлен резервный снимок боя");
             }
@@ -288,6 +300,10 @@ namespace FleetSurvival.Combat
                 !string.Equals(Path.GetFullPath(path), profilePath + "." + loaded.Id + ".run", StringComparison.OrdinalIgnoreCase))
                 throw new SerializationException(T("ui66"));
             var saved = JsonUtility.FromJson<BattleSave>(loaded.LiveBattle);
+            // JsonUtility creates a zero-valued nested object even if the old
+            // document never contained this field. Do not forgive an explicit bad ID.
+            if (saved != null && loaded.LiveBattle.IndexOf("\"Station\"",StringComparison.Ordinal)<0)
+                saved.Station = null;
             if (saved != null && saved.Version > 1)
                 throw new NotSupportedException("Более новая версия боя");
             if (saved == null || saved.Version != 1 || saved.Ships == null || saved.Flights == null ||
@@ -309,6 +325,7 @@ namespace FleetSurvival.Combat
             var designs = new Dictionary<string, RatingInput>();
             int previousMeshCount = meshes.Count;
             P3Outfitting stagedYard;
+            P3Station stagedStation;
             try
             {
                 stagedRun.Movement.RestoreClock(saved.Step, saved.LastId);
@@ -362,8 +379,14 @@ namespace FleetSurvival.Combat
                 if (manifest.Count != loaded.Run.Active || players != loaded.Yard.LiveCount)
                     throw new SerializationException(T("ui72"));
 
+                if (saved.Station != null && (saved.Station.Id <= 0 || saved.Station.Id > saved.LastId))
+                    throw new SerializationException("Station ID");
+                stagedStation = new P3Station(stagedRun, stagedWeapons, loaded.Yard,
+                    saved.Station == null ? default : new InstanceId(saved.Station.Id));
+                if (!ids.Add(stagedStation.Id.Value)) throw new SerializationException("Duplicate station");
                 var livingIds = new HashSet<long>(ids);
                 bool Living(long id) => livingIds.Contains(id);
+                if (saved.Station != null) stagedStation.Restore(saved.Station, saved.LastId, ids, Living);
                 var orderIds = new HashSet<long>();
                 for (int i = 0; i < saved.Ships.Length; i++)
                 {
@@ -409,6 +432,7 @@ namespace FleetSurvival.Combat
             weaponRun = stagedWeapons;
             outfitting = stagedYard;
             waves = loaded.Run;
+            station = stagedStation;
             difficulty = loaded.Difficulty;
             runId = loaded.Id;
             progress.HasOpenSlot = false;
@@ -459,12 +483,15 @@ namespace FleetSurvival.Combat
                     !double.IsFinite(row.Scale) || row.Scale < 1)
                     throw new SerializationException(T("ui75"));
                 var model = SurvivalCatalog.Stock.EquipmentModules.Models.FirstOrDefault(m => m.Id.Value == row.Model);
-                if (model == null || model.Conditions.Count != 0 || model.Local.Count != 0)
+                if (model == null)
                     throw new SerializationException(T("ui76"));
                 draft.Add(new P3EquipmentPlacement(new InstanceId(row.Id), model.Scaled(row.Scale), row.Anchor, row.Rotation));
             }
             if (!equipment.TryRestore(carrier, draft, out string error))
                 throw new SerializationException(error);
+            for (int i = 0; i < saved.Length; i++)
+                if (draft[i].Model.Conditions.Count != 0)
+                    equipment.RestoreTimers(carrier, draft[i], saved[i].Phases, saved[i].Until);
         }
 
         private void ClearHullViews(List<Entry> entries, int meshStart, int meshCount)

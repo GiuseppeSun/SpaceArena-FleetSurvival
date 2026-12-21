@@ -19,6 +19,7 @@ namespace FleetSurvival.Combat
         public bool resources = true, hints = true, damage = true, reticle = true, invert;
         public bool muteProduction, muteCombat;
         public int quality = 1;
+        public float gunsVolume = 1, shieldVolume = .9f, driveVolume = .8f, impactVolume = 1;
         public float battleVolume = .85f, musicVolume = .55f, uiVolume = .8f;
         public int palette, groupColor, layer;
         public string language = "ru";
@@ -70,6 +71,9 @@ namespace FleetSurvival.Combat
             try
             {
                 if (File.Exists(path)) JsonUtility.FromJsonOverwrite(File.ReadAllText(path), settings);
+                static bool Volume(float v) => v >= 0 && v <= 1;
+                if (!Volume(settings.gunsVolume) || !Volume(settings.shieldVolume) ||
+                    !Volume(settings.driveVolume) || !Volume(settings.impactVolume)) throw new InvalidDataException();
                 if ((uint)settings.quality > 2 || !(settings.musicVolume >= 0 && settings.musicVolume <= 1 &&
                     settings.uiVolume >= 0 && settings.uiVolume <= 1 && settings.battleVolume >= 0 && settings.battleVolume <= 1))
                     throw new InvalidDataException();

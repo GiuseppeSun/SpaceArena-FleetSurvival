@@ -66,7 +66,12 @@ namespace FleetSurvival.Combat
             if (survivalGame)
             {
                 var args = Environment.GetCommandLineArgs();
-                if (Array.IndexOf(args, "-fleet-hulls") >= 0)
+                #if FS_ALPHA
+                bool alpha = true;
+#else
+                bool alpha = false;
+#endif
+                if (alpha || Array.IndexOf(args, "-fleet-hulls") >= 0)
                 {
                     gameObject.AddComponent<FleetHullArena>().Initialize(unlitMaterial);
                     enabled = false;

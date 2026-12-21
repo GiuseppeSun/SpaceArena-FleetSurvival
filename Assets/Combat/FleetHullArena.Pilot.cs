@@ -278,6 +278,7 @@ namespace FleetSurvival.Combat
 
         private void FollowPilotSelection()
         {
+            if (orbit) ToggleOrbit();
             if (pilot.Follow(pilot.SelectedCarrier))
             {
                 lastCarrierIndex = PilotEntryIndex(pilot.ObservedCarrier);
@@ -325,6 +326,7 @@ namespace FleetSurvival.Combat
 
         private void TogglePilot(Entry entry)
         {
+            if (orbit) ToggleOrbit();
             var id = entry.Motor.Snapshot.Id;
             if (pilot.PilotedCarrier == id)
                 pilot.RequestRelease();

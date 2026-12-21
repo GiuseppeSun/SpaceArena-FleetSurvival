@@ -227,7 +227,15 @@ namespace FleetSurvival.Combat
                 AimStatus = P3ShotStatus.InvalidTarget;
                 return;
             }
-            var desired = Quaternion.Inverse(frame) * (offset / distance);
+            // Ordinary shots inherit the firing ship's velocity. Aim in that frame.
+            var direction = offset / distance;
+            if (TrackAiTarget && FiringWeapon is { } gun && gun.Model.Mechanism == P3WeaponMechanism.Ordinary &&
+                combat.TryGetLivingP3Target(LockedTarget, out var moving) &&
+                InterceptSolver.TrySolve(offset, moving.Kinematics.LinearVelocity - source.Kinematics.LinearVelocity,
+                    gun.Stats.SpeedMetresPerSecond, gun.Stats.RangeMetres / gun.Stats.SpeedMetresPerSecond,
+                    Definition.MuzzleOffset(0).z, out var intercept))
+                direction = intercept.Direction;
+            var desired = Quaternion.Inverse(frame) * direction;
             if (!P3MountAim.Contains(Definition, desired))
             {
                 AimStatus = P3ShotStatus.OutsideSector;
@@ -374,8 +382,9 @@ namespace FleetSurvival.Combat
             get => piloted;
             set
             {
+                // Entering an already restored cockpit is not a transfer away.
                 if (piloted != value)
-                    CancelManual(true);
+                    CancelManual(loseControl: piloted);
                 piloted = value;
             }
         }

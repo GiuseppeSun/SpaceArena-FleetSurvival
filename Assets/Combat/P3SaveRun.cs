@@ -44,6 +44,11 @@ namespace FleetSurvival.Combat
 
         private string slotRevision;
         private bool loadedFromSlot;
+        internal void RecoverRevision(P3WaveRun rejected)
+        {
+            if (!loadedFromSlot || !rejected.loadedFromSlot) throw new InvalidOperationException();
+            slotRevision = rejected.slotRevision;
+        }
 
         internal Task SaveRun(string path, P3Progress profile, string id, int seed, int difficulty, uint generator,
             string liveBattle = null)

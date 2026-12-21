@@ -20,20 +20,20 @@ namespace FleetSurvival.Combat
         internal IEnumerable<string> Modules => modules.Where(p => p.Value.Functional == null).Select(p => p.Key);
         internal IEnumerable<string> Catalog => guns.Keys.Concat(modules.Keys);
 
-        internal P3Outfitting(CombatRun combat, P3WeaponRun weapons, InstanceId wasp, P3Workshop restored = null)
+        internal P3Outfitting(CombatRun combat, P3WeaponRun weapons, InstanceId wasp, P3Workshop restored = null, bool survival = false)
         {
             this.combat = combat;
             this.weapons = weapons;
             var stock = SurvivalCatalog.Stock;
             guns = stock.P3Weapons.Models.ToDictionary(g => g.Id.Value);
-            modules = stock.EquipmentModules.Models.Where(m => m.Permanent.Count > 0 &&
-                m.Conditions.Count == 0 && m.Local.Count == 0 && m.Functional == null).ToDictionary(m => m.Id.Value);
-            string starter = P3Rating.Reference(stock.FleetHulls.Ships[0]).Guns[0].Model.Id.Value;
+            modules = stock.EquipmentModules.Models.ToDictionary(m => m.Id.Value);
+            string starter = survival ? "weapon.b8.test.beam.pulse" : P3Rating.Reference(stock.FleetHulls.Ships[0]).Guns[0].Model.Id.Value;
             Workshop = restored ?? new P3Workshop(starter, wasp.Value);
             if (restored != null)
             {
-                foreach (var m in stock.EquipmentModules.Models.Where(m => m.Functional != null && restored.RecipeFor(m.Id.Value) != null))
-                    modules.Add(m.Id.Value, m);
+                foreach (string key in modules.Keys)
+                    if (restored.RecipeFor(key) == null)
+                        restored.Register(new Recipe(key, true, 100, 100));
                 foreach (var item in restored.Inventory)
                     if (!(item.Module ? modules.ContainsKey(item.Model) : guns.ContainsKey(item.Model)))
                         throw new System.Runtime.Serialization.SerializationException("Неизвестный предмет");
@@ -51,10 +51,13 @@ namespace FleetSurvival.Combat
 
         internal void RegisterReviewModule(P3EquipmentModel model)
         {
+            if (modules.ContainsKey(model.Id.Value) && model.Functional != null) return;
             if (model.Functional == null || !Workshop.Register(new Recipe(model.Id.Value, true, 100, 100)))
                 throw new ArgumentException(nameof(model));
             modules.Add(model.Id.Value, model);
         }
+
+        internal void ForgetLoss(long id) => installed.Remove(id);
 
         internal void RememberRestoredLoadout(long ship, Plan plan) => installed.Add(ship, plan);
 
@@ -155,7 +158,21 @@ namespace FleetSurvival.Combat
         internal bool Apply(long ship, Plan plan) => !Workshop.Active && Workshop.Assigned(ship) != 0 &&
             Install(ship, plan);
 
-        internal bool EquipNew(long ship, Plan plan) => Workshop.Assigned(ship) == 0 && Install(ship, plan);
+        internal bool EquipNew(long ship, Plan plan)
+        {
+            if (Workshop.Assigned(ship) != 0 || installed.ContainsKey(ship) || !Install(ship, plan)) return false;
+            var id = new InstanceId(ship);
+            if (!combat.TryGetLivingP3Target(id, out var fitted)) return false;
+            // Only commissioning starts full. Refit and save restore retain their own damage clocks.
+            combat.RestoreResources(id, new CombatRun.ResourceState
+            {
+                Hull = fitted.Stats.MaxHull, Shield = fitted.Stats.MaxShield,
+                Energy = fitted.Stats.EnergyCapacityJoules, EnergyAfterSpend = fitted.Stats.EnergyCapacityJoules,
+                ShieldAtAnchor = fitted.Stats.MaxShield, LastDamage = -1, ShieldAnchor = -1,
+                LastSpend = combat.Movement.StepNumber
+            });
+            return true;
+        }
 
         private bool Install(long ship, Plan plan)
         {

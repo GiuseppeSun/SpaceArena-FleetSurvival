@@ -21,15 +21,47 @@ namespace FleetSurvival.Combat
         private void StartWorkshop()
         {
             var id = ships[0].Motor.Snapshot.Id;
-            outfitting = new P3Outfitting(run, weaponRun, id);
+            outfitting = new P3Outfitting(run, weaponRun, id, survival: alphaGame);
             EditPlan(Yard.Plans.First());
             Result(Yard.Refit(id.Value, editing, outfitting.Apply));
             BindWorkshop();
         }
 
+        private readonly HashSet<long> retired = new();
+
+        private void RetireViews()
+        {
+            if (retired.Count == 0) return;
+            for (int i = ships.Count - 1; i >= 0; i--)
+            {
+                var entry = ships[i];
+                long id = Number(entry);
+                if (!retired.Contains(id)) continue;
+                run.RetireLoss(entry.Motor.Snapshot.Id);
+                outfitting.ForgetLoss(id);
+                chosen.Remove(id);
+                if (i < selected) selected--;
+                if (i == lastCarrierIndex) lastCarrierIndex = -1;
+                else if (i < lastCarrierIndex) lastCarrierIndex--;
+                // Only meshes allocated by the arena belong to this lifetime.
+                foreach (var filter in entry.View.GetComponentsInChildren<MeshFilter>(true))
+                    if (meshes.Remove(filter.sharedMesh)) Destroy(filter.sharedMesh);
+                entry.View.gameObject.SetActive(false);
+                Destroy(entry.View.gameObject);
+                ships.RemoveAt(i);
+            }
+            selected = Mathf.Clamp(selected,0,Math.Max(0,ships.Count-1));
+            retired.Clear();
+        }
+
         private void BindWorkshop()
         {
-            run.Destroyed += loss => Yard.Lost(loss.After.Id.Value);
+            retired.Clear();
+            run.Destroyed += loss =>
+            {
+                Yard.Lost(loss.After.Id.Value);
+                if (options != null && loss.After.Id != run.ProtectedBase) retired.Add(loss.After.Id.Value);
+            };
             run.StepCompleted += AdvanceWorkshop;
         }
 
@@ -133,7 +165,7 @@ namespace FleetSurvival.Combat
         {
             if (waves?.Phase == P3RunPhase.Finished) return;
             if (options == null) run.AdvanceFrame(Time.unscaledDeltaTime);
-            else UpdateBattle();
+            else { UpdateBattle(); RetireViews(); }
             weaponTrails?.Render();
             foreach (var entry in ships)
             {
@@ -175,10 +207,26 @@ namespace FleetSurvival.Combat
             for (int i = 0; i < upgrades.Length; i++)
                 if (GUILayout.Button($"{upgrades[i]} ×{Yard.Multiplier(i):F2}")) Result(Yard.Improve(i));
             GUILayout.EndHorizontal();
+            DrawYard();
+            if (options == null)
+            {
+                if (editing != null) DrawWorkshopDraft();
+                DrawWorkshopStock();
+            }
+            if (editing != null && !Yard.Available(editing, draft)) EditPlan(editing);
+            if (waves != null) DrawProfile();
+            GUILayout.EndScrollView();
+            GUILayout.EndArea();
+        }
+
+        private void DrawYard()
+        {
+            if (options != null) Section("Производственные линии");
             workshopHull = GUILayout.Toolbar(workshopHull, new[] { "F", "D", "C", "U", "O", "E", "A" });
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button(T("ui13", Yard.Rights(workshopHull)))) Result(Yard.BuyRight(workshopHull));
-            if (GUILayout.Button(T("ui14"))) Result(Yard.BuyLine(workshopHull));
+            int cost = P3Workshop.Offers[workshopHull].Price;
+            if (ActionButton($"Право +1  ({Yard.Rights(workshopHull)})  /  {cost:N0} МЛ",CostReason(cost))) Result(Yard.BuyRight(workshopHull));
+            if (ActionButton($"Линия +1   /   {Yard.LinePrice(workshopHull):N0} МЛ",CostReason(Yard.LinePrice(workshopHull)))) Result(Yard.BuyLine(workshopHull));
             if (GUILayout.Button(T("ui15"))) EditPlan(Yard.Create(workshopHull));
             GUILayout.EndHorizontal();
             DrawLines();
@@ -192,30 +240,22 @@ namespace FleetSurvival.Combat
                     if (options != null) SwitchDeck(2);
                 }
                 if (GUILayout.Button("−")) ChangeSchedule(p, p.Desired - 1, p.Priority);
-                if (GUILayout.Button("+")) ChangeSchedule(p, p.Desired + 1, p.Priority);
+                if (ActionButton("+", Yard.Plans.Where(t=>t.Hull==p.Hull).Sum(t=>t.Desired)>=Yard.Rights(p.Hull) ? "Нужно ещё одно право на корпус" : null)) ChangeSchedule(p, p.Desired + 1, p.Priority);
                 if (GUILayout.Button(T("ui20", p.Priority))) ChangeSchedule(p, p.Desired, p.Priority == 1 ? -1 : p.Priority + 1);
-                if (GUILayout.Button(T("ui21")))
+                if (ActionButton(T("ui21"), Yard.Active ? "Между волнами" : null))
                 {
                     var copy = Yard.Copy(p, out var missing);
                     if (copy != null) EditPlan(copy);
                     workshopMessage = copy == null ? T("ui22") : T("ui23", missing.Count);
                 }
-                if (GUILayout.Button(T("ui24")))
+                if (ActionButton(T("ui24"), Yard.Active || p.Desired>0 || Yard.Occupied(p.Id)>0 ? "Сначала обнулите заказ и освободите пресет" : null))
                 {
                     Result(Yard.Delete(p));
                     if (!Yard.Current(editing)) EditPlan(Yard.Plans.FirstOrDefault());
                 }
                 GUILayout.EndHorizontal();
             }
-            if (options == null)
-            {
-                if (editing != null) DrawWorkshopDraft();
-                DrawWorkshopStock();
-            }
-            if (editing != null && !Yard.Available(editing, draft)) EditPlan(editing);
-            if (waves != null) DrawProfile();
-            GUILayout.EndScrollView();
-            GUILayout.EndArea();
+            if (options != null && ActionButton($"Ускорить все линии    /    {Yard.SpeedPrice:N0} МЛ",CostReason(Yard.SpeedPrice))) Result(Yard.Accelerate());
         }
 
         private void DrawLines()
