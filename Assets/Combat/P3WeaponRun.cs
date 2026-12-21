@@ -500,7 +500,7 @@ namespace FleetSurvival.Combat
             combat.Equipment = Equipment;
             combat.StepStarting += combat.CaptureOrdinaryStart;
             combat.OrdinaryFlightPhase += Advance;
-            combat.Destroyed += MarkLoss;
+            // Finish interrupted bursts and beams on their scheduled weapon tick.
             combat.StepCompleted += PublishFinished;
         }
 
@@ -632,7 +632,10 @@ namespace FleetSurvival.Combat
                 BeginWeaponTick(count);
                 Ai?.UpdateLocal(step);
                 foreach (var battery in batteries)
+                {
                     battery.Tick(combat, this, step, ref spread);
+                    hasLosses |= battery.Destroyed;
+                }
                 WriteWeaponMetrics(ref metrics);
             }
             metrics.BattleTime = Clock.GetTimestamp() - start;
@@ -678,7 +681,7 @@ namespace FleetSurvival.Combat
         }
 
         private bool hasLosses;
-        private void MarkLoss(CombatDamage _) => hasLosses = true;
+
 
         private void PublishFinished()
         {
@@ -711,7 +714,7 @@ namespace FleetSurvival.Combat
         {
             combat.StepStarting -= combat.CaptureOrdinaryStart;
             combat.OrdinaryFlightPhase -= Advance;
-            combat.Destroyed -= MarkLoss;
+
             combat.StepCompleted -= PublishFinished;
             Modules.Dispose();
             Equipment.Dispose();
