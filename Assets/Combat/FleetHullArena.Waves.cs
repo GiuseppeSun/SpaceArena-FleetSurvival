@@ -47,6 +47,7 @@ namespace FleetSurvival.Combat
                 profilePath = Path.GetFullPath(profilePath);
                 progress = P3Progress.Read(profilePath);
                 if (!verify && !verifyResume) resumePath = FindResumePath();
+                progress.HasOpenSlot = resumePath != null;
             }
             catch (Exception ex) when (SaveFailure(ex))
             {
@@ -78,6 +79,7 @@ namespace FleetSurvival.Combat
 
         private bool CallPreview()
         {
+            if (progress.HasOpenSlot) return false;
             if (!progress.Active)
             {
                 SaveProfile();
@@ -376,7 +378,7 @@ namespace FleetSurvival.Combat
             }
             if (waves.Won) GUILayout.Label(T("ui56", waves.EndlessWaves));
             if (waves.Defeated) GUILayout.Label(T("ui57"));
-            if (!progress.Active)
+            if (!progress.Active && !progress.HasOpenSlot)
             {
                 if (GUILayout.Button(T("ui58", progress.EconomyLevel)))
                 {

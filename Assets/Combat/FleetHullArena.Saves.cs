@@ -383,6 +383,7 @@ namespace FleetSurvival.Combat
             waves = loaded.Run;
             difficulty = loaded.Difficulty;
             runId = loaded.Id;
+            progress.HasOpenSlot = false;
             progress.Begin(difficulty);
             resumePath = null;
             waveShips.Clear();

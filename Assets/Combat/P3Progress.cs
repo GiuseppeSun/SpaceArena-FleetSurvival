@@ -32,6 +32,7 @@ namespace FleetSurvival.Combat
         internal int EconomyLevel => economy;
         internal IReadOnlyList<P3Template> Templates => templates.AsReadOnly();
         internal bool Active { get; private set; }
+        internal bool HasOpenSlot { get; set; }
 
         internal bool Begin(int difficulty)
         {
@@ -73,7 +74,7 @@ namespace FleetSurvival.Combat
 
         internal bool BuyEconomy()
         {
-            if (Active || economy >= 5 || balance < 5) return false;
+            if (Active || HasOpenSlot || economy >= 5 || balance < 5) return false;
             balance -= 5;
             economy++;
             return true;
@@ -81,7 +82,7 @@ namespace FleetSurvival.Combat
 
         internal bool BuyIndustry()
         {
-            if (Active || industry >= 5 || balance < 8) return false;
+            if (Active || HasOpenSlot || industry >= 5 || balance < 8) return false;
             balance -= 8;
             industry++;
             return true;
@@ -89,7 +90,7 @@ namespace FleetSurvival.Combat
 
         internal bool Reset()
         {
-            if (Active) return false;
+            if (Active || HasOpenSlot) return false;
             balance += 5 * economy + 8 * industry;
             industry = 0;
             economy = 0;
