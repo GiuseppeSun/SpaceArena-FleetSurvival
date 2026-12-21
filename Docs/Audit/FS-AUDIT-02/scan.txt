@@ -1,0 +1,32 @@
+fa891fb83c0e6fe1ebdb54bbba9937bca5a531df Keep live projectile heads and continuous trails outside the effects budget and include the 30v30 demo
+Инструменты [('Unity', None), ('unity-editor', None), ('mono', None), ('dotnet', None), ('csc', None), ('pwsh', None), ('python', '/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python')]
+tree-sitter 0.27.0
+tree-sitter-c-sharp 0.25.0
+m_EditorVersion: 6000.3.28f1
+m_EditorVersionWithRevision: 6000.3.28f1 (8f082d2fe476)
+ {
+  "dependencies": {
+    "com.unity.inputsystem": "1.20.1",
+    "com.unity.render-pipelines.universal": "17.3.0",
+    "com.unity.test-framework": "1.6.0",
+    "com.unity.modules.audio": "1.0.0"
+  },
+  "testables": [
+    "com.unity.inputsystem"
+  ]
+}
+
+Counter({'.meta': 312, '.cs': 243, '.md': 91, '.jpg': 45, '.asset': 24, '.json': 21, '.png': 20, '.asmdef': 10, '.unity': 9, '.ps1': 9, '.mat': 5, '.txt': 4, '.zip': 4, '.shader': 3, '': 2, '.py': 2, '.csv': 1})
+Docs/Design/FS-TRACEABILITY.csv 301 Counter({9: 301})
+Docs/FleetSurvival/history/FS-INT-04_rev2.0.zip CRC None 14
+Docs/FleetSurvival/history/FS-INT-04_sources_rev1.0.zip CRC None 41
+Docs/FleetSurvival/history/FS-INT-05_rev1.0.zip CRC None 4
+Docs/FleetSurvival/history/FS-INT-06_rev1.0.zip CRC None 5
+meta 312 GUID вне Assets 182
+{'FleetSurvival.Ballistics': ['FleetSurvival.Core', 'FleetSurvival.Presentation', 'Unity.InputSystem', 'Unity.Mathematics'], 'FleetSurvival.BallisticsAudit': ['FleetSurvival.Ballistics', 'FleetSurvival.Core', 'Unity.Mathematics'], 'FleetSurvival.CameraTestArena': ['FleetSurvival.Presentation', 'Unity.InputSystem'], 'FleetSurvival.Combat': ['FleetSurvival.Core', 'FleetSurvival.Movement', 'FleetSurvival.MovementTestArena', 'FleetSurvival.Presentation', 'Unity.InputSystem', 'FleetSurvival.Ballistics', 'Unity.Mathematics', 'Unity.RenderPipelines.Universal.Runtime'], 'FleetSurvival.Core': [], 'FleetSurvival.Movement': ['FleetSurvival.Core'], 'FleetSurvival.MovementTestArena': ['FleetSurvival.Core', 'FleetSurvival.Movement', 'FleetSurvival.Presentation', 'Unity.InputSystem'], 'FleetSurvival.Presentation': ['Unity.InputSystem'], 'FleetSurvival.EditMode.Tests': ['FleetSurvival.Core', 'FleetSurvival.Combat', 'FleetSurvival.Ballistics', 'Unity.Mathematics', 'Unity.RenderPipelines.Universal.Runtime'], 'FleetSurvival.PlayMode.Tests': ['FleetSurvival.Ballistics', 'Unity.Mathematics', 'FleetSurvival.Combat', 'FleetSurvival.Core', 'FleetSurvival.Movement', 'FleetSurvival.MovementTestArena', 'FleetSurvival.Presentation', 'FleetSurvival.CameraTestArena', 'Unity.InputSystem', 'Unity.InputSystem.TestFramework']}
+inventory 805
+sources 2420
+methods 3525
+tests 483
+catalog 41
+Counter({'Assets/Tests/PlayMode': 412, 'Assets/Tests/EditMode': 71}) без прямого Assert 13 повтор тела []

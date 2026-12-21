@@ -1,0 +1,74 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using NUnit.Framework;
+using FleetSurvival.Combat;
+int total=0;
+foreach(var t in Assembly.GetExecutingAssembly().GetTypes().Where(t=>t.Name.EndsWith("Tests")))
+foreach(var m in t.GetMethods()){
+ var cases=m.GetCustomAttributes<TestCaseAttribute>().Select(a=>a.Arguments).ToList();
+ if(m.IsDefined(typeof(TestAttribute))) cases.Add(Array.Empty<object>());
+ foreach(var a in cases){
+  try{m.Invoke(Activator.CreateInstance(t),a); Console.WriteLine($"PASS {t.Name}.{m.Name} [{string.Join(",",a)}]");total++;}
+  catch(Exception e){Console.WriteLine(e); Environment.ExitCode=1;}
+ }
+}
+Console.WriteLine($"Изолированные случаи PASS {total}");
+var w=new P3Workshop("gun",1);
+w.Register(new Recipe("gun",false,100,100));
+w.Register(new Recipe("shield",true,100,100));
+w.ReceiveTrophy(1,"shield",2);
+var dto=w.CaptureYard();
+dto.Items[1]=dto.Items[1] with {Model="unknown"};
+var bad=new P3Workshop(dto,0);
+try{bad.UpgradeQuote(bad.Stock.Single());}catch(Exception e){Console.WriteLine("Неизвестная модель принята, UpgradeQuote: "+e.GetType().Name);}
+var p=new P3Progress();
+p.Save("profile");p.Begin(1);
+var id=Guid.NewGuid().ToString("N");
+var r=new P3WaveRun(w);
+void Store(P3WaveRun r)=>r.SaveRun("slot"+id,p,id,41,1,4).GetAwaiter().GetResult();
+Store(r);
+var old=P3WaveRun.ReadRun("slot"+id,p,4);
+w.BuyRight(0);Store(r);
+Console.WriteLine("Права до старой записи "+P3WaveRun.ReadRun("slot"+id,p,4).Yard.Rights(0));
+Store(old.Run);
+Console.WriteLine("Права после старой записи "+P3WaveRun.ReadRun("slot"+id,p,4).Yard.Rights(0));
+r.Call(new P3WavePlan(1,P3WaveProfile.Patrol,1000,0,false,new[]{new P3WaveEntry(1,new P3EnemyDesign("a",0,1,new FrozenRating("v","p",1000)),0)}));
+for(int i=0;i<1000;i++) r.Release(3,0,false,e=>false);
+Console.WriteLine($"Занято 1000 попыток: {r.Phase} active={r.Active} pending={r.Pending}");
+r.Release(3,0,false,e=>true);r.Kill(1);r.CloseStep();r.End();p.Finish(id,1,r);
+p.BuyIndustry();p.Save("profile");p.Begin(1);
+w=new P3Workshop("gun",1);w.ApplyStartBonus(p.EconomyLevel,p.IndustryLevel);
+id=Guid.NewGuid().ToString("N");Store(new P3WaveRun(w));
+p=P3Progress.Read("profile");
+var before=p.Balance;
+Console.WriteLine($"До загрузки Active={p.Active}, Reset={p.Reset()}, возврат={p.Balance-before}");
+p.Save("profile");
+var resumed=P3WaveRun.ReadRun("slot"+id,p,4);
+p.Begin(1);Console.WriteLine($"После загрузки IndustryLevel={p.IndustryLevel}, LineSpeed={resumed.Yard.LineSpeed}");
+var copyProfile=new P3Progress();
+var first=new P3Workshop("gun",1);
+var plan=first.Plans.Single();
+copyProfile.Remember(P3Template.Capture("Корпус 0, пресет 2",plan,first,"",false));
+var second=new P3Workshop("gun",1);
+var empty=second.Confirm(second.Plans.Single(),Array.Empty<Fit>(),_=>true);
+copyProfile.Remember(P3Template.Capture("Корпус 0, пресет 2",empty,second,"",false));
+Console.WriteLine($"Два разных шаблона, сохранено {copyProfile.Templates.Count}");
+var count=0;
+for(int diff=1;diff<=4;diff++)for(int wave=1;wave<=60;wave++)for(int seed=1;seed<=50;seed++){
+ var rules=new P3WaveRules(6,3,32,200,125,150,.15m,1.6m,1.25m,1.1m,1.2m,4);
+ var designs=new[]{new P3EnemyDesign("a",0,1,new FrozenRating("v","a",50)),new P3EnemyDesign("b",0,1,new FrozenRating("v","b",70),true)};
+ P3WavePlan Gen()=>P3WavePlanner.Generate(seed,wave,diff,wave>6,rules,designs);
+ var a=Gen();var b=Gen();
+ if(a.Budget!=b.Budget||a.Profile!=b.Profile||!a.Entries.SequenceEqual(b.Entries)||a.Unspent<0||
+ a.Unspent+a.Entries.Sum(e=>e.Design.Rating.Units)!=a.Budget||a.Final!=(wave==6))throw new Exception("plan");
+ count++;
+}
+Console.WriteLine($"Повторяемость и баланс манифеста PASS {count} пар на синтетических BR");
+var yard=new P3Workshop("gun",1);
+yard.Register(new Recipe("m",true,1,1,null,decimal.MaxValue));
+yard.Research("m");var mod=yard.Make("m");
+var funds=yard.Balance;
+if(yard.Upgrade(mod.Id)||funds!=yard.Balance||yard.Register(new Recipe("x",true,-1,1)))throw new Exception("границы");
+Console.WriteLine("Отказ отрицательной цены и недоступного улучшения без списания PASS");

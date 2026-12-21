@@ -1,0 +1,300 @@
+P EquipmentGrid203,Outfitting25 Equipment141 Исходная Fraction модели без обратной связи|цепь A→B→C
+P EquipmentGrid178 Equipment127 Стороны и углы считаются отдельно|контакт углом
+P EquipmentGrid203 Equipment127 Ключ пары и режим PerSide|две грани одной пары
+C EquipmentStats70 Equipment196 Общий накопитель относительных поправок|два бонуса одного стата
+P EquipmentGrid218 Equipment156 Компенсация только отрицательной величины|знак после компенсации
+U EquipmentModel218 - Маска и эффект независимы, нет представительной серии размеров|сравнить эффект на клетку финального каталога
+P EquipmentGrid203,Outfitting25 Equipment141 Local и Permanent сосуществуют|совместная установка
+C EquipmentStats78 Equipment175 Rule и Clamp по стату|NaN и переполнение
+C EquipmentStats78 Equipment156 Абсолютная сумма до множителя|контроль на обоих пределах
+P EquipmentGrid203 Equipment156 Адресация по TargetEffect|штраф и бонус на одной модели
+C EquipmentGrid122 Equipment94 Allows проверяется до маски|валидная форма на чужом носителе
+C EquipmentGrid122 Equipment115 Счётчик по модели с необязательным Limit|последняя свободная клетка
+C EquipmentGrid122 Equipment78 Занятость по смещениям повернутой маски|отверстие и выход за край
+C EquipmentRun79 Equipment34 Размер из корпуса|все семь корпусов
+P EquipmentRun380,Outfitting25 EquipmentPlay212 Синхронизация функциональных ID|перенос ПРО и ремонта
+C EquipmentModel39 Equipment196 Фильтрация модели и установки|пересечение селекторов
+P EquipmentRun264,Outfitting25 EquipmentPlay248 Таймеры условий в физическом шаге|повтор после cooldown
+P FunctionalModules263 FunctionalModule240 Расход заряда отдельного экземпляра|ПРО при нуле МДж
+C EquipmentRun380 EquipmentPlay83 Применение рассчитанных пределов|рост и снижение без лечения
+C EquipmentStats91 EquipmentPlay119 База и эффекты без множителя износа|урон без условия
+P Workshop63,@Workshop97,Rating131 Rating114 Отношение BR есть, последовательный залп оценён по одному стволу|порог минимального времени
+C Workshop103,Workshop.Refit9 Workshop44 Склад определяется вхождением в план|два плана претендуют на ID
+C Workshop110 Workshop25 Сумма остальных Desired в long|превышение прав на единицу
+C Workshop.Refit27,Outfitting154 Outfitting12 Проверка фазы и класса до Install|сверить группу и таймеры
+C Workshop.Yard49 Workshop61 Накопление Work до нового порога|смена BR при занятом выходе
+C Workshop140 Workshop25 Блокировки live и Order|удаление готового заказа
+C Workshop118 Workshop25 Удаление совпадений из локального списка склада|нехватка второго экземпляра
+C Outfitting146,@Fitting35 - Жадная оценка по цели и редактируемый draft|исправить предложенную схему
+P @Fitting140 - Сравниваются BR, DPS и постоянные эффекты, нет полного сравнения условий обеих схем|пара пресетов с временным эффектом
+P EquipmentModel117 EquipmentPlay248 Знаменатель permanent|временный рост максимума
+P Outfitting25,!Assets/Combat/Resources/P3FireWeapons.json:1-10 FireCatalog13 Диагностические семейства есть, дерево технологий неполно|распределение урона каталога
+C WeaponCatalog152 Weapon45 Отдельный физический enum|все четыре калибра
+C Outfitting76 Weapon85 Fits перед оценкой|слишком большой ствол
+C WeaponRun129 Weapon71 Места индексируются по стволам установки|сверить карту слотов
+C Outfitting76 Weapon85 Группировка по Mount и единая модель|разные модели при равном размере
+C Mount.FirePatterns245,Rating131 FirePattern293 Раздельный запуск с предоплатой, в BR есть расхождение|сумма по полному циклу
+C WeaponRun260,Rating131 Weapon241 В бою оплата полная, проверка BR расходится|не хватает на последний ствол
+C WeaponRun411 Weapon298 Обход установок в порядке массива|дорогой отказ перед дешёвым
+C WeaponRun260,Mount.FirePatterns415 FirePattern198 Списание из общего ресурса по фазе|положительная цена всех моделей
+C WeaponRun260 Weapon241 Нет счётчика остатка боезапаса|длинная серия
+C CombatRun554 Resource138 Доля непоглощённого щитового урона|500 из 1000
+C CombatRun554 Resource138 После щита сразу корпус|нулевой щит
+C ProjectileRun430 Ballistics177 Минимальное время контакта до уплотнения|два тела на луче
+C WeaponRun643 GuidedOrdnance464 Спад по расстоянию до OBB|граница радиуса
+C WeaponRun643 GuidedOrdnance544 Союзный корпус получает ноль, база исключена|ручной и автоматический взрыв
+C ProjectileRun430 GuidedOrdnance370 Конкурируют прямой и близкий контакт|союзник рядом
+C ProjectileRun557 GuidedOrdnance289 Поиск в конусе с разрешением равенства|исчезновение второй цели
+C GuidedOrdnance162 GuidedOrdnance242 Лимит ускорения при наследовании скорости|быстрый носитель
+C GuidedOrdnance176 GuidedOrdnance277 Решение упреждения перед ограничением поворота|недостижимая цель
+C ProjectileRun282 GuidedOrdnance134 Проверка пакета до Spend|потеря захвата
+C ProjectileRun430 GuidedOrdnance391 Конкуренция границы, пути и времени|точное совпадение TTL
+P ProjectileRun332 GuidedOrdnance432 Уменьшение HP управляемого объекта|нефатальный импульс
+P WeaponRun640 FunctionalModule201 Фильтр причин детонации|перехват у борта
+P FunctionalModules263 FunctionalModule168 Фильтр по семейству|обычный снаряд рядом
+P FunctionalModules263 FunctionalModule168 Минимум квадрата расстояния|равные дистанции
+P FunctionalModules263 FunctionalModule201 Повторная проверка Active и HP|два источника ПРО
+P FunctionalModules122 FunctionalModule240 Таймер заряда с остатком|пауза на границе интервала
+C Mount.FirePatterns380 FirePattern178 Запуск луча и порционная оплата|дробный хвост
+C Mount.FirePatterns319 FirePattern264 Расписание продолжения действия|отказ в середине серии
+C WeaponSpread12,ProjectileRun430 Ballistics286 Выборка направления и непрерывный поиск|повтор seed и вращение цели
+C AiRun51 AiPlay91 Конфигурация батареи в общем ядре|разные классы одновременно
+P @Waves142 AiCatalog14 Подстановка DefaultFor без поля профиля в Plan|сменить профиль U в пресете
+M !Assets/Combat/P3Workshop.cs:27-28,@Waves142 - Plan хранит только состав и производство|задать разные пороги двум пресетам
+C AiRun512 AiPlay398 Проверка ресурсов игрока без HP|низкий корпус при полном щите
+P AiRun512 AiPlay471 Гистерезис есть, настройки пресета отсутствуют|порог без накопителя и ручной режим
+C ManeuverTactics130 AiPlay536 Направление относительно угроз|симметричные противники
+C AiRun580 AiPlay233 Локальный огонь при отходе|наличие энергии и цели
+C AiRun359 AiPlay183 Категории при оценке и принудительная цель|прямой приказ вне категории
+C AiRun404 AiPlay161 Сравнение с текущей оценкой|колебания около порога
+C AiRun312 AiPlay204 Учёт назначенного BR|единственная перегруженная цель
+C AiRun613 AiPlay233 Выбор отдельно для установки|главная вне сектора
+P AiRun235 AiPlay122 Дальность из вооружения без выбора в Plan|смена главного калибра
+C ManeuverTactics249 ManeuverPlay169 Ориентация при орбите|секторы бортового огня
+C ManeuverTactics162 ManeuverPlay495 Расчёт прохода по динамике|смена тяги
+C ManeuverTactics162 ManeuverPlay114 Фазы захода и повтор|три полных цикла
+C ManeuverTactics249 ManeuverPlay169 Позиционирование относительно цели|движущийся противник
+C ManeuverTactics318 ManeuverPlay169 Скорость с учётом места|граница арены
+C ManeuverNavigation133 ManeuverPlay378 Локальные кандидаты и проверка траекторий|встречное движение
+C ManeuverTactics130,ManeuverRun308 ManeuverPlay427 Случайный манёвр и реакция разделены|энергия без падения щита
+C ManeuverThreats129 ManeuverPlay240 Фильтр управляемых и тяжёлых|одинаковый путь S и XL
+C ManeuverRun308 TacticalOrder452 Подмена тактического движения на время угрозы|возобновление очереди
+C FleetGroups.Formation145 FleetGroups598 Слот сохраняется при смене роли|индивидуальный отход
+C FleetGroups.Formation145 FleetGroups634 Дежурство при отходе лидера|гибель флагмана
+C AiRun.Orders209,FleetGroups.Orders74 TacticalOrder91 Очистка выбранной очереди|две независимые очереди
+C AiRun.Orders311 TacticalOrder130 Разрешение окончания перед следующим приказом|гибель на ручном управлении
+C AiRun.Orders381 TacticalOrder185 Критерий прибытия и переход|быстрый пролёт
+C FleetGroups.Formation232 FleetGroups306 Слоты через проекции|поворот длинного корпуса
+P FleetGroups485,@Workshop107 FleetGroups651 AcceptReady вызывается в демо групп, выпуск D не назначает|восполнить потерю конкретного пресета
+C AiRun512 AiPlay433 Отход ограничен Player|обнулить щит врага
+C AiRun229,ManeuverRun308 ManeuverPlay559 Смещение следующего плана по ID|гистограмма работы по тикам
+C Progress109,SaveRun90 Save93 Версии профиля и генератора разделены|v1 и будущий формат
+C SaveFile25,@Saves183 Save41 DTO и вложенный BattleSave|проверить JSON после выхода
+P @Saves183,SaveWorkshop45 Save76 LastId и Sequence есть, модель склада проверяется неполно|чужая модель с допустимым ID
+C ManeuverRun142,@Saves183 Save84 Random и Spread, события волны по ключам|сравнить следующие выборки всех потоков
+C AiRun.Orders63,ManeuverRun142 Pilot115 Очереди, план и состояние манёвра|загрузка в уклонении
+C CombatRun518,@Waves221 Save41 Снимок после обработки фактов шага|гибель и выпуск в одном тике
+C SaveFile81,SaveRun44 Save209 Файл пишется Task.Run, кодирование снимка синхронно|задержка при большом флоте
+P SaveFile43,SaveWorkshop76 Save172 Конверт проверяется до применения, не все связи валидируются|формально целый неверный инвентарь
+P SaveFile121,@Waves290 Save209 Есть повтор, не защищена запись устаревшей сессии|отказ после публикации
+P SaveFile57,@Saves241 Save172 Резерв читается автоматически, диалога нет, сцена проверяется позже|сломать только вложенный BattleSave
+C @Saves202,@Saves256 - Все компоненты позы в SavedShip|сверить в движении
+P Mount.FirePatterns119,@Saves422 Save41 Таймеры оружия и ПРО, условные модели отклоняются|сохранить зарядку и временный эффект
+C SaveWorkshop45 Save41 Work и Ready вместе с правами|готовность при лимите
+P SaveWorkshop76,@Saves256 Save76 Сохраняются Parts и AppliedFits, неполная проверка моделей|битая ссылка рецепта
+C @Saves256 Pilot115 Два прохода по stagedShips до замены|ошибка последнего корабля
+P @Saves256,SaveWorkshop76 Save76 Living для целей, экономические ссылки слабее|неизвестный предмет
+P @Saves183,@Battle73 Pilot87 Выбранный и камера есть, chosen и division очищаются|загрузить множественный выбор
+C Progress109 Save93 Миграция профиля отдельно|сохранить покупки и историю
+C SaveFile37 Save172 Digest по формату и содержимому|искажение байта
+C @Waves318,@Waves330 Save209 wantsToQuit учитывает отказ и повтор|недоступная папка
+P @Show100,@Waves221 FleetMedia30 Эффекты читают события, переход волны управляется сценой|сравнение без медиа
+P Outfitting25,SurvivalCatalog18 - Общий Stock, отдельные цены и фильтр D|разрешение каждого ID до выпуска
+C EquipmentRun264 EquipmentPlay248 Таймеры обновляют эффективные значения при изменении|стоимость холостого шага
+P ManeuverThreats129,ProjectileRun322 RatingPlay36 Индексы угроз есть, сбор ПРО линейный|ordnance с несколькими ПРО
+C CombatRun518 Ballistics381 Публикация после разрешения группы|повторное попадание в погибшего
+U WeaponRun588 - Упорядоченная обработка, выделение параллельных задач не доказано|решение после профиля
+P @Show157,WeaponRun260 - Пул эффектов и отдельные массивы на залп|GC.Alloc на выстрел
+C CombatRun618,ProjectileRun430 GuidedOrdnance565 Сортировка контактов и разрешение равенства|одинаковое время
+C ManeuverBenchmark102 ManeuverPlay529 Фиксированный сценарий и счётчики|повторить B04
+C ShipMotor78 Pilot245 Текущая модель Unity и Rigidbody|Win64 Mono
+C Outfitting76 FleetHullPhysics33 Совместимость по классу и слотам без фиксированной роли|смена специализации
+P FleetHullCatalog153 FleetHullPhysics33 Семь классов есть, валидатор требует уникального класса|второй корпус того же класса
+C FleetHullCatalog218 FleetHullPhysics141 Установки из FleetHulls|проверить ориентации
+C FleetHullCatalog269 Equipment34 Фиксированные ширина и высота|размещение на границе
+C ShipMotor128 FleetHullPhysics63 Параметры разгона и поворота профиля|замер до 90% и 180°
+P CombatRun581,@Waves148 Resource202 Регенерация задана абсолютной скоростью, усиление меняет только ёмкость|уточнить процент после усиления
+C CombatRun548 Resource202 Повреждение обновляет якорь щита|попадание перед восстановлением
+C CombatRun581 Resource234 Генерация до предела отдельно от движения|движение при нуле
+C @Waves142 AiCatalog14 Профиль по классу, каталог разрешает варианты|оба поведения U
+C FleetHullCatalog276 FleetHullPhysics33 Размеры из size|ось длины и высоты
+C ProjectileRun430 Ballistics128 Одно тело для контакта и урона|выключить эффект поля
+C CombatRun441 FleetHullPhysics217 Отделён режим тарана старых акторов|две встречи P3
+C ManeuverNavigation108 ManeuverPlay368 Асимметрия по категории|пары с U
+C MountAim33 Weapon120 Скорость установки при слежении|сравнить все шесть типов
+C MountAim21,WeaponRun339 Weapon182 Проверка углов и собственной геометрии|точно на границе сектора
+C EquipmentRun264 EquipmentPlay248 Условия отдельно от базовых статов|потеря половины HP
+P FunctionalModules309,Outfitting25 FunctionalModule317 Ремонт работает в B7, отсутствует в обычном ассортименте|поддержка базы в забеге
+P ModuleCatalog130,Outfitting25 FunctionalModule134 Маска совместимости B7, нет штатного получения|все носители и исключение базы как цели
+P ModuleCatalog130,Outfitting25 FunctionalModule134 Размеры в диагностическом каталоге|проверить выдачу и запреты
+C FleetGroups.Formation232 FleetGroups352 Расчёт расстояний по габаритам|измерить просвет при смене лидера
+C FleetMedia65 FleetMedia17 Градации Damage для рендера|кадры на порогах
+C AiRun613 AiCatalog54 Предпочтения локального калибра|исчерпание предпочтительных целей
+C FleetHullCatalog218 Weapon71 Стволы заданы картой|17 у Viser
+C WeaponRun129 Weapon85 Пустые слоты допустимы|оплата неполной турели
+C WeaponRun382 Pilot435 Выбор источника команды по классу и типу|спуск в каждом классе
+C ShipMotor128 Pilot245 Ограничение нормированной скорости|диагональ с обратным ходом
+C ShipMotor128 FleetHullPhysics63 Компоненты тяги профиля|сверить доли
+C ShipMotor128 FleetHullPhysics63 Тормозная составляющая движения|стоп при боковом ходе
+C ShipMotor150 FleetHullPhysics63 Ограничение угловой скорости|разворот с покоя до покоя
+C FleetHullArena235 FleetHullPhysics33 Визуальный объект создаётся отдельно от AddShip|сверить коллайдер при смене LOD
+C Workshop88,Progress50 Workshop100 Раздельные балансы|покупка без списания меты
+C Workshop.Economy66,Workshop.Recycling40 Workshop100 Credit после события, без пассивного дохода|пустой тик
+C Workshop.Economy66,Rating63 Workshop100 Списание ключа pending после выплаты Units|повтор ID
+C Rating63,Workshop.Economy92 Workshop100 Округление пятой части суммы|сумма не кратна пяти
+C Workshop96,Workshop.Yard49 Workshop25 Оплата права без оплаты запуска|гибель и замена
+C !Assets/Combat/P3Workshop.cs:33-38,Workshop96 Workshop25 Фиксированные Offers|сверить семь цен
+C Workshop96 Workshop25 Нет требования исследования корпуса|купить до волны
+C Workshop96 Workshop25 Цена не зависит от числа прав|первая и повторная покупки
+C Workshop110 Workshop25 Изменяется желание без продажи|сохранить права при нуле
+C Workshop.Yard38 Workshop83 Заказы входят в Occupied|две линии и одно право
+C Workshop.Yard23 Workshop83 Множитель 1,5 от второй линии|дробная цена
+C !Assets/Combat/P3Workshop.cs:33-38,Workshop.Yard23 Workshop83 SecondLine отдельно от права|сравнение таблицы
+P @Workshop36,@Workshop107 Workshop61 Работа идёт каждый шаг, точка выпуска зависит от истории|выпуск после многих потерь
+C Workshop.Yard38 Workshop83 Приоритет, заполнение, затем ID|равные дефициты
+C Workshop.Yard49 Workshop61 При наличии Order желание повторно не проверяется|обнулить во время стройки
+C Workshop.Yard31,!Assets/Combat/P3Workshop.cs:62-63 Workshop83 Аддитивная скорость и проверка Price|отказ при переполнении
+P Workshop.Economy20,@Workshop140 Workshop100 Есть уровни, вооружённой базы в цикле нет|купить модуль базы
+P Workshop.Economy20 Workshop100 Корпус учитывается через Damage, четыре других множителя не связаны с боем|покупка всех уровней
+C Workshop.Economy20 Workshop100 Массив цен с независимым уровнем|повторная покупка
+P Workshop.Economy36,FunctionalModules309 Workshop100 Repair проверяет фазу, боевой источник урона отсутствует|под огнём и после волны
+P Workshop.Economy36,@Workshop140 Workshop100 Округление вверх и фиксированная кнопка, щит базы не подключён|границы 1999 и 2001
+M @Fitting19,Outfitting76 - Редактор привязан к планам кораблей|черновик стационарной базы
+P FleetHullCatalog250 FleetHullPhysics291 Данные 16×16, живого редактора нет|крайняя ячейка базы
+P FleetHullCatalog250 FleetHullPhysics291 Только предварительная карта установок|проверить 17 стволов в бою
+C Workshop.Research43 Workshop121 Make проверяет Known и оплату|недостаток МЛ
+C Workshop.Research43 Workshop121 Pay отвергает Ended без запрета Active|изготовление на паузе
+C Workshop.Research50 Workshop44 Словарь без игрового лимита|длинный забег
+C Workshop.Recycling40,Workshop61 Workshop138 Свободный ID и две части возврата|повтор после слияния
+P Workshop.Yard74,@Command82 - Retire уменьшает план, вызова в интерфейсе нет|списать выбранный корабль
+P Workshop79,@Workshop21 Workshop25 Стартовые права и Wasp есть, база логическая|чистый профиль без бонусов
+P WaveLoot41,Workshop.Research36 WaveRun58 Чертёж с врага и покупка есть, отдельной выдачи чертежей за волну нет|перебрать три канала
+P Outfitting25 Workshop121 Одна стартовая предпосылка у всех орудий|последовательность открытий семейства
+P Workshop.Research36,Outfitting25 Workshop121 Parent работает, цепочки не наполнены|попытка пропустить узел
+P Outfitting25,WeaponCatalog155 Weapon45 Базовые калибры и начальный узел, детали дерева официально отложены|минимальный путь каждой ветви
+C Workshop.Research59,WaveLoot31 Workshop121 Трофей не меняет known|изготовить до чертежа
+C Workshop.Recycling17 Workshop138 Ранги 0–4 независимо от Level|предел легендарного
+P Outfitting60 Workshop138 Scale постоянных эффектов, часть каталога исключена|измерить бонус после слияния
+C Outfitting60 Workshop138 Множитель не зависит от Invested|равные уровни с разными затратами
+C Workshop.Recycling17 Workshop138 Проверка модели и ранга без Pay|неодинаковые модели
+C Workshop.Recycling17 Workshop138 Три разных свободных ID удаляются|81→1
+C Workshop.Recycling8 Workshop138 Изменяются Level и Invested при оплате|переполнение цены
+C Outfitting60 Workshop138 Аддитивная доля базового эффекта|сравнить два приращения
+X Workshop60,Outfitting25 Workshop138 Одинаковый Upgrade по умолчанию, нет зависимости от редкости и размера|две редкости одного типа
+C Workshop.Recycling17 Workshop138 Берётся максимальный Level|разные уровни трёх входов
+C Workshop61,Workshop.Recycling17 Workshop138 Сумма материалов и вложений, две половины вниз|нечётные стоимости
+C Workshop.Research50 Workshop121 Новый StockPart с нулевой редкостью|два изготовления
+C Workshop.Research69 Workshop121 Поиск неизвестного, затем выдача вещи|пустой остаток чертежей
+C WaveLoot50 WaveRun172 Порог зависит от BR, ненулевой шанс при малом BR|распределение по равным BR
+C Workshop.Research59 WaveRun172 Явный Level 1 у ReceiveTrophy|пять редкостей
+P WaveLoot11,@Waves159 WaveRun172 Выбор источника есть, реальные дизайны без Modules|враг с непустой сеткой
+C WaveLoot11 WaveRun172 По BR изменяются число попыток и шанс|ноль и максимум выпадений
+C @Waves208 WaveRun172 Выдача при обработке гибели|повторное событие
+P Progress74,Progress82 WaveRun80 Две стартовые ветви без постоянных чертежей|следующий забег
+C Progress50 WaveRun185 BR и закрытые волны с множителем|выход в середине волны
+P Progress74 WaveRun80 Экономика и производство, без улучшений базы и кораблей|доступность после перезапуска
+P Progress82 WaveRun80 Две независимые шкалы без прочего каталога|покупка одной без другой
+X Progress90,@Waves365 WaveRun80 Active сброшен после чтения профиля, бонус остаётся в слоте|сброс до продолжения
+P Progress74 WaveRun80 Обе доступные шкалы ограничены|достичь последней ступени
+C Progress50,Progress132 Save110 completedRuns и проверка ревизии профиля|обрыв после commit
+P Progress162,@Waves251 WaveRun185 Захват с пустым Ai и false, ключ шаблона повторяется|два забега с разными планами
+C WaveRun75,WaveRun97 Save189 Выбор после победы|обе ветви перехода
+C WavePlanner21 WaveRun37 FinalWave из правил|смена флота
+C WavePlanner21 WaveRun111 Бюджет из правил без чтения игрока|один seed при разных правах
+C WavePlanner21 WaveRun111 Ограничение ±10 процентов для обычной волны E1|округление у границ
+C WavePlanner21 WaveRun37 Остаток от деления и выбор профиля|интервал и финал
+C WavePlanner21 WaveRun37 Раздельные требования по числу боссов|нехватка BR для эскорта
+P @Waves148 RatingPlay12 Общий множитель HP и щита вместо индивидуальных профилей|сравнить два класса
+C WavePlanner21 WaveRun37 Общий коэффициент и поправки профилей|перебрать три профиля
+C WavePlanner21 WaveRun37 BossEvery фиксирован|проверить после финала
+C WavePlanner21,@Waves159 WaveRun111 Отбор подготовленных вариантов по бюджету|состав одного класса
+C WavePlanner21 WaveRun37 FinalFactor и обязательный босс|финал вне кратного интервала
+C Progress44,@Waves221 WaveRun153 Сложность открывается перед выбором|выход до endless
+C Progress44 WaveRun185 Последовательный рост до технического предела|верхняя граница int
+C @Waves148,@Waves181 RatingPlay12 Усиление до Freeze, проверка фактического BR|сравнить цену игрока
+X @Waves148 RatingPlay12 Одна power на корпус и щит, независимых коэффициентов нет|изменение одного стата
+P WaveRun50,@Waves221 WaveRun132 Лимит и резерв есть, масштаб B04 не подтверждён|длинная очередь
+P WaveRun50,@Waves181 WaveRun132 При блокировке повторяется та же позиция первого ожидающего|длительная занятость
+C WavePlanner21 WaveRun37 Число направлений зависит от профиля|повтор направления по циклу
+C @Workshop36,@Waves221 Workshop61 Разные лимиты в двух путях|полная загрузка обеих сторон
+C Workshop.Yard49 Workshop61 Ready удерживает линию|освободить одно место
+C WaveRun66,Rating63 WaveRun111 Выплата по Units без Unspent|ненулевой остаток
+C @Waves344 - Вывод номера, профиля и бюджета|проверить отсутствие утечки состава
+P WavePlanner21 WaveRun37 Отдельный EndlessGrowth, плавность не измерена|последняя и следующая волны
+C Progress50 WaveRun185 victories проверяется по сложности|вторая победа с новым ID
+C WavePlanner21,SaveRun44 WaveRun111 Seed стенда постоянный, манифест сохраняется|загрузка перед вызовом
+C WaveRun27 WaveRun132 Только из Preparation|двойное нажатие
+C WaveLoot31,@Waves221 WaveRun172 Дополнительный трофей при закрытии|повторный CloseStep
+P @Waves159,WavePlanner21 WaveRun37 Порог класса и признак босса, нет веток комплектаций|порог открытия противника
+P WaveRun75,Progress50 WaveRun153 Приоритет модели есть, штатная гибель базы не подключена|поражение после победы
+C WaveRun75 WaveRun132 Условие Active + Pending равно нулю|пауза между подкреплениями
+U @Rendering52,@Rendering117 FleetMedia54 Геометрия и следы есть, различимость требует показа|силуэты семи классов на дистанции
+C @Battle22,PilotRun109 Pilot184 Обзор, сопровождение и передача управления|гибель пилота
+C @Battle241 Pilot87 Переключение через порог и layer|приближение у порога
+C @Hud134,@Hud200 - Карточка и повреждения с настройками|щит после попадания
+P @Hud200,@Command82 - Палитра и цвета групп есть, индивидуальная настройка ограничена|различимость при смене палитры
+C @Command82 - Группировка по трём ключам|смена фильтра без потери состава
+C @Layers10,@Command234 - Рамка и выбор отделены от ApplyMembers|модификаторы мыши и постоянный состав
+C @Layers10,@Command82 TacticalOrder185 Луч в плоскость опорного корабля и высота|гибель точки отсчёта
+C @Command82,@Command228 TacticalOrder91 Переключатель всех очередей и вывод видов|приоритет группы и личной очереди
+P @Layers10 FunctionalModule168 Переключатели независимы, штатный модульный набор неполон|включить одновременно четыре слоя
+C G1Options150,@Battle219 Pilot325 Таблица темпа и бюджет шагов|пауза и перегрузка на ×4
+C @Report55,@Hud57 Pilot169 Журнал по фактам и накопители по планам|сверить с фактами боя
+C @Report154 Pilot169 Приоритет и окно группировки Ledger|два критических события подряд
+P @Fitting19,@Fitting140 Equipment127 Сетка и сравнение, местные эффекты исключены из D|индикация пары после поворота
+C @Command46,@Command54 - Шесть вкладок и контекстная область|переход при открытом черновике
+P @Fitting140 - Итоговые числа и постоянные источники, нет полной декомпозиции временных|проследить вклад каждого эффекта
+P @Workshop213 Workshop61 Статус и время из линии, дефицит суммируется по классу|избыток одного и нехватка другого плана
+P @Fitting172,@Fitting223 Workshop138 Группировка и поиск, слияние только одной тройки|выбор шести и смена владельца
+P @Show305,@Show302,@Rendering179 - Параметры AoE подменены константами, художественные признаки требуют оценки|кадры L и XL при разных дистанциях
+C @Show335,@Rendering179 Resource177 Wreck после факта смерти, масштаб по классу|убедиться в отсутствии коллайдера обломков
+P FleetMedia25,@Show211 FleetMedia54 Шаблоны и Overrides есть, для линии луча возможны разрывы|сверить вид при замене модели
+P FleetSound129,FleetSound152 FleetMedia23 Есть приоритет и вытеснение, нет сопровождения длительных звуков|перегрузка голосов
+C FleetSound152 - Темы по фазе и переход громкости|победа, выход и поражение
+C @Rendering254,@Show157 FleetMedia23 Лимит динамический, живые трассы отдельно|минимальный пул при ×4
+C @Hud114,@Battle181 - Окно по Tech и время тика|сверить с профайлером
+C @Battle181,ObserverCamera141 ObserverCamera130 Скрытие и сопровождение|полное скрытие с открытой панелью
+C @Hud134,WeaponRun382 Pilot435 Карточка и источник стрельбы по классу|переход F→O
+P @Report194,Progress50 WaveRun185 Сводка и рекорды, корректность учёта по ревизии требует боя|позднее попадание после рефита
+C @Report216 - Справочник и флаг подсказок|отключить и перезапустить
+C G1Options67,@Options8 FleetMedia30 Отдельный hud.json с проверкой конфликтов|переназначение и повторный запуск
+P @Waves94,WaveRun75 WaveRun153 Сценарий стенда принудительно убивает цели, отсутствует поражение в бою|полный забег без команд проверки
+P !PROJECT_STATE.md:44-51 - Приёмка отражена до D1, последовательность D2–G не доказана|сопоставить протоколы владельца
+P !PROJECT_STATE.md:51,@Waves94 - История A3 есть, приёмки текущего дерева нет|выполнить A3 и ручной маршрут
+U !Docs/Design/FS-P3-G5-G6-SPEC.md:3 - Статус в шапке расходится с отчётом G5|сверить редакцию с владельцем
+U !AGENTS.md:1-7 - Границы заданы, история всех решений недоступна|подтвердить изменения контрактов F
+P !Docs/Reports/FS-TECH-03.md:1-14 - Открытый долг производительности, полной актуальной классификации до аудита нет|сопоставить реестр с backlog
+P !Assets/Combat/P3Workshop.cs:33-38,Outfitting25 - Значения цен встроены в C#, итоговый баланс открыт|ревизия параметров после прохождения
+P Outfitting25,@Waves159 FireCatalog13 Семь корпусов, неполная боевая номенклатура|штатно получить каждый тип
+P CatalogDocument164,Workshop.Research23 SurvivalCatalog57 Валидация ресурсов есть, рецепты и снимки раздельны|невалидный ID исследования
+P SaveFile43,Progress109 Save93 Версии проверяются, логическая порча и гонка слотов остаются|откат и две копии Player
+P ManeuverThreats252 RatingPlay36 Подготовка траекторий и кэш, свежего замера нет|профиль до и после
+U !Docs/Reports/FS-TECH-03.md:5-13 - Известен один исторический CPU|сопоставить несколько машин
+U ManeuverBenchmark102,@MassView64 - Есть стресс-стенды, длительный текущий прогон отсутствует|рост памяти после волн
+P @Workshop36,@Waves221 - Производство и волны связаны частично|довести до поражения без диагностики
+P @Waves94,@BridgeCheck53 - Демо и контролируемые проверки без матрицы полных стратегий|тяжёлый, смешанный и автономный флот
+U !Docs/Design/FS-DESIGN-300.md:1 - Свидетельство закрытого тестирования этой версии отсутствует|после интеграции сверить протокол
+P @Report216 - Локальная сводка доступна, анкета не найдена|экспорт без сервера
+P !PROJECT_STATE.md:51,!BACKLOG.md:1 - История разнесена, статусы после D1 неполны|сверка фактических SHA и результатов
+U !PROJECT_STATE.md:44-51 - Контрольные точки есть, одобрение каждого переноса не установлено|проверить теги и историю
+C !Tools/Run-ProjectChecks.md:1-16 ProjectConfiguration26 Локальный сценарий проверки и сборки|A3 на чистом клоне
+P @Saves256,@Waves221 - Сцена управляет профилем, волной и жизненным циклом|замена сцены после ошибки
+C !Tools/Run-ProjectChecks.md:1-16 ProjectConfiguration26 Цель Windows x64 Mono|воспроизвести сборку
+P G1Options112,@Workshop140 - Файлы языков, остаются текстовые литералы и ID|сменить язык без изменения кода
+C !THIRD_PARTY.md:1-11,FleetSound66 FleetMedia54 Происхождение заявлено, звуки синтезируются|проверить комплект поставки
+D !Docs/Design/FS-DESIGN-300.md:1,@Rendering52 - Библиотека Blender отнесена к последующей работе 10.25, временная геометрия есть|проверить сменяемость моделей
+P @HudCheck121,@MassView13 - Стенды и флаги есть, общей консоли нет|проверить изоляцию профилей
+P !Docs/Design/FS-OPEN-PARAMETERS.md:60-62 - Реестр и обновление D1 есть, статусы ряда OP не синхронизированы|сверить решения G
+C !Docs/Design/FS-AUDIT-REPORT.md:1-16 - Отдельный предпроектный снимок 6855806|сохранить границу ревизий
+P !Docs/Design/FS-P3-ROADMAP-DRAFT.md:1-8 - Доступен проект дорожной карты|установить статус итоговой версии
+M !PROJECT_STATE.md:51,!Tools/Run-ProjectChecks.md:1-16 - Нет полного комплекта финальной приёмки P3 на SHA|проверить сборку, тег и утверждение

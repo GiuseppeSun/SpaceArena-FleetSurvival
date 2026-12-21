@@ -1,0 +1,193 @@
+fa891fb 2026-12-21 Keep live projectile heads and continuous trails outside the effects budget and include the 30v30 demo
+0432361 2026-12-21 Check repeated F3 loads and record frame and simulation tick percentiles
+4afa491 2026-12-21 Add G5 combat presentation, G6 spatial mix and standalone live firing range
+77b0352 2026-12-20 Integrate fleet orders and persistence, fitting and inventory, battle reports and player guide for G2-G4
+fd7abb8 2026-12-20 Integrate G1 cameras, C5 input, tactical HUD, time control and localized settings with D/E/F
+dac1b13 2026-12-20 Frame waves beside the workshop and clear the loaded slot prompt
+a8dafa6 2026-12-20 Report F3 round-trip discrepancies by subsystem
+4788f13 2026-12-20 Restore the live D/E battle from an F3 snapshot
+dccbd7d 2026-12-20 Observe camera movement and refit events at their update boundaries
+7a72f7d 2026-12-20 Persist D/E wave and yard state, recover profile transactions and guard settlement
+74e1290 2026-12-20 Specify F1–F4 save contracts and staged verification
+13e37aa 2026-12-20 Align E wave spawns with frozen ratings, validate roster and exercise progression through Player
+82d8a7d 2026-12-20 Add P3 E specification and wave progression candidate on top of D
+e24f7f8 2026-12-20 Record D candidate scope, decisions and reproducible Windows checks
+e24a94c 2026-12-20 Connect D2-D7 to the P3 hull arena, add Player verification and regression tests
+a9e1792 2026-12-20 D7 Merge free modules atomically and carry material and upgrade costs
+525d63e 2026-12-20 D6 Gate instant crafting by independent research and blueprint ownership
+a7a6b97 2026-12-20 D5 Settle frozen manifests once and charge for actual base repairs
+c3ada77 2026-12-20 D4 Schedule parallel lines against shared rights and retain blocked orders
+8539bbb 2026-12-20 D3 Validate drafts and separate preset confirmation from individual refit
+eec5217 2026-12-20 D2 Track production rights, stable stock IDs and versioned presets
+2c5eb24 2026-12-19 Merge accepted FS-P3-D1 battle rating
+64b0c01 2026-12-19 Record owner acceptance of FS-P3-D1 and its approved rating profile
+c51c776 2026-12-19 Record interactive Windows Player checks for D1
+963de90 2026-12-19 Record D1 regression fix, unchanged combat traces and release checks for review
+99ff9ea 2026-12-19 Share the original four navigation samples across neighbors of each candidate maneuver
+9788f62 2026-12-19 Cover contact exclusions, cache lifetime and exact predicted displacement
+9c03634 2026-12-19 Reuse per-intent motion and per-snapshot fuse contacts without changing tactical decisions
+439392b 2026-12-19 Document D1 provisional calibration, full regression and ordnance performance blocker
+328c47d 2026-12-19 Calibrate provisional fire weight and verify seeded D1 trials, demos and profiling
+859e043 2026-12-19 Calculate permanent P3 ratings and cache them for C1 concentration
+293981e 2026-12-19 Map D1 rating dependencies and test plan
+42bc9f2 2026-12-05 Record owner acceptance of FS-P3-C5 and close block C
+0d7eefd 2026-12-05 Merge accepted FS-P3-C5 manual piloting
+bc985e9 2026-12-05 Publish C5 review evidence and preliminary block C closure
+2da3312 2026-12-05 Record pilot allocations in a dedicated Development profile
+b3f81ea 2026-12-05 Release manual pilot safely during Windows Player shutdown
+e2670de 2026-12-05 Keep pilot diagnostics reachable and verify the full mixed fight
+9564613 2026-12-05 Verify C5 controls, combat transitions and profiling
+fd945e4 2026-12-05 Implement P3 manual pilot ownership, flight and diagnostic modes
+0fc8d6e 2026-12-05 Record owner acceptance and integration checks for FS-P3-C4
+1a8c476 2026-12-05 Merge accepted FS-P3-C4 fleet groups
+177d2e1 2026-12-05 Record FS-P3-C4 clean validation and review scenarios
+c5047a9 2026-12-05 Coordinate formation acceleration and verify physical slot settling
+cbdb574 2026-12-05 Add fleet group diagnostics, demos and benchmark profiles
+b42ba5c 2026-12-05 Implement persistent fleet groups and C3 command handoffs
+0a2f266 2026-12-05 Record owner acceptance and integration checks for FS-P3-C3
+af96527 2026-12-05 Merge accepted FS-P3-C3 individual tactical orders
+30dd2ec 2026-12-05 Record FS-P3-C3 review results and Windows Player evidence
+147e38e 2026-12-05 Preserve default C2 maneuver resets when targets change
+dfebc36 2026-12-05 Measure Protect recovery after a resource retreat
+33a1794 2026-12-05 Render order markers beyond the diagnostic panel
+64b016f 2026-12-05 Implement individual tactical order queues and C1/C2 execution
+e0b7876 2026-12-05 Record owner acceptance and integration checks for FS-P3-C2
+8a917fd 2026-12-05 Track C2 threat prediction and navigation performance as FS-TECH-03
+43b0cd0 2026-12-05 Merge accepted FS-P3-C2 combat maneuvers
+cc6c56c 2026-12-04 Refresh C2 review evidence for the final diagnostics build
+4bd5e2e 2026-12-04 Show maneuver vectors and distinguish unreachable orbits
+ffe19db 2026-12-04 Record FS-P3-C2 Windows verification and owner review scenarios
+ce38802 2026-12-04 Verify fast and inertial threats and measure Player allocation counters
+ae4b134 2026-12-04 Exercise guided splash, point defense, and constrained maneuvers
+cd42d3f 2026-12-04 Prune exact C2 forecasts with conservative swept bounds
+3a721eb 2026-12-04 Add C2 navigation fixtures, Windows diagnostics and P3 workload
+5346573 2026-12-04 Execute P3 combat maneuvers through the B2 flight motor
+cc22c13 2026-12-04 Record owner acceptance and integration checks for FS-P3-C1
+c02ba25 2026-12-04 Merge accepted FS-P3-C1 AI targeting and retreat
+72d41cc 2026-12-04 Record C1 acceptance checks and prepare owner review
+c3a8e70 2026-12-04 Use class colours for every carrier in diagnostic overviews
+64f070e 2026-12-04 Exercise isolated resources and defensive systems during C1 retreat
+f79a81c 2026-12-04 Frame C1 diagnostics and show the retained retreat task
+70a1976 2026-12-04 Validate both diagnostic resources before applying changes
+f08ff3d 2026-12-04 Cover C1 decisions, weapon phases and P3 workload
+7e750f6 2026-12-04 Implement C1 P3 AI profiles, targeting and retreat
+8ffd95f 2026-12-04 Record B9 acceptance and close FS-P3 block B
+9b14020 2026-12-04 Merge accepted FS-P3-B9 modular equipment
+a65cfc8 2026-12-03 Document B9 contract and clean Windows acceptance checks
+1cdacbd 2026-12-03 Cover B9 configuration, combat integration, and profiling
+79763b3 2026-12-03 Implement P3 modular ship equipment and timed effects
+2d18521 2026-12-03 Record owner acceptance and integration checks for FS-P3-B8
+c4bbd74 2026-12-03 Merge accepted FS-P3-B8 beams and firing patterns
+1877c87 2026-12-03 Document B8 contracts and clean Player verification
+1da2138 2026-12-03 Verify data-driven guided variants and zero-spread beam geometry
+ec8a7b9 2026-12-03 Implement P3 beam modes, bursts and sequential volleys
+a589f16 2026-12-03 Record owner acceptance and integration checks for FS-P3-B7
+3b74b33 2026-12-03 Merge accepted FS-P3-B7 point defense and external repair
+f1c93d7 2026-12-03 Report FS-P3-B7 clean validation and Player acceptance scenarios
+357d34c 2026-12-03 Keep module diagnostics readable in the Windows Player
+861d379 2026-12-03 Document the approved B7 module and catalog contracts
+f58296b 2026-12-03 Implement P3 point defense and external hull repair
+04d83c8 2026-12-03 Record owner acceptance and integration checks for FS-P3-B6
+068fcfe 2026-12-03 Merge accepted FS-P3-B6 guided ordnance
+e2d3d20 2026-12-03 Report FS-P3-B6 verification and Player acceptance scenarios
+5311308 2026-12-03 Frame large target hulls in guided ordnance diagnostics
+b48b291 2026-12-03 Verify guided weapon contracts and mixed flight performance
+43aed93 2026-12-03 Add the guided ordnance acceptance panel and Windows build profile
+ace107d 2026-12-03 Integrate P3 guided ordnance with launch, contact, and damage resolution
+6431869 2026-12-03 Record owner acceptance and integration checks for FS-P3-B5
+bc8d957 2026-12-03 Merge accepted FS-P3-B5 ballistics
+409ae8d 2026-12-03 Document B5 validation and diagnostic acceptance scenarios
+e434b53 2026-12-03 Frame active hulls and contact markers in ballistic diagnostics
+46e4b96 2026-12-03 Implement P3 ordinary projectile contacts and weapon spread
+67021ef 2026-12-03 Record owner acceptance and integration checks for FS-P3-B4
+46f8297 2026-12-03 Merge accepted FS-P3-B4 weapons
+1667ab2 2026-12-03 Report FS-P3-B4 validation and Player acceptance
+4b1a0b7 2026-12-03 Accept signed azimuth and elevation in fleet diagnostics
+74874b2 2026-12-03 Implement diagnostic P3 weapon mounts and atomic volleys
+ddb0671 2026-12-03 Record owner acceptance and integration checks for FS-P3-B3
+35f1b21 2026-12-03 Merge accepted FS-P3-B3 resources
+2b9dfe5 2026-12-03 Report FS-P3-B3 validation and Player acceptance steps
+3d93a90 2026-12-03 Fit all diagnostic controls and keyboard hints
+9e9f906 2026-12-03 Record owner approval for the P3 resource contract
+a161b84 2026-12-03 Keep fleet geometry visible beside resource controls
+d1a54b3 2026-12-03 Implement P3 hull resources, standard damage and diagnostics
+81f73db 2026-12-03 Record owner acceptance and integration checks for FS-P3-B2
+153efcf 2026-12-03 Merge accepted FS-P3-B2 hulls
+74e4329 2026-12-02 Document P3 B2 measurements, validation and review screenshots
+6600a44 2026-12-02 Verify keyboard piloting and observation in the hull arena
+7b42308 2026-12-02 Align diagnostic mount markers with the hull silhouettes
+590d67f 2026-12-02 Implement P3 hull catalog, flight physics and diagnostic arena
+23fa53b 2026-12-02 Add the original FS-P3 design documents
+73836f7 2026-12-02 Mark FS-P3-B1 accepted after clean integration checks
+586b6e0 2026-12-02 Merge accepted FS-P3-B1 catalogs
+c357f1e 2026-12-02 Record B1 acceptance checks and Windows test build
+bb76eea 2026-12-02 Preserve cross-run equipment identity alongside sequential runtime IDs
+8ace61b 2026-12-02 Unify Fleet Survival catalogs and validate game data in A3
+da1ba3d 2026-12-02 Verify the project assembly in the Windows Player
+97bd6c0 2026-12-02 Automate local Fleet Survival tests and Windows Mono build
+92430f0 2026-12-02 Finalize 10 Hz weapon targeting and manual input handling
+5c2c609 2026-12-01 Experiment with staggered fleet weapon updates at 10 Hz
+6855806 2026-11-30 Record Fleet Survival v0.1 readiness and acceptance evidence
+c22ca6c 2026-11-30 Verify RTS input cases and let completed diagnostic trials exit
+fdf2977 2026-11-30 Record FS-P2-10 acceptance and add FS-P2-11 trial instrumentation
+9272629 2026-11-29 Record FS-P2-10 checks and ready-for-review status
+fafb9bb 2026-11-29 Complete FS-P2-10 survival interface and economy summary
+66aaca0 2026-11-29 Record FS-P2-09 validation and review status
+85dae84 2026-11-29 Preserve unarmed frigate cover under attack orders
+b7893a5 2026-11-29 Implement survival fleet command and RTS selection
+f29d4f7 2026-11-29 Record FS-P2-08 validation and review status
+5863747 2026-11-29 Implement twenty-wave survival lifecycle
+72f9f79 2026-11-29 Record FS-P2-07 validation and review status
+c13702d 2026-11-29 Generate and preview fixed survival wave manifests
+c9ab9a4 2026-11-29 Explain frigate firepower and energy saturation in loadout preview
+8f680ed 2026-11-29 Give unarmed allied frigates cover behavior during waves
+ad84615 2026-11-29 Record FS-P2-06 verification and review status
+2c22e5b 2026-11-29 Fit shipyard state and diagnostics at 720p
+8bea977 2026-11-29 Implement survival shipyard and unified run HUD
+ace9fd1 2026-11-28 Record FS-P2-05 verification and review status
+7588ff4 2026-11-28 Implement FS-P2-05 equipment presets and safe refit
+ed3f769 2026-11-28 Record FS-P2-04 verification and FS-P2-03 acceptance
+3960d45 2026-11-28 Implement FS-P2-04 equipment catalog and instant crafting
+a5bca30 2026-11-28 Record FS-P2-03 verification and FS-P2-02 acceptance
+58e0ae1 2026-11-28 Implement FS-P2-03 fleet hull rights and desired composition
+5736baa 2026-11-28 Record FS-P2-02 verification and FS-P2-01 acceptance
+8d466bc 2026-11-28 Implement FS-P2-02 run economy and battle rating
+8d3d7b2 2026-11-28 Record FS-P2-01 verification and FS-QOL-02 acceptance
+00c1a03 2026-11-28 Implement FS-P2-01 survival arena and run lifecycle
+6cab99b 2026-11-28 Replace B04 fighter lasers with autocannon
+f14f53b 2026-11-28 Add autocannon to B04 light fighters
+e747bf3 2026-11-28 Address FS-QOL-02 manual review feedback
+b2430d4 2026-11-28 Record FS-QOL-02 validation and Windows build
+c84f8e1 2026-11-28 Implement continuous B04 battle and mixed frigate weapons
+b07bbec 2026-11-28 Record FS-P1-06 verification and P1-05 acceptance
+80b5fdb 2026-11-28 Implement adaptive fleet simulation time and diagnostics
+23541e3 2026-11-28 FS-P1-05: record Windows benchmark and mark ready for review
+47a632a 2026-11-28 FS-P1-05: add fleet benchmark and update shield recovery
+45794d7 2026-11-28 FS-P1-04: record verification and set ready for review
+9261842 2026-11-28 FS-P1-04: add autonomous weapon mounts and allied retreat
+e485349 2026-11-28 FS-QOL-01: improve readability and scale autonomous fleet combat
+3c396f9 2026-11-28 FS-P1-03: recover autonomous ships outside the arena
+fb35d7e 2026-11-28 FS-P1-03: increase autonomous arena gun range to 1500 m
+74a0477 2026-11-28 FS-P1-03: implement autonomous fleet combat AI
+632bde7 2026-11-28 FS-P1-02: add manual fleet piloting and FP/TP cameras
+e6f9ab4 2026-11-28 Document FS-P1-01 review build and verification
+391018d 2026-11-28 Implement mixed fleet arena and record P0 acceptance
+0d56bbf 2026-11-28 Record P0 technical acceptance results for owner review
+07f4426 2026-11-28 Prepare integrated P0 Windows player and record P0-05 acceptance
+0483cc3 2026-11-28 docs: mark FS-P0-05 ready for owner review and record test results
+95e35f9 2026-11-28 feat: integrate manual gun fire with combat and flight tracers
+13498cb 2026-11-28 docs: record owner acceptance of FS-P0-04
+22c8c08 2026-11-27 feat: benchmark continuous projectile collision and spatial hashing
+ae578a4 2026-11-27 docs: record owner acceptance of FS-P0-03
+aa89329 2026-11-26 feat: implement combat resources damage and destruction lifecycle
+b8ba373 2026-11-26 docs: record owner acceptance of FS-P0-02
+d9954d7 2026-11-26 feat: implement diagnostic ship movement and physics test arena
+c791286 2026-11-26 docs: record owner acceptance of FS-P0-01
+8672ac7 2026-11-26 feat: establish Fleet Survival core data contracts and intercept solver
+641d26e 2026-11-26 docs: record FS-DOCSYNC owner acceptance
+5388124 2026-11-26 docs: integrate accepted Fleet Survival specifications and roadmap
+4077c4b 2026-11-26 Document FS-CAM-001 acceptance
+f660efb 2026-11-26 Implement FS-CAM-001 observer cameras and test arena
+b91047b 2026-11-26 FS-PRE-05: record readiness evidence for both prerequisites
+a27a238 2026-11-26 FS-PRE-05: add and verify technical smoke checks
+b06f4d2 2026-11-26 FS-PRE-04: initialize independent URP project

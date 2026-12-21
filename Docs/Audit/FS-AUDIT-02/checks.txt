@@ -1,0 +1,20 @@
+Wasp 05-А/Б и 06-А OK 1 1
+Ural 05-А/Б и 06-А OK 2 2
+Mercury 05-А/Б и 06-А OK 3 3
+Broiler 05-А/Б и 06-А OK 5 5
+Kurdyches 05-А/Б и 06-А OK 10 13
+Viser 05-А/Б и 06-А OK 9 17
+Gautam 05-А/Б и 06-А OK 9 15
+Доступные модули D ['module.b9.test.shield', 'module.b9.test.regenerator', 'module.b9.test.brace', 'module.b9.test.reactor', 'module.b9.test.drive', 'module.b9.test.targeting']
+Орудия 13
+Resources FleetGlow Assets/Combat/Resources/FleetGlow.shader
+Resources FleetMedia Assets/Combat/Resources/FleetMedia.json
+Resources FleetMetal Assets/Combat/Resources/FleetMetal.shader
+Assets/StreamingAssets/Languages/ru.txt 372 повторы 0
+Нет RU для литералов ['help.', 'key', 'layer', 'range']
+Assets/StreamingAssets/Languages/demo.txt 33 повторы 0
+Пакеты OK
+Составные ключи RU, отсутствуют []
+Docs/Design/FS-OPEN-PARAMETERS.md 34
+Docs/Design/FS-DESIGN-300-AUDIT-ADDENDUM.md 9
+Модель расчёта FS-BUG-0031, 2 ствола и синтетическая ёмкость 450. D1 300 боевой дебет 600

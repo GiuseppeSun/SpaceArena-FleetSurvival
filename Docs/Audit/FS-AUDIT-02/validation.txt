@@ -1,0 +1,17 @@
+Контроль fa891fb83c0e6fe1ebdb54bbba9937bca5a531df
+
+Уникальные исходные решения 300/300. Обе матрицы содержат одинаковые ID.
+
+Дефекты 31
+
+CONFORMING 190 · PARTIAL 94 · UNVERIFIED 9 · MISSING 3 · CONTRADICTORY 3 · DEFERRED 1 · SUPERSEDED 0
+
+P0 1 · P1 7 · P2 15 · P3 6 · P4 2
+
+CONFIRMED 25 · LIKELY 4 · POTENTIAL 1 · REQUIRES_RUNTIME_CHECK 1
+
+FIX-A 14 · FIX-B 15 · FIX-C 2
+
+Не установлен 21 · Процесс / документы 22 · Прямой аспект 115 · Смежный 142
+
+Строк со связанным методом .NET 107

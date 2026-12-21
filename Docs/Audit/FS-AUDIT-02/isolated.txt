@@ -1,0 +1,38 @@
+8.0.408
+/workspace/scratch/run.Ovv0HT/P3Progress.cs(20,38): warning CS0649: Field 'P3Progress.LastSummary' is never assigned to, and will always have its default value null [/workspace/scratch/run.Ovv0HT/check.csproj]
+PASS P3SaveTests.ContinueBattleAndBlockedLaunch []
+PASS P3SaveTests.RejectBrokenReferences []
+PASS P3SaveTests.ResumeRandomStream []
+PASS P3SaveTests.MigrateAndRejectFutureProfile []
+PASS P3SaveTests.CrashRecoveryPaysOnceEvenWithRunBackup []
+PASS P3SaveTests.StaleSessionCannotReopenClosedRun []
+PASS P3SaveTests.DamagedDigestFallsBackAndCanBeReplaced []
+PASS P3SaveTests.VictoryChoiceAndEndlessSurviveReload []
+PASS P3SaveTests.RetryAfterMissingDirectory []
+PASS P3WaveRunTests.ManifestRejectsAnInvalidBalanceAndKeepsItsOwnRoster []
+PASS P3WaveRunTests.ProfilesUseStableDirectionsAndDistinctBossBudgets []
+PASS P3WaveRunTests.BlueprintStreamIsIndependentAndNeverDuplicatesABlueprint []
+PASS P3WaveRunTests.IndustryResetsOutsideRunAndBonusAppliesOnce []
+PASS P3WaveRunTests.GeneratorIsStableAndBalancesWholeUnits []
+PASS P3WaveRunTests.PendingPreventsCompletionAndBlocksSecondCall []
+PASS P3WaveRunTests.BaseLossPrecedesNewVictoryButPreservesRecordedVictory [True]
+PASS P3WaveRunTests.BaseLossPrecedesNewVictoryButPreservesRecordedVictory [False]
+PASS P3WaveRunTests.TrophyEventsAreIdempotentAndBossRewardIsRare []
+PASS P3WaveRunTests.ProfileRetainsSinglePaymentAndTemplateAcrossReload []
+PASS P3WorkshopTests.RightsAndSharedPresets []
+PASS P3WorkshopTests.DuplicateStaleAndForeignDraftItemsFail []
+PASS P3WorkshopTests.ReservedOrderSurvivesReductionAndWaitsForCapacity []
+PASS P3WorkshopTests.ParallelPriorityAndAcceleration []
+PASS P3WorkshopTests.WaveAndRepairArePhaseBound []
+PASS P3WorkshopTests.ResearchAndBlueprintRewards []
+PASS P3WorkshopTests.LegendaryCarriesCostsExactlyOnce []
+Изолированные случаи PASS 26
+Неизвестная модель принята, UpgradeQuote: KeyNotFoundException
+Права до старой записи 2
+Права после старой записи 1
+Занято 1000 попыток: Battle active=0 pending=1
+До загрузки Active=False, Reset=True, возврат=8
+После загрузки IndustryLevel=0, LineSpeed=1.1
+Два разных шаблона, сохранено 1
+Повторяемость и баланс манифеста PASS 12000 пар на синтетических BR
+Отказ отрицательной цены и недоступного улучшения без списания PASS
